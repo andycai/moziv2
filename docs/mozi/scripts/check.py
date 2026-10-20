@@ -12,6 +12,11 @@
   knowledge LESSONS.md 条目格式与容量、知识文件字符预算、禁止的悬空标识
   notes     Agent Note 的路径、状态、固定章节与取代标记
 
+只读报告（不参与门禁）：
+
+  --supersede-graph  列出全部取代边
+  --supersede-audit  列出没有取代关系的活跃记录
+
 退出码：0 全部通过，1 存在违规，2 用法错误。
 """
 
@@ -42,6 +47,7 @@ REQUIRED_SECTIONS = {
 PROPOSAL_HEADINGS = ("## 提案", "## 计划", "## 迁移计划", "## 验收标准")
 
 LESSON_SOURCES = ("用户纠正", "命令失败", "缺陷", "更优做法", "用户偏好")
+LESSON_EXECUTORS = ("check", "test", "type", "doc", "无")
 LESSON_MAX_ENTRIES = 15
 LESSON_MAX_CHARS = 200
 
@@ -66,15 +72,21 @@ ARCHIVED_LINE = re.compile(r"^Archived: (\d{4})-(\d{2})-(\d{2})$")
 class Report:
     def __init__(self) -> None:
         self.failures: list[tuple[str, str]] = []
+        self.notes: list[str] = []
         self.passes = 0
 
     def fail(self, check: str, message: str) -> None:
         self.failures.append((check, message))
 
+    def note(self, message: str) -> None:
+        self.notes.append(message)
+
     def ok(self, check: str, count: int) -> None:
         self.passes += count
 
     def emit(self) -> int:
+        for message in self.notes:
+            print(f"NOTE {message}")
         for check, message in self.failures:
             print(f"FAIL [{check}] {message}")
         if self.failures:
@@ -121,10 +133,23 @@ def read_frontmatter(text: str) -> dict[str, str] | None:
     return None
 
 
+def iter_markdown_lines(text: str):
+    """产出 (行号, 行, 是否在代码块内)，避免把示例当作正文规则。"""
+    in_code = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            yield line_no, line, True
+            continue
+        yield line_no, line, in_code
+
+
 def check_links(root: Path, report: Report) -> None:
     for path in markdown_files(root):
         text = path.read_text(encoding="utf-8")
-        for line_no, line in enumerate(text.splitlines(), 1):
+        for line_no, line, in_code in iter_markdown_lines(text):
+            if in_code:
+                continue
             for match in LINK.finditer(line):
                 target = match.group(2).strip()
                 if not target or target.startswith(("http://", "https://", "#", "mailto:")):
@@ -238,7 +263,9 @@ def check_manifest(root: Path, report: Report) -> None:
 def check_knowledge(root: Path, report: Report) -> None:
     for path in markdown_files(root):
         text = path.read_text(encoding="utf-8")
-        for line_no, line in enumerate(text.splitlines(), 1):
+        for line_no, line, in_code in iter_markdown_lines(text):
+            if in_code:
+                continue
             for literal in FORBIDDEN_LITERALS:
                 if literal in line:
                     report.fail(
@@ -262,14 +289,23 @@ def check_knowledge(root: Path, report: Report) -> None:
     if not lessons.is_file():
         return
     entries = 0
-    for line_no, line in enumerate(lessons.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.startswith("- "):
+    unowned = 0
+    for line_no, line, in_code in iter_markdown_lines(lessons.read_text(encoding="utf-8")):
+        if in_code or not line.startswith("- ["):
             continue
         entries += 1
         if not re.match(r"^- \[\d{4}-\d{2}-\d{2}｜", line):
             report.fail("knowledge", f"docs/mozi/LESSONS.md:{line_no} 条目缺少 [YYYY-MM-DD｜来源]")
         elif not any(f"｜{source}]" in line for source in LESSON_SOURCES):
             report.fail("knowledge", f"docs/mozi/LESSONS.md:{line_no} 来源不在五值闭集内")
+        executor = re.search(r"｜ 执行者: (" + "|".join(LESSON_EXECUTORS) + r")$", line)
+        if not executor:
+            report.fail(
+                "knowledge",
+                f"docs/mozi/LESSONS.md:{line_no} 条目缺少 `｜ 执行者: {'|'.join(LESSON_EXECUTORS)}`",
+            )
+        elif executor.group(1) == "无":
+            unowned += 1
         if len(line) > LESSON_MAX_CHARS:
             report.fail(
                 "knowledge",
@@ -278,19 +314,66 @@ def check_knowledge(root: Path, report: Report) -> None:
         report.ok("knowledge", 1)
     if entries > LESSON_MAX_ENTRIES:
         report.fail("knowledge", f"docs/mozi/LESSONS.md 活跃条目 {entries} 条，超过 {LESSON_MAX_ENTRIES}")
+    if unowned:
+        report.note(f"LESSONS.md 有 {unowned} 条教训没有执行者（执行者: 无），它们只靠文字生效")
+
+
+def note_records(notes_dir: Path) -> list[tuple[Path, tuple[str, ...]]]:
+    """列出 Agent Note 记录（跳过目录说明文件）。"""
+    records: list[tuple[Path, tuple[str, ...]]] = []
+    for path in sorted(notes_dir.rglob("*.md")):
+        if path.name == "AGENTS.md":
+            continue
+        parts = path.relative_to(notes_dir).parts
+        if len(parts) == 1:
+            continue  # 目录说明（README.md）不是记录
+        records.append((path, parts))
+    return records
+
+
+def marker_targets(line: str) -> list[str]:
+    bare = line.strip().lstrip(">").strip().lstrip("-").strip().strip("*").strip()
+    if not (bare.startswith("取代：") or bare.startswith("被取代：")):
+        return []
+    return [target.strip() for _, target in LINK.findall(line)]
+
+
+def print_supersede_graph(root: Path) -> int:
+    notes_dir = root / "docs/mozi/agent-notes"
+    if not notes_dir.is_dir():
+        return 0
+    edges = 0
+    for path, _ in note_records(notes_dir):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            for target in marker_targets(line):
+                resolved = (path.parent / target.split("#", 1)[0]).resolve()
+                print(f"{relative(path, root)} -> {relative(resolved, root) if resolved.is_relative_to(root) else target}")
+                edges += 1
+    print(f"supersede-graph: {edges} 条取代边")
+    return 0
+
+
+def print_supersede_audit(root: Path) -> int:
+    notes_dir = root / "docs/mozi/agent-notes"
+    if not notes_dir.is_dir():
+        return 0
+    silent = 0
+    for path, parts in note_records(notes_dir):
+        if parts[0] == "archived":
+            continue  # 冻结的归档记录不参与复审
+        if not any(marker_targets(line) for line in path.read_text(encoding="utf-8").splitlines()):
+            print(f"no-supersede: {relative(path, root)}")
+            silent += 1
+    print(f"supersede-audit: {silent} 条活跃记录没有取代关系（提醒，非门禁）")
+    return 0
 
 
 def check_notes(root: Path, report: Report) -> None:
     notes_dir = root / "docs/mozi/agent-notes"
     if not notes_dir.is_dir():
         return
-    for path in sorted(notes_dir.rglob("*.md")):
-        if path.name == "AGENTS.md":
-            continue
+    for path, parts in note_records(notes_dir):
         rel = relative(path, root)
-        parts = path.relative_to(notes_dir).parts
-        if len(parts) == 1:
-            continue  # 目录说明（README.md）不是记录
         if len(parts) != 3:
             report.fail("notes", f"{rel} 路径必须是 {{lifecycle}}/{{class}}/{{date}}-{{slug}}.md")
             continue
@@ -368,8 +451,7 @@ def check_note_body(path: Path, rel: str, lifecycle: str, report: Report) -> Non
 
 def check_supersede_markers(path: Path, lines: list[str], rel: str, report: Report) -> None:
     for line_no, line in enumerate(lines, 1):
-        bare = line.strip().lstrip(">").strip().lstrip("-").strip().strip("*").strip()
-        if not (bare.startswith("取代：") or bare.startswith("被取代：")):
+        if not marker_targets(line):
             continue
         links = LINK.findall(line)
         if len(links) != 1:
@@ -405,12 +487,19 @@ def main() -> int:
         help="只运行指定检查；省略时全部运行",
     )
     parser.add_argument("--project-root", default=str(DEFAULT_ROOT), help="项目根目录（默认本文件上溯三层）")
+    parser.add_argument("--supersede-graph", action="store_true", help="只读列出全部取代边")
+    parser.add_argument("--supersede-audit", action="store_true", help="只读列出没有取代关系的活跃记录")
     args = parser.parse_args()
 
     root = Path(args.project_root).expanduser().resolve()
     if not root.is_dir():
         print(f"error: 项目根不存在：{root}", file=sys.stderr)
         return 2
+    if args.supersede_graph or args.supersede_audit:
+        if args.only not in (None, "notes"):
+            print("error: 取代报告只能与 notes 检查一起用", file=sys.stderr)
+            return 2
+        return print_supersede_graph(root) if args.supersede_graph else print_supersede_audit(root)
 
     report = Report()
     for name, check in CHECKS.items():

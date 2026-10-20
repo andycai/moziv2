@@ -21,7 +21,7 @@ KNOWLEDGE = {
     "USER.md": "# 用户偏好\n\n- **文档语言：** 中文\n",
     "MEMORY.md": "# MEMORY\n\n- **环境：** Python 3\n",
     "ARCHITECTURE.md": "# 架构\n",
-    "LESSONS.md": "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法\n",
+    "LESSONS.md": "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法 ｜ 执行者: check\n",
     "AGENTS.md": "# 代理初始化\n\n先读 [`SOUL.md`](SOUL.md)。\n",
 }
 
@@ -110,12 +110,28 @@ class CheckTest(unittest.TestCase):
         self.assert_fails("decisions.tsv", only="knowledge")
 
     def test_lesson_source_outside_closed_set_fails(self) -> None:
-        write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n- [2026-10-20｜道听途说] **标题：** 现象 -> 做法\n")
+        write(
+            self.root / "docs/mozi/LESSONS.md",
+            "# LESSONS\n\n- [2026-10-20｜道听途说] **标题：** 现象 -> 做法 ｜ 执行者: doc\n",
+        )
         self.assert_fails("来源不在五值闭集", only="knowledge")
+
+    def test_lesson_missing_executor_fails(self) -> None:
+        write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法\n")
+        self.assert_fails("缺少 `｜ 执行者:", only="knowledge")
+
+    def test_lesson_without_executor_is_reported(self) -> None:
+        write(
+            self.root / "docs/mozi/LESSONS.md",
+            "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法 ｜ 执行者: 无\n",
+        )
+        result = run(self.root, only="knowledge")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("没有执行者", result.stdout)
 
     def test_lesson_capacity_fails(self) -> None:
         lines = "".join(
-            f"- [2026-10-20｜缺陷] **标题 {i}：** 现象 -> 做法\n" for i in range(16)
+            f"- [2026-10-20｜缺陷] **标题 {i}：** 现象 -> 做法 ｜ 执行者: doc\n" for i in range(16)
         )
         write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n" + lines)
         self.assert_fails("活跃条目 16 条", only="knowledge")

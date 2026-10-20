@@ -2,6 +2,8 @@
 
 本目录存放 Agent Note。**Agent Note** 记录影响本代码库的决策或提案：代码和文档无法承载的*为什么*以及*放弃了什么*。本文件是 Agent Note 路径、生命周期、分类、Markdown-only 格式和归档规则的唯一权威规范；各层 `AGENTS.md` 只补充代理操作约束，不得与本文件重复定义或冲突。
 
+机械检查由 [`../scripts/check.py`](../scripts/check.py) 执行：`python3 docs/mozi/scripts/check.py notes`。下文提到的「验证器」即该脚本；它只判定形态与位置，决策价值与取代语义仍由人复审。
+
 ## 规则文件关系
 
 - [本目录 `AGENTS.md`](AGENTS.md) 对整个 Agent Note 树生效，规定取代检查和活跃/归档边界。

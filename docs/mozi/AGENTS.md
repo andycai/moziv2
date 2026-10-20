@@ -6,6 +6,7 @@
 2. [`USER.md`](USER.md)
 3. [`ARCHITECTURE.md`](ARCHITECTURE.md)
 4. [`MEMORY.md`](MEMORY.md)
+5. [`LESSONS.md`](LESSONS.md)
 
 ## 任务纪律
 
@@ -16,14 +17,27 @@
 3. 关键论断标注 `实测`（跑过）/ `推断`（追溯得出）/ `猜测`（明说）。
 4. 小步切片，每片结束时可验证（编译过、测试过、有输出），按片提交。
 5. 没有可判定通过/失败的完成判据，先向任务发起人确认再开工。
+6. 规则要有执行者：能用检查或测试钉住的不留成文字（见 `LESSONS.md` 的「执行者」）。
+
+## 自检
+
+知识层与技能面的格式合同由 [`scripts/check.py`](scripts/check.py) 唯一执行，改完知识或技能就跑一次：
+
+```bash
+python3 docs/mozi/scripts/check.py            # 全部检查
+python3 docs/mozi/scripts/check.py notes      # 只查 Agent Note
+```
+
+这里只写查什么，不重复阈值：链接可解析、frontmatter 合规、`manifest.json` 与实际文件一致、`LESSONS.md` 条目格式与容量、Agent Note 的路径与固定章节。阈值以脚本常量为唯一权威。
 
 ## 会话收尾检查
 
 每个会话结束前执行以下自查；这是兜底安全网，不改变「教训定型当下立即处理」的主路径：
 
-1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛与豁免的判定见本文档末「Agent Notes」段，此处不复述。）
-2. Agent Note 树是否产生明确归档候选？如有，记入复审入口（Agent Note 的只读候选报告）并说明候选分级，不自动处置；归档仍须经唯一入口技能的预览与显式应用。
+1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛判定见 [`agent-notes/README.md`](agent-notes/README.md)「何时需要写一份」。）
+2. `python3 docs/mozi/scripts/check.py` 是否通过？
+3. 本次踩到的教训定型了吗？定型就当场写进 `LESSONS.md`，并给它一个执行者。
 
 ## Agent Notes
 
-Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。
+Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。归档是人的决定：`check.py notes --supersede-audit` 只报告候选，不自动处置。
