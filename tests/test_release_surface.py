@@ -32,6 +32,9 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 # 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
 PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
 
+# 复用共享工作流的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md
+CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
+
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
 
@@ -171,11 +174,38 @@ def playbook_index_problems(root: Path) -> list[str]:
     return problems
 
 
+def cross_skill_playbook_problems(root: Path) -> list[str]:
+    """技能树内跨技能的 playbook 引用必须指向本仓库真实存在的目标文件。
+
+    模式技能（unity-mode、skynet-mode）用 `../<skill>/playbooks/<name>.md` 复用
+    mozi-mode 的工作流；目标技能改名或 playbook 删除时，引用方会静默变成死链，
+    这里钉住。发布到目标项目后由 sibling 符号链接解析，前提是两个技能一起 link。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(skills_dir.rglob("*.md")):
+        if SKIP_DIRS.intersection(path.parts):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for line_no, line, in_code in check_cli.iter_markdown_lines(text):
+            if in_code:
+                continue
+            for skill, name in CROSS_SKILL_PLAYBOOK.findall(line):
+                if not (skills_dir / skill / "playbooks" / name).is_file():
+                    problems.append(
+                        f"{relative(path, root)}:{line_no} 跨技能 playbook 引用不存在：{skill}/playbooks/{name}"
+                    )
+    return problems
+
+
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
     return (
         skill_problems(root)
         + playbook_index_problems(root)
+        + cross_skill_playbook_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
     )
@@ -248,6 +278,25 @@ class ReleaseSurfaceTest(unittest.TestCase):
             SKILL_OK + "\n| 任务 | [real](./playbooks/real.md) |\n",
         )
         write(self.root / "skills/demo/playbooks/real.md", "# 真实\n")
+        self.assertEqual(release_surface_problems(self.root), [])
+
+    def test_cross_skill_playbook_to_missing_target_fails(self) -> None:
+        write(
+            self.root / "skills/mode/SKILL.md",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [gone](../demo/playbooks/gone.md) |\n",
+        )
+        self.assert_reports("跨技能 playbook 引用不存在：demo/playbooks/gone.md")
+
+    def test_cross_skill_playbook_to_existing_target_passes(self) -> None:
+        write(
+            self.root / "skills/demo/SKILL.md",
+            SKILL_OK + "\n| 任务 | [修复](./playbooks/bug-fix.md) |\n",
+        )
+        write(
+            self.root / "skills/mode/SKILL.md",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../demo/playbooks/bug-fix.md) |\n",
+        )
+        write(self.root / "skills/demo/playbooks/bug-fix.md", "# Bug 修复\n")
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_link_to_note_record_fails(self) -> None:
