@@ -25,7 +25,7 @@ disable-model-invocation: true
 | 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup |
 | 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
 | 给本项目加技能、改技能结构、修已发布技能的过时内容 | [authoring-a-skill](./playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
-| 任务很大、很模糊、或都不匹配 | 无 | 先做 investigate，再拿结论重新路由 |
+| 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
