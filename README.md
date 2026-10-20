@@ -5,12 +5,12 @@
 ## 三条命令
 
 ```bash
-python3 mozi.py link   -t <目标目录>   # 技能 → <目标>/skills/，符号链接，改源头即生效
+python3 mozi.py link   -t <目标目录>   # 技能 → <目标>/skills/，符号链接；先清掉该目录里失效的旧链接
 python3 mozi.py copy   -t <目标目录>   # 知识层 → <目标>/docs/mozi/，真实副本，归目标项目所有
 python3 mozi.py status -t <目标目录>   # 只读比对，有漂移时退出码 1，可直接当门禁
 ```
 
-四条命令都支持 `--dry-run`；`link`、`copy` 支持 `--force`（会丢掉目标本地改写）；`unlink` 只解除指向本 checkout 的符号链接。
+四条命令都支持 `--dry-run`；`link`、`copy` 支持 `--force`（会丢掉目标本地改写）；`unlink` 只解除指向本 checkout 的符号链接。`link` 建立新链接前会先删掉 `<目标>/skills` 里指向已不存在路径的失效链接，仍有效的链接（包括指向别处的）一律不动。
 
 ## 自检
 

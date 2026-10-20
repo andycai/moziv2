@@ -19,6 +19,10 @@ manifest.json 形态：顶层 `files` 是仓库相对路径数组；条目可以
 四条命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
 报冲突并以退出码 1 结束，加 `--force` 才覆盖（会丢掉目标本地的改动）。`status` 只读，
 从不改写，存在漂移时同样以 1 结束，可直接当门禁用。
+
+`link` 建立新链接之前先清掉 `<目标目录>/skills` 里失效的符号链接（指向已不存在的路径，
+例如旧 checkout 已搬家或被删的技能），这样陈旧链接不会挡路；仍然有效的链接不论指向哪里
+都原样保留，`--dry-run` 只报告不删。
 """
 
 import argparse
@@ -38,7 +42,7 @@ EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
   python3 mozi.py copy   -t ../目标项目
 
   status  只读比对目标与源，逐条报 missing / same / differs / foreign，有漂移时退出码 1
-  link    把 skills/ 下的技能符号链接到 <目标目录>/skills
+  link    先清掉 <目标目录>/skills 里失效的链接，再把 skills/ 下的技能符号链接进去
   copy    把 manifest.json 列出的条目按仓库相对路径拷贝到 <目标目录>
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
@@ -142,14 +146,29 @@ def link_state(source: Path, dest: Path) -> str:
     return "missing" if not dest.exists() else "foreign"
 
 
-def report(verb: str, conflicts: list[str], actioned: int, skipped: int, dry_run: bool) -> int:
+def clean_broken_links(directory: Path, dry_run: bool) -> int:
+    """删掉 directory 里失效的符号链接（目标已不存在）；有效链接一律不动，返回清理数。"""
+    if not directory.is_dir():
+        return 0
+    cleaned = 0
+    for dest in sorted(directory.iterdir()):
+        if not dest.is_symlink() or dest.exists():
+            continue
+        print(f"{'would unlink broken' if dry_run else 'unlink broken'}: {dest}")
+        if dry_run or remove_entry(dest):
+            cleaned += 1
+    return cleaned
+
+
+def report(verb: str, conflicts: list[str], actioned: int, skipped: int, dry_run: bool, cleaned: int = 0) -> int:
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
         print("error: 加 --force 覆盖（会丢掉目标本地的改动）", file=sys.stderr)
         return 1
     prefix = "would " if dry_run else ""
-    print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项")
+    tail = f"，清理失效链接 {cleaned} 项" if cleaned else ""
+    print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
     return 0
 
 
@@ -194,6 +213,7 @@ def cmd_link(args: argparse.Namespace) -> int:
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve() / "skills"
+    cleaned = clean_broken_links(target, args.dry_run)
     if not args.dry_run:
         target.mkdir(parents=True, exist_ok=True)
     conflicts: list[str] = []
@@ -214,7 +234,7 @@ def cmd_link(args: argparse.Namespace) -> int:
         if not args.dry_run:
             dest.symlink_to(source)
         actioned += 1
-    return report("链接", conflicts, actioned, skipped, args.dry_run)
+    return report("链接", conflicts, actioned, skipped, args.dry_run, cleaned)
 
 
 def cmd_unlink(args: argparse.Namespace) -> int:
@@ -286,7 +306,7 @@ def main() -> int:
         return child
 
     add("status", "只读比对目标与源，有漂移时退出码 1")
-    add("link", "把 skills/ 下的技能符号链接到 <目标目录>/skills").add_argument(
+    add("link", "先清掉 <目标目录>/skills 里失效的链接，再把技能符号链接进去").add_argument(
         "--force", action="store_true", help="覆盖目标里与源不一致的条目"
     )
     add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径").add_argument(

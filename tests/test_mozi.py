@@ -1,7 +1,8 @@
 """mozi.py 的行为测试：跑真实子进程，只把目标目录放在临时目录里。
 
 发布器是唯一有执行逻辑的代码，所以它需要被钉住：幂等（第二次全跳过）、冲突时报错且
-不改写、`--force` 才覆盖、`--dry-run` 不落盘、`unlink` 只碰自己的链接。
+不改写、`--force` 才覆盖、`--dry-run` 不落盘、`link` 先清失效链接且只碰失效的、`unlink`
+只碰自己的链接。
 """
 
 from __future__ import annotations
@@ -60,6 +61,41 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("would link", result.stdout)
         self.assertFalse((self.target / "skills").exists())
+
+    def test_link_removes_broken_links_first(self) -> None:
+        skills = self.target / "skills"
+        skills.mkdir(parents=True)
+        broken = skills / "gone"
+        broken.symlink_to(Path(self._tmp.name) / "no-such-checkout/skills/gone")
+        result = run("link", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("unlink broken", result.stdout)
+        self.assertIn("清理失效链接 1 项", result.stdout)
+        self.assertFalse(broken.is_symlink())
+        self.assertEqual((skills / "mozi-mode").resolve(), SKILLS / "mozi-mode")
+
+    def test_link_dry_run_reports_broken_without_deleting(self) -> None:
+        skills = self.target / "skills"
+        skills.mkdir(parents=True)
+        broken = skills / "gone"
+        broken.symlink_to(Path(self._tmp.name) / "no-such-checkout/skills/gone")
+        result = run("link", "-t", str(self.target), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("would unlink broken", result.stdout)
+        self.assertTrue(broken.is_symlink())
+        self.assertFalse((skills / "mozi-mode").exists())
+
+    def test_link_keeps_valid_foreign_links(self) -> None:
+        skills = self.target / "skills"
+        skills.mkdir(parents=True)
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        occupying = skills / "mozi-mode"
+        occupying.symlink_to(elsewhere)
+        result = run("link", "-t", str(self.target))
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("unlink broken", result.stdout)
+        self.assertEqual(occupying.resolve(), elsewhere.resolve())
 
     def test_status_clean_after_link_and_copy(self) -> None:
         self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
