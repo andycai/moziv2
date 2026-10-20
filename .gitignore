@@ -1,0 +1,15 @@
+.claude/
+.agents/
+.cursor/
+tmp/
+sessions/
+.codegraph/
+node_modules/
+
+# Worktrees directory
+.worktrees/
+/data/
+
+# Python
+__pycache__/
+*.pyc
