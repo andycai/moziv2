@@ -24,6 +24,7 @@ disable-model-invocation: true
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
 | 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup |
 | 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
+| 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
 | 给本项目加技能、改技能结构、修已发布技能的过时内容 | [authoring-a-skill](./playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
@@ -52,7 +53,7 @@ disable-model-invocation: true
 
 ## 收尾
 
-1. **按切片提交**：一个 commit 只含一个逻辑改动；重构、功能、文档、chore 分开；标题 ≤50 字符，提交信息用英文，写为什么而不是改了什么；提交前把计划给用户确认。
+1. **按切片提交**：一个 commit 只含一个逻辑改动；拆分、排序与信息格式见 [commit](./playbooks/commit.md)。
 2. **结论带标签**：`实测`（跑过）、`推断`（追溯得出）、`猜测`（明说）。
 
 ## 原则（每个任务都要过一遍；故意写得很短）
