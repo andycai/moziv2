@@ -19,6 +19,7 @@ disable-model-invocation: true
 | 缺陷：东西坏了、输出不对、报错、回归 | [bug-fix](./playbooks/bug-fix.md) | 带"慢"但没数字 → hillclimb；只要分析不要修 → investigate |
 | 新行为：加个 X、支持 Y、实现 Z | [feature](./playbooks/feature.md) | 纯结构调整且零行为变化 → refactor |
 | "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；用户说了"别改代码" → 一律 investigate |
+| 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
 | 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup |
@@ -37,7 +38,7 @@ disable-model-invocation: true
 
 ## 子 agent
 
-**委托**（三种）：只读调查（并行探不同假设，互不写文件）、可并行的独立切片（改的是不相交的文件）、冷眼审查（对新写的东西做一次没有作者偏见的复核）。
+**委托**（三种）：只读调查（并行探不同假设，互不写文件）、可并行的独立切片（改的是不相交的文件）、冷眼审查（对新写的东西做一次没有作者偏见的复核；程序见 [review](./playbooks/review.md)，委托时把它一并交给子 agent，回报须带严重度与处置）。
 
 **不委托**（三种）：同一文件并发写——一个文件同时只能有一个写者；需要连续判断的调试——上下文交接成本高于收益；只是省钱省时的检索——自己搜更快。
 
