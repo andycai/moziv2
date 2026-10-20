@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-"""mozi 发布入口：把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的文件拷贝到目标目录。
+"""mozi 发布入口：把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的条目拷贝到目标目录。
 
-两条命令互相独立，必须分开调用（示例见 `--help` 末尾）：
+四条命令互相独立，必须分开调用（示例见 `--help` 末尾）：
 
-  python3 mozi.py link -t <目标目录>
-  python3 mozi.py copy -t <目标目录>
+  python3 mozi.py status -t <目标目录>
+  python3 mozi.py link   -t <目标目录>
+  python3 mozi.py copy   -t <目标目录>
+  python3 mozi.py unlink -t <目标目录>
 
-技能是符号链接（源码只有一份，改源头即生效），落在目标的 `skills/` 子目录下；文件是真实
-副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi checkout
-根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
+技能是符号链接（源码只有一份，改源头即生效），落在目标的 `skills/` 子目录下；知识是
+真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
+checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 
-manifest.json 形态：顶层 `files` 是仓库相对路径数组；缺 `files` 时回退读取 v1 形态的
-`knowledge.copied`。目标里的对应路径 = 目标目录 + 仓库相对路径。
+manifest.json 形态：顶层 `files` 是仓库相对路径数组；条目可以是文件，也可以是目录
+（目录按整棵树展开，跳过隐藏文件）。缺 `files` 时回退读取 v1 形态的 `knowledge.copied`。
+目标里的对应路径 = 目标目录 + 仓库相对路径。
 
-两条命令都是幂等的：目标已与源一致时跳过；不一致时报冲突并以退出码 1 结束，加 `--force`
-才覆盖（会丢掉目标本地的改动）。
+四条命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
+报冲突并以退出码 1 结束，加 `--force` 才覆盖（会丢掉目标本地的改动）。`status` 只读，
+从不改写，存在漂移时同样以 1 结束，可直接当门禁用。
 """
 
 import argparse
@@ -27,23 +31,27 @@ ROOT = Path(__file__).resolve().parent
 SKILLS_DIR = ROOT / "skills"
 MANIFEST_PATH = ROOT / "manifest.json"
 
-EXAMPLES = """常用命令（两条命令互相独立，必须分开调用）：
+EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
 
-  python3 mozi.py link -t .agents
-  python3 mozi.py copy -t ../目标项目
+  python3 mozi.py status -t .agents
+  python3 mozi.py link   -t .agents
+  python3 mozi.py copy   -t ../目标项目
 
-  link  把 skills/ 下的技能符号链接到 <目标目录>/skills（默认跳过非技能条目）
-  copy  把 manifest.json 列出的文件按仓库相对路径拷贝到 <目标目录>
+  status  只读比对目标与源，逐条报 missing / same / differs / foreign，有漂移时退出码 1
+  link    把 skills/ 下的技能符号链接到 <目标目录>/skills
+  copy    把 manifest.json 列出的条目按仓库相对路径拷贝到 <目标目录>
+  unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
 易错开关：
 
+  --dry-run    只打印将要做的动作，不落盘（四条命令都接受）
   --force      覆盖目标里与源不一致的条目（会丢掉目标本地的改动，确认后才用）
 """
 
 
 def fail(message: str) -> int:
     print("error: " + message, file=sys.stderr)
-    return 1
+    return 2
 
 
 def discover_skills() -> list[str]:
@@ -67,7 +75,7 @@ def discover_skills() -> list[str]:
 
 
 def load_manifest_files() -> list[Path]:
-    """读 manifest.json 的文件列表，返回仓库相对路径。"""
+    """读 manifest.json 的条目列表，返回仓库相对路径（文件或目录）。"""
     if not MANIFEST_PATH.is_file():
         raise ValueError(f"找不到 {MANIFEST_PATH}")
     try:
@@ -79,7 +87,7 @@ def load_manifest_files() -> list[Path]:
         paths = (data.get("knowledge") or {}).get("copied")
     if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
         raise ValueError(
-            'manifest.json 缺少文件列表：需要顶层 "files" 字符串数组（或 v1 形态 "knowledge.copied"）'
+            'manifest.json 缺少条目列表：需要顶层 "files" 字符串数组（或 v1 形态 "knowledge.copied"）'
         )
     relatives: list[Path] = []
     for item in paths:
@@ -88,6 +96,20 @@ def load_manifest_files() -> list[Path]:
             raise ValueError(f"manifest.json 只接受仓库内相对路径：{item}")
         relatives.append(rel)
     return relatives
+
+
+def expand_entry(rel: Path) -> list[Path]:
+    """把一个 manifest 条目展开成文件列表；目录按整棵树展开并跳过隐藏文件。"""
+    source = ROOT / rel
+    if source.is_file():
+        return [rel]
+    if source.is_dir():
+        return [
+            path.relative_to(ROOT)
+            for path in sorted(source.rglob("*"))
+            if path.is_file() and not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
+        ]
+    raise ValueError(f"manifest.json 的条目既不是文件也不是目录：{rel}")
 
 
 def remove_entry(path: Path) -> bool:
@@ -103,14 +125,66 @@ def remove_entry(path: Path) -> bool:
     return True
 
 
-def report(verb: str, conflicts: list[str], actioned: int, skipped: int) -> int:
+def file_state(source: Path, dest: Path) -> str:
+    """比较单个文件的四种状态。"""
+    if not dest.exists():
+        return "missing"
+    if dest.is_symlink() or not dest.is_file():
+        return "foreign"
+    if dest.read_bytes() == source.read_bytes():
+        return "same"
+    return "differs"
+
+
+def link_state(source: Path, dest: Path) -> str:
+    if dest.is_symlink():
+        return "same" if dest.resolve() == source else "foreign"
+    return "missing" if not dest.exists() else "foreign"
+
+
+def report(verb: str, conflicts: list[str], actioned: int, skipped: int, dry_run: bool) -> int:
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
         print("error: 加 --force 覆盖（会丢掉目标本地的改动）", file=sys.stderr)
         return 1
-    print(f"done: {verb} {actioned} 项，跳过 {skipped} 项")
+    prefix = "would " if dry_run else ""
+    print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项")
     return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """只读比对：逐条报状态，有漂移时退出码 1。"""
+    try:
+        names = discover_skills()
+    except ValueError as exc:
+        return fail(str(exc))
+    target = Path(args.target).expanduser().resolve()
+    counts: dict[str, int] = {}
+    rows: list[tuple[str, str]] = []
+    for name in names:
+        state = link_state(SKILLS_DIR / name, target / "skills" / name)
+        counts[state] = counts.get(state, 0) + 1
+        rows.append((state, f"skills/{name}"))
+    try:
+        relatives = load_manifest_files()
+    except ValueError as exc:
+        return fail(str(exc))
+    for rel in relatives:
+        try:
+            files = expand_entry(rel)
+        except ValueError as exc:
+            return fail(str(exc))
+        for single in files:
+            state = file_state(ROOT / single, target / single)
+            counts[state] = counts.get(state, 0) + 1
+            rows.append((state, single.as_posix()))
+    for state, label in rows:
+        if state != "same":
+            print(f"{state:8} {label}")
+    summary = "、".join(f"{state} {counts.get(state, 0)}" for state in ("same", "missing", "differs", "foreign"))
+    print(f"status: {summary}")
+    return 0 if not any(counts.get(state) for state in ("missing", "differs", "foreign")) else 1
 
 
 def cmd_link(args: argparse.Namespace) -> int:
@@ -120,77 +194,116 @@ def cmd_link(args: argparse.Namespace) -> int:
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve() / "skills"
-    target.mkdir(parents=True, exist_ok=True)
+    if not args.dry_run:
+        target.mkdir(parents=True, exist_ok=True)
     conflicts: list[str] = []
     actioned = skipped = 0
     for name in names:
         source = SKILLS_DIR / name
         dest = target / name
-        if dest.is_symlink() and dest.resolve() == source:
+        state = link_state(source, dest)
+        if state == "same":
             skipped += 1
             continue
-        if dest.exists() or dest.is_symlink():
-            if not args.force:
-                conflicts.append(str(dest))
-                continue
-            if not remove_entry(dest):
-                continue
-        dest.symlink_to(source)
-        print(f"link: {dest} -> {source}")
+        if state == "foreign" and not args.force:
+            conflicts.append(str(dest))
+            continue
+        if state == "foreign" and not args.dry_run and not remove_entry(dest):
+            continue
+        print(f"{'would link' if args.dry_run else 'link'}: {dest} -> {source}")
+        if not args.dry_run:
+            dest.symlink_to(source)
         actioned += 1
-    return report("链接", conflicts, actioned, skipped)
+    return report("链接", conflicts, actioned, skipped, args.dry_run)
+
+
+def cmd_unlink(args: argparse.Namespace) -> int:
+    """只删除指向本 checkout 的技能符号链接；其他条目原样保留并报告。"""
+    target = Path(args.target).expanduser().resolve() / "skills"
+    if not target.is_dir():
+        print(f"done: 目标没有 skills 目录，无需解除：{target}")
+        return 0
+    removed = kept = 0
+    for dest in sorted(target.iterdir()):
+        if dest.is_symlink() and dest.resolve() == SKILLS_DIR / dest.name:
+            print(f"{'would unlink' if args.dry_run else 'unlink'}: {dest}")
+            if not args.dry_run and not remove_entry(dest):
+                continue
+            removed += 1
+        else:
+            print(f"skip: {dest} 不是指向本 checkout 的技能链接", file=sys.stderr)
+            kept += 1
+    prefix = "would " if args.dry_run else ""
+    print(f"done: {prefix}解除 {removed} 项，保留 {kept} 项")
+    return 0
 
 
 def cmd_copy(args: argparse.Namespace) -> int:
     try:
         relatives = load_manifest_files()
+        files: list[Path] = []
+        for rel in relatives:
+            files.extend(expand_entry(rel))
     except ValueError as exc:
         return fail(str(exc))
-    missing = [str(rel) for rel in relatives if not (ROOT / rel).is_file()]
-    if missing:
-        return fail("manifest.json 列出的文件在源码树中不存在：" + "、".join(missing))
     target = Path(args.target).expanduser().resolve()
     conflicts: list[str] = []
     actioned = skipped = 0
-    for rel in relatives:
+    for rel in files:
         source = ROOT / rel
         dest = target / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if dest.is_file() and dest.read_bytes() == source.read_bytes():
+        state = file_state(source, dest)
+        if state == "same":
             skipped += 1
             continue
-        if (dest.exists() or dest.is_symlink()) and not args.force:
+        if state != "missing" and not args.force:
             conflicts.append(str(dest))
             continue
-        if dest.is_symlink() or dest.is_dir():
-            if not remove_entry(dest):
-                continue
-        shutil.copy2(source, dest)
-        print(f"copy: {source} -> {dest}")
+        if not args.dry_run:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.is_symlink() or dest.is_dir():
+                if not remove_entry(dest):
+                    continue
+            shutil.copy2(source, dest)
+        print(f"{'would copy' if args.dry_run else 'copy'}: {source} -> {dest}")
         actioned += 1
-    return report("拷贝", conflicts, actioned, skipped)
+    return report("拷贝", conflicts, actioned, skipped, args.dry_run)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的文件拷贝到目标目录。",
+        description="把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的条目拷贝到目标目录。",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    link = sub.add_parser("link", help="把 skills/ 下的技能符号链接到 <目标目录>/skills")
-    link.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建；技能落在其 skills/ 下）")
-    link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
-    link.set_defaults(handler=cmd_link)
+    def add(name: str, help_text: str) -> argparse.ArgumentParser:
+        child = sub.add_parser(name, help=help_text)
+        child.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建）")
+        child.add_argument("--dry-run", action="store_true", help="只打印将要做的动作，不落盘")
+        child.set_defaults(handler=HANDLERS[name])
+        return child
 
-    copy = sub.add_parser("copy", help="把 manifest.json 列出的文件拷贝到目标目录的对应路径")
-    copy.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建）")
-    copy.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的文件")
-    copy.set_defaults(handler=cmd_copy)
+    add("status", "只读比对目标与源，有漂移时退出码 1")
+    add("link", "把 skills/ 下的技能符号链接到 <目标目录>/skills").add_argument(
+        "--force", action="store_true", help="覆盖目标里与源不一致的条目"
+    )
+    add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径").add_argument(
+        "--force", action="store_true", help="覆盖目标里与源不一致的文件"
+    )
+    add("unlink", "只删除指向本 checkout 的技能符号链接")
 
     args = parser.parse_args()
     return args.handler(args)
+
+
+HANDLERS = {
+    "status": cmd_status,
+    "link": cmd_link,
+    "copy": cmd_copy,
+    "unlink": cmd_unlink,
+}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,165 @@
+"""mozi.py 的行为测试：跑真实子进程，只把目标目录放在临时目录里。
+
+发布器是唯一有执行逻辑的代码，所以它需要被钉住：幂等（第二次全跳过）、冲突时报错且
+不改写、`--force` 才覆盖、`--dry-run` 不落盘、`unlink` 只碰自己的链接。
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+MOZI = REPO / "mozi.py"
+SKILLS = REPO / "skills"
+
+
+def load_module() -> Any:
+    spec = importlib.util.spec_from_file_location("mozi_cli", MOZI)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法导入 {MOZI}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mozi_cli = load_module()
+
+
+def run(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(MOZI), *args], capture_output=True, text=True, check=False)
+
+
+class PublishTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_link_is_idempotent(self) -> None:
+        first = run("link", "-t", str(self.target))
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        second = run("link", "-t", str(self.target))
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("跳过", second.stdout)
+        linked = self.target / "skills/mozi-mode"
+        self.assertTrue(linked.is_symlink())
+        self.assertEqual(linked.resolve(), SKILLS / "mozi-mode")
+
+    def test_link_dry_run_writes_nothing(self) -> None:
+        result = run("link", "-t", str(self.target), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("would link", result.stdout)
+        self.assertFalse((self.target / "skills").exists())
+
+    def test_status_clean_after_link_and_copy(self) -> None:
+        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn("missing 0", status.stdout)
+
+    def test_status_reports_drift(self) -> None:
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 1)
+        self.assertIn("missing", status.stdout)
+
+    def test_copy_conflict_keeps_target(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        local = self.target / "docs/mozi/USER.md"
+        local.write_text("目标本地改写\n", encoding="utf-8")
+        conflict = run("copy", "-t", str(self.target))
+        self.assertEqual(conflict.returncode, 1)
+        self.assertIn("加 --force", conflict.stderr)
+        self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
+
+    def test_copy_force_overwrites(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        local = self.target / "docs/mozi/USER.md"
+        local.write_text("目标本地改写\n", encoding="utf-8")
+        forced = run("copy", "-t", str(self.target), "--force")
+        self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+        self.assertEqual(local.read_bytes(), (REPO / "docs/mozi/USER.md").read_bytes())
+
+    def test_unlink_removes_only_own_links(self) -> None:
+        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
+        foreign = self.target / "skills/foreign"
+        foreign.symlink_to(self._tmp.name)
+        result = run("unlink", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse((self.target / "skills/mozi-mode").is_symlink())
+        self.assertTrue(foreign.is_symlink())
+
+    def test_unlink_without_skills_dir_is_noop(self) -> None:
+        result = run("unlink", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("无需解除", result.stdout)
+
+    def test_missing_manifest_path_is_usage_error(self) -> None:
+        original = mozi_cli.MANIFEST_PATH
+        manifest = Path(self._tmp.name) / "manifest.json"
+        manifest.write_text(json.dumps({"files": ["docs/mozi/ghost.md"]}), encoding="utf-8")
+        try:
+            setattr(mozi_cli, "MANIFEST_PATH", manifest)
+            code = mozi_cli.cmd_copy(argparse.Namespace(target=str(self.target), dry_run=False, force=False))
+        finally:
+            setattr(mozi_cli, "MANIFEST_PATH", original)
+        self.assertEqual(code, 2)
+
+
+class ManifestTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.original_root = mozi_cli.ROOT
+        self.original_manifest = mozi_cli.MANIFEST_PATH
+
+    def tearDown(self) -> None:
+        setattr(mozi_cli, "ROOT", self.original_root)
+        setattr(mozi_cli, "MANIFEST_PATH", self.original_manifest)
+        self._tmp.cleanup()
+
+    def use_manifest(self, payload: dict) -> None:
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps(payload), encoding="utf-8")
+        setattr(mozi_cli, "MANIFEST_PATH", manifest)
+
+    def test_rejects_escaping_path(self) -> None:
+        self.use_manifest({"files": ["../outside.md"]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest_files()
+
+    def test_rejects_absolute_path(self) -> None:
+        self.use_manifest({"files": ["/etc/passwd"]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest_files()
+
+    def test_rejects_non_string_entries(self) -> None:
+        self.use_manifest({"files": [1, 2]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest_files()
+
+    def test_directory_entry_expands_and_skips_hidden(self) -> None:
+        setattr(mozi_cli, "ROOT", self.root)
+        (self.root / "data/nested").mkdir(parents=True)
+        (self.root / "data/a.md").write_text("a", encoding="utf-8")
+        (self.root / "data/nested/b.md").write_text("b", encoding="utf-8")
+        (self.root / "data/.DS_Store").write_text("junk", encoding="utf-8")
+        expanded = mozi_cli.expand_entry(Path("data"))
+        self.assertEqual(
+            [path.as_posix() for path in expanded],
+            ["data/a.md", "data/nested/b.md"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
