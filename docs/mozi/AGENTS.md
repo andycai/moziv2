@@ -2,10 +2,10 @@
 
 执行任何操作前，按以下顺序加载项目知识：
 
-1. [`docs/mozi/SOUL.md`](docs/mozi/SOUL.md)
-2. [`docs/mozi/USER.md`](docs/mozi/USER.md)
-3. [`docs/mozi/ARCHITECTURE.md`](docs/mozi/ARCHITECTURE.md)
-4. [`docs/mozi/MEMORY.md`](docs/mozi/MEMORY.md)
+1. [`SOUL.md`](SOUL.md)
+2. [`USER.md`](USER.md)
+3. [`ARCHITECTURE.md`](ARCHITECTURE.md)
+4. [`MEMORY.md`](MEMORY.md)
 
 ## 任务纪律
 
@@ -26,4 +26,4 @@
 
 ## Agent Notes
 
-Agent Notes 以 [`docs/mozi/agent-notes/README.md`](docs/mozi/agent-notes/README.md) 为唯一权威。
+Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。
