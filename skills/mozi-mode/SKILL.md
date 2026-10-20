@@ -1,3 +1,9 @@
+---
+name: mozi-mode
+description: mozi 的 agent 风格：回复简洁但信息完整、慎重地使用子 agent、无 slop 的文字、简单的代码、经过验证的工作。用于 mozi、/mozi-mode，或要求按这种风格工作。
+disable-model-invocation: true
+---
+
 # mozi-mode
 
 轻量级 agent 工作流：把任务路由到对应 playbook，将步骤原文复制进待办清单，在证据纪律下执行。
