@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个技能、八个 playbook、四份知识文件、一套决策记录规范。执行者有四个：`mozi.py status`（发布面）、`docs/mozi/scripts/check.py`（知识层形态）、`tests/`（前两者的行为）、技能里的行数预算。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个技能、十一个 playbook、四份知识文件、一套决策记录规范。执行者有四个：`mozi.py status`（发布面）、`docs/mozi/scripts/check.py`（知识层形态）、`tests/`（前两者的行为）、技能里的行数预算。
 
 ## 三条命令
 

@@ -29,6 +29,9 @@ DESCRIPTION_MAX_CHARS = 200
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
+# 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
+PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
+
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
 
@@ -118,9 +121,28 @@ def unpublished_markdown(root: Path) -> list[Path]:
     return files
 
 
+def playbook_index_problems(root: Path) -> list[str]:
+    """SKILL.md 里的 playbook 入口与磁盘文件双向一致（逐个技能目录判定）。
+
+    链接可解析只管一个方向：写了不存在的文件。反方向的孤儿更坏——文件在、入口没了，
+    写了却永远不会被读到。这与清单漏声明是同一个形状。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for skill in sorted(skills_dir.glob("*/SKILL.md")):
+        indexed = set(PLAYBOOK_LINK.findall(skill.read_text(encoding="utf-8")))
+        playbooks = skill.parent / "playbooks"
+        on_disk = {path.name for path in playbooks.glob("*.md")} if playbooks.is_dir() else set()
+        problems += [f"{relative(skill, root)} 链接到不存在的 playbook：{name}" for name in sorted(indexed - on_disk)]
+        problems += [f"playbook 在 SKILL.md 里没有入口：{relative(playbooks / name, root)}" for name in sorted(on_disk - indexed)]
+    return problems
+
+
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
-    return skill_problems(root) + [f"断链 {item}" for item in links]
+    return skill_problems(root) + playbook_index_problems(root) + [f"断链 {item}" for item in links]
 
 
 def write(path: Path, text: str) -> None:
@@ -171,6 +193,26 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_broken_link_outside_knowledge_fails(self) -> None:
         write(self.root / "README.md", "# 演示\n\n见 [不存在](nope.md)。\n")
         self.assert_reports("断链 README.md")
+
+    def test_orphan_playbook_fails(self) -> None:
+        write(self.root / "skills/demo/SKILL.md", SKILL_OK)
+        write(self.root / "skills/demo/playbooks/extra.md", "# 孤儿\n")
+        self.assert_reports("在 SKILL.md 里没有入口：skills/demo/playbooks/extra.md")
+
+    def test_playbook_link_to_missing_file_fails(self) -> None:
+        write(
+            self.root / "skills/demo/SKILL.md",
+            SKILL_OK + "\n| 任务 | [gone](./playbooks/gone.md) |\n",
+        )
+        self.assert_reports("链接到不存在的 playbook：gone.md")
+
+    def test_indexed_playbook_passes(self) -> None:
+        write(
+            self.root / "skills/demo/SKILL.md",
+            SKILL_OK + "\n| 任务 | [real](./playbooks/real.md) |\n",
+        )
+        write(self.root / "skills/demo/playbooks/real.md", "# 真实\n")
+        self.assertEqual(release_surface_problems(self.root), [])
 
     def test_this_repository_passes(self) -> None:
         """真实仓库的发布面必须干净：清单漂移与技能越界在这里失败。"""
