@@ -1,0 +1,14 @@
+{
+  "files": [
+    "docs/mozi/SOUL.md",
+    "docs/mozi/USER.md",
+    "docs/mozi/ARCHITECTURE.md",
+    "docs/mozi/MEMORY.md",
+    "docs/mozi/LESSONS.md",
+    "docs/mozi/AGENTS.md",
+    "docs/mozi/agent-notes/README.md",
+    "docs/mozi/agent-notes/AGENTS.md",
+    "docs/mozi/agent-notes/implemented/AGENTS.md",
+    "docs/mozi/agent-notes/archived/AGENTS.md"
+  ]
+}
