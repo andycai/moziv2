@@ -112,6 +112,37 @@ def skill_problems(root: Path) -> list[str]:
     return problems
 
 
+def record_link_problems(root: Path) -> list[str]:
+    """发布出去的文档不得链接到 Agent Note 记录。
+
+    记录归目标项目所有，不随发布到达；在源仓库里链接得通，到了目标项目就是断链。
+    `check.py` 不能判这条：它跑在目标项目里，那里的记录是目标自己的，链接本来就该通。
+    """
+    knowledge = root / "docs/mozi"
+    if not knowledge.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(knowledge.rglob("*.md")):
+        if is_note_record(path):
+            continue  # 记录本身，归目标项目所有
+        text = path.read_text(encoding="utf-8")
+        for line_no, line, in_code in check_cli.iter_markdown_lines(text):
+            if in_code:
+                continue
+            for match in check_cli.LINK.finditer(line):
+                target = match.group(2).strip().split("#", 1)[0]
+                if not target or target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if is_note_record(path.parent / target):
+                    problems.append(f"{relative(path, root)}:{line_no} 链接到 Agent Note 记录：{match.group(2)}")
+    return problems
+
+
+def is_note_record(path: Path) -> bool:
+    # 记录挂在生命周期目录下，但分类子目录还可再深一层（implemented/process/...）
+    return bool(check_cli.NOTE_NAME.match(path.name)) and any(part in check_cli.LIFECYCLES for part in path.parts)
+
+
 def unpublished_markdown(root: Path) -> list[Path]:
     """不在知识层里、也不随发布出去的 Markdown：仓库根文档与技能树。"""
     files = [path for path in sorted(root.glob("*.md"))]
@@ -142,7 +173,12 @@ def playbook_index_problems(root: Path) -> list[str]:
 
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
-    return skill_problems(root) + playbook_index_problems(root) + [f"断链 {item}" for item in links]
+    return (
+        skill_problems(root)
+        + playbook_index_problems(root)
+        + record_link_problems(root)
+        + [f"断链 {item}" for item in links]
+    )
 
 
 def write(path: Path, text: str) -> None:
@@ -213,6 +249,23 @@ class ReleaseSurfaceTest(unittest.TestCase):
         )
         write(self.root / "skills/demo/playbooks/real.md", "# 真实\n")
         self.assertEqual(release_surface_problems(self.root), [])
+
+    def test_link_to_note_record_fails(self) -> None:
+        """发布出去的文档链接到记录：源仓库里通得过，到了目标项目就是断链。"""
+        record = self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-x.md"
+        write(record, "# Agent Note: 示例\n\nStatus: implemented\n")
+        write(self.root / "docs/mozi/SOUL.md", "# SOUL\n\n见 [记录](agent-notes/implemented/process/2026-10-20-x.md)。\n")
+        self.assert_reports("链接到 Agent Note 记录")
+
+
+    def test_note_linking_to_note_passes(self) -> None:
+        """记录自己之间互相引用是正常的（取代标记就靠它）。"""
+        first = self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-a.md"
+        second = self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-b.md"
+        write(second, "# Agent Note: 乙\n\nStatus: implemented\n")
+        write(first, "# Agent Note: 甲\n\nStatus: implemented\n\n> 取代：[乙](2026-10-20-b.md) — 完全取代\n")
+        self.assertEqual(release_surface_problems(self.root), [])
+
 
     def test_this_repository_passes(self) -> None:
         """真实仓库的发布面必须干净：清单漂移与技能越界在这里失败。"""
