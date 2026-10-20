@@ -20,3 +20,14 @@
 - 会随时间漂移的计数、耗时与文件清单；
 - 待办、一次性背景与方案权衡——那是 Agent Note 与提交信息的事；
 - 用户偏好与工具怪癖——它们分别属于 `USER.md` 与 `MEMORY.md`。
+
+## 稳定事实
+
+- **发布模型：** 知识层随 `mozi.py copy` 以真实副本发布，目标项目拥有并改写自己的副本；技能随 `mozi.py link` 以符号链接发布，源码只有一份，改源头即生效。
+- **清单合同：** `manifest.json` 与 `docs/mozi/` 下的实际文件双向一致（漏声明与漂移各查一个方向），由 `mozi.py status` 判定；技能不进清单。
+- **检查权划分：** `docs/mozi/scripts/check.py` 随知识层发布，只判目标上 `docs/mozi/` 那棵树；技能源树的 frontmatter、行数预算、playbook 双向索引与跨技能引用由 `tests/test_release_surface.py` 判定，只在墨子仓库成立。
+- **依赖方向：** `tests/test_release_surface.py` 复用 `check.py` 的 `link_failures`；反向不成立——`check.py` 看不到技能源树，不得为它添加检查项。
+- **技能复用结构：** 工作流 playbook 只在 `skills/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，触发表经 `../mozi-mode/playbooks/<name>.md` 跨技能引用，引用存在性由 `tests/test_release_surface.py` 钉住。
+- **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 符号链接解析，单独 link 模式技能时其触发表全是死链。
+- **行数预算：** `SKILL.md` 与 playbook 的行数阈值以 `tests/test_release_surface.py` 顶部常量为唯一权威，别处引用写「见该常量」，不抄数值。
+- **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录（由 `tests/test_release_surface.py` 判定）。
