@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""mozi 发布入口：把 skills/ 下的技能链接到目标目录，或把 manifest.json 列出的文件拷贝到目标目录。
+"""mozi 发布入口：把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的文件拷贝到目标目录。
 
 两条命令互相独立，必须分开调用（示例见 `--help` 末尾）：
 
-  python3 mozi.py link-skills -t <目标目录>
-  python3 mozi.py copy-files  -t <目标目录>
+  python3 mozi.py link -t <目标目录>
+  python3 mozi.py copy -t <目标目录>
 
-技能是符号链接（源码只有一份，改源头即生效）；文件是真实副本（目标项目拥有并改写自己的
-副本）。脚本住在 mozi checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
+技能是符号链接（源码只有一份，改源头即生效），落在目标的 `skills/` 子目录下；文件是真实
+副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi checkout
+根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 
 manifest.json 形态：顶层 `files` 是仓库相对路径数组；缺 `files` 时回退读取 v1 形态的
 `knowledge.copied`。目标里的对应路径 = 目标目录 + 仓库相对路径。
@@ -28,11 +29,11 @@ MANIFEST_PATH = ROOT / "manifest.json"
 
 EXAMPLES = """常用命令（两条命令互相独立，必须分开调用）：
 
-  python3 mozi.py link-skills -t .agents
-  python3 mozi.py copy-files  -t ../目标项目
+  python3 mozi.py link -t .agents
+  python3 mozi.py copy -t ../目标项目
 
-  link-skills  把 skills/ 下的技能符号链接到目标目录（默认跳过非技能条目）
-  copy-files   把 manifest.json 列出的文件按仓库相对路径拷贝到目标目录
+  link  把 skills/ 下的技能符号链接到 <目标目录>/skills（默认跳过非技能条目）
+  copy  把 manifest.json 列出的文件按仓库相对路径拷贝到 <目标目录>
 
 易错开关：
 
@@ -112,12 +113,13 @@ def report(verb: str, conflicts: list[str], actioned: int, skipped: int) -> int:
     return 0
 
 
-def cmd_link_skills(args: argparse.Namespace) -> int:
+def cmd_link(args: argparse.Namespace) -> int:
+    """把技能链到 <目标目录>/skills，使目标目录拥有自己的 skills 根。"""
     try:
         names = discover_skills()
     except ValueError as exc:
         return fail(str(exc))
-    target = Path(args.target).expanduser().resolve()
+    target = Path(args.target).expanduser().resolve() / "skills"
     target.mkdir(parents=True, exist_ok=True)
     conflicts: list[str] = []
     actioned = skipped = 0
@@ -139,7 +141,7 @@ def cmd_link_skills(args: argparse.Namespace) -> int:
     return report("链接", conflicts, actioned, skipped)
 
 
-def cmd_copy_files(args: argparse.Namespace) -> int:
+def cmd_copy(args: argparse.Namespace) -> int:
     try:
         relatives = load_manifest_files()
     except ValueError as exc:
@@ -171,21 +173,21 @@ def cmd_copy_files(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="把 skills/ 下的技能链接到目标目录，或把 manifest.json 列出的文件拷贝到目标目录。",
+        description="把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的文件拷贝到目标目录。",
         epilog=EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    link = sub.add_parser("link-skills", help="把 skills/ 下的技能符号链接到目标目录")
-    link.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建）")
+    link = sub.add_parser("link", help="把 skills/ 下的技能符号链接到 <目标目录>/skills")
+    link.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建；技能落在其 skills/ 下）")
     link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
-    link.set_defaults(handler=cmd_link_skills)
+    link.set_defaults(handler=cmd_link)
 
-    copy = sub.add_parser("copy-files", help="把 manifest.json 列出的文件拷贝到目标目录的对应路径")
+    copy = sub.add_parser("copy", help="把 manifest.json 列出的文件拷贝到目标目录的对应路径")
     copy.add_argument("-t", "--target", required=True, help="目标目录（不存在则创建）")
     copy.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的文件")
-    copy.set_defaults(handler=cmd_copy_files)
+    copy.set_defaults(handler=cmd_copy)
 
     args = parser.parse_args()
     return args.handler(args)
