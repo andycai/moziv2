@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -195,6 +197,83 @@ class ManifestTest(unittest.TestCase):
             [path.as_posix() for path in expanded],
             ["data/a.md", "data/nested/b.md"],
         )
+
+
+class SurfaceTest(unittest.TestCase):
+    """清单的反方向：知识层里的文件必须已声明，漏声明的由 status 报出来。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        # 符号链接比较用的是 resolve 后的路径，macOS 上 /var 会解析成 /private/var
+        self.base = Path(self._tmp.name).resolve()
+        self.root = self.base / "checkout"
+        self.target = self.base / "target"
+        self.knowledge = self.root / "docs/mozi"
+        (self.root / "skills/demo").mkdir(parents=True)
+        (self.root / "skills/demo/SKILL.md").write_text("---\nname: demo\ndescription: 示例。\n---\n\n# demo\n", encoding="utf-8")
+        self.knowledge.mkdir(parents=True)
+        self._patched = {
+            "ROOT": mozi_cli.ROOT,
+            "SKILLS_DIR": mozi_cli.SKILLS_DIR,
+            "MANIFEST_PATH": mozi_cli.MANIFEST_PATH,
+            "KNOWLEDGE_DIR": mozi_cli.KNOWLEDGE_DIR,
+        }
+        setattr(mozi_cli, "ROOT", self.root)
+        setattr(mozi_cli, "SKILLS_DIR", self.root / "skills")
+        setattr(mozi_cli, "MANIFEST_PATH", self.root / "manifest.json")
+        setattr(mozi_cli, "KNOWLEDGE_DIR", self.knowledge)
+
+    def tearDown(self) -> None:
+        for name, value in self._patched.items():
+            setattr(mozi_cli, name, value)
+        self._tmp.cleanup()
+
+    def declare(self, *paths: str) -> list[Path]:
+        relatives = [Path(item) for item in paths]
+        payload = {"files": list(paths)}
+        (self.root / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
+        return relatives
+
+    def test_declared_files_pass(self) -> None:
+        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
+        relatives = self.declare("docs/mozi/SOUL.md")
+        self.assertEqual(mozi_cli.undeclared_knowledge_files(relatives), [])
+
+    def test_undeclared_file_is_reported(self) -> None:
+        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
+        (self.knowledge / "EXTRA.md").write_text("# 额外\n", encoding="utf-8")
+        relatives = self.declare("docs/mozi/SOUL.md")
+        problems = mozi_cli.undeclared_knowledge_files(relatives)
+        self.assertEqual(problems, ["未声明的知识文件：docs/mozi/EXTRA.md"])
+
+    def test_directory_entry_covers_subtree(self) -> None:
+        (self.knowledge / "agent-notes").mkdir()
+        (self.knowledge / "agent-notes/AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+        relatives = self.declare("docs/mozi/agent-notes")
+        self.assertEqual(mozi_cli.undeclared_knowledge_files(relatives), [])
+
+    def test_note_record_need_not_be_declared(self) -> None:
+        record = self.knowledge / "agent-notes/implemented/process/2026-10-20-x.md"
+        record.parent.mkdir(parents=True)
+        record.write_text("# Agent Note: 示例\n\nStatus: implemented\n", encoding="utf-8")
+        relatives = self.declare()
+        self.assertEqual(mozi_cli.undeclared_knowledge_files(relatives), [])
+
+    def test_status_fails_on_undeclared_file(self) -> None:
+        """目标完全同步、只是清单漏了一项：status 仍必须失败。"""
+        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
+        self.declare("docs/mozi/SOUL.md")
+        quiet = argparse.Namespace(target=str(self.target), dry_run=False, force=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(quiet), 0)
+            self.assertEqual(mozi_cli.cmd_link(quiet), 0)
+        (self.knowledge / "EXTRA.md").write_text("# 额外\n", encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = mozi_cli.cmd_status(argparse.Namespace(target=str(self.target)))
+        self.assertEqual(code, 1)
+        self.assertIn("未声明的知识文件：docs/mozi/EXTRA.md", err.getvalue())
+        self.assertIn("same 2", out.getvalue())
 
 
 if __name__ == "__main__":

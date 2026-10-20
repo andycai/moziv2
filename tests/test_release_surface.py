@@ -1,21 +1,18 @@
-"""发布面测试：只在墨子仓库里有意义的那部分契约。
+"""仓库侧契约：只有墨子 checkout 本身才有对象的那部分。
 
-`docs/mozi/scripts/check.py` 随知识层发布到目标项目，所以它只判 `docs/mozi/` 这棵树。
-其余契约在本仓库才有对象，由这里执行：
+`docs/mozi/scripts/check.py` 随知识层发布到目标项目，所以它只判 `docs/mozi/` 这棵树；
+`mozi.py` 不属于发布面，因此下面两条留在这里：
 
-- `manifest.json` 与实际文件双向一致：声明的路径存在、不逃逸仓库、`docs/mozi/` 下的
-  文件都已声明（Agent Note 是目标项目自己的记录，不参与发布，因此不要求声明）；
 - `skills/` 源树的 frontmatter 与行数预算：目标项目拿到的是符号链接，格式在这里钉住；
 - 仓库根文档与技能树里 Markdown 的相对链接：这些文件不随知识层发布，`check.py` 已不判。
 
-最后一条用例直接对真实仓库运行：清单漂移、技能越界或根文档断链都会让
-`python3 -m unittest discover -s tests` 失败。
+`manifest.json` 与实际文件的双向一致由 `mozi.py status` 执行（清单漂移就是在报漂移），
+测试在 `tests/test_mozi.py`。最后一条用例直接对真实仓库运行。
 """
 
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import tempfile
 import unittest
@@ -30,9 +27,6 @@ SKILL_MAX_LINES = 150
 PLAYBOOK_MAX_LINES = 40
 DESCRIPTION_MAX_CHARS = 200
 
-KNOWLEDGE_DIR = "docs/mozi"
-LIFECYCLES = ("proposed", "implemented", "rejected", "archived")
-NOTE_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-[a-z0-9][a-z0-9-]*\.md$")
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
@@ -71,46 +65,6 @@ def read_frontmatter(text: str) -> dict[str, str] | None:
             key = key.strip()
             fields[key] = value.strip().strip('"').strip("'")
     return None
-
-
-def is_note_record(path: Path) -> bool:
-    return bool(NOTE_NAME.match(path.name)) and any(part in LIFECYCLES for part in path.parts)
-
-
-def manifest_problems(root: Path) -> list[str]:
-    """manifest.json 与实际文件的双向一致性；没有清单时无可判对象。"""
-    manifest = root / "manifest.json"
-    if not manifest.is_file():
-        return []
-    try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        return [f"manifest.json 不是合法 JSON：{exc}"]
-    paths = data.get("files")
-    if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
-        return ['manifest.json 缺少顶层 "files" 字符串数组']
-
-    problems: list[str] = []
-    for item in paths:
-        rel = Path(item)
-        if rel.is_absolute() or ".." in rel.parts:
-            problems.append(f"只接受仓库内相对路径：{item}")
-        elif not (root / rel).exists():
-            problems.append(f"声明的路径不存在：{item}")
-
-    knowledge_dir = root / KNOWLEDGE_DIR
-    if not knowledge_dir.is_dir():
-        return problems
-    declared = {Path(item).as_posix() for item in paths}
-    for path in sorted(knowledge_dir.rglob("*.md")):
-        if SKIP_DIRS.intersection(path.parts):
-            continue
-        if is_note_record(path.relative_to(root)):
-            continue  # Agent Note 是目标项目自己的记录，不随发布覆盖
-        rel = relative(path, root)
-        if rel not in declared:
-            problems.append(f"未声明的知识文件：{rel}")
-    return problems
 
 
 def skill_problems(root: Path) -> list[str]:
@@ -166,7 +120,7 @@ def unpublished_markdown(root: Path) -> list[Path]:
 
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
-    return manifest_problems(root) + skill_problems(root) + [f"断链 {item}" for item in links]
+    return skill_problems(root) + [f"断链 {item}" for item in links]
 
 
 def write(path: Path, text: str) -> None:
@@ -179,7 +133,6 @@ def build(root: Path) -> None:
     write(root / "docs/mozi/SOUL.md", "# SOUL\n\n直接回应。\n")
     write(root / "skills/demo/SKILL.md", SKILL_OK)
     write(root / "README.md", "# 演示\n\n见 [`SOUL.md`](docs/mozi/SOUL.md)。\n")
-    write(root / "manifest.json", json.dumps({"files": ["docs/mozi/SOUL.md", "skills/demo"]}, ensure_ascii=False))
 
 
 class ReleaseSurfaceTest(unittest.TestCase):
@@ -197,25 +150,6 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertIn(fragment, "\n".join(problems))
 
     def test_valid_tree_has_no_problems(self) -> None:
-        self.assertEqual(release_surface_problems(self.root), [])
-
-    def test_undeclared_knowledge_file_fails(self) -> None:
-        write(self.root / "docs/mozi/EXTRA.md", "# 额外文件\n")
-        self.assert_reports("未声明的知识文件")
-
-    def test_declared_path_missing_fails(self) -> None:
-        write(self.root / "manifest.json", json.dumps({"files": ["docs/mozi/ghost.md"]}))
-        self.assert_reports("声明的路径不存在")
-
-    def test_escaping_path_fails(self) -> None:
-        write(self.root / "manifest.json", json.dumps({"files": ["../outside.md"]}))
-        self.assert_reports("只接受仓库内相对路径")
-
-    def test_note_record_need_not_be_declared(self) -> None:
-        write(
-            self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-x.md",
-            "# Agent Note: 示例\n\nStatus: implemented\n",
-        )
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_skill_name_mismatch_fails(self) -> None:

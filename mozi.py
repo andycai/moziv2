@@ -27,6 +27,7 @@ manifest.json 形态：顶层 `files` 是仓库相对路径数组；条目可以
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -34,6 +35,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SKILLS_DIR = ROOT / "skills"
 MANIFEST_PATH = ROOT / "manifest.json"
+KNOWLEDGE_DIR = ROOT / "docs/mozi"
+
+LIFECYCLES = ("proposed", "implemented", "rejected", "archived")
+NOTE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$")
+SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 
 EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
 
@@ -41,7 +47,8 @@ EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
   python3 mozi.py link   -t .agents
   python3 mozi.py copy   -t ../目标项目
 
-  status  只读比对目标与源，逐条报 missing / same / differs / foreign，有漂移时退出码 1
+  status  只读比对目标与源，逐条报 missing / same / differs / foreign；同时检查清单与实际
+          知识文件是否双向一致。有漂移或漏声明时退出码 1
   link    先清掉 <目标目录>/skills 里失效的链接，再把 skills/ 下的技能符号链接进去
   copy    把 manifest.json 列出的条目按仓库相对路径拷贝到 <目标目录>
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
@@ -114,6 +121,30 @@ def expand_entry(rel: Path) -> list[Path]:
             if path.is_file() and not any(part.startswith(".") for part in path.relative_to(ROOT).parts)
         ]
     raise ValueError(f"manifest.json 的条目既不是文件也不是目录：{rel}")
+
+
+def undeclared_knowledge_files(relatives: list[Path]) -> list[str]:
+    """清单的反方向：知识层里的每份文件都必须已声明，否则目标项目拿到的是半套。
+
+    声明的条目不存在由 `expand_entry` 拦下，这里只算漏声明。Agent Note 是目标项目
+    自己的记录，不随发布覆盖，因此不要求声明。
+    """
+    files = {rel.as_posix() for rel in relatives if (ROOT / rel).is_file()}
+    directories = [rel.as_posix() for rel in relatives if (ROOT / rel).is_dir()]
+    if not KNOWLEDGE_DIR.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(KNOWLEDGE_DIR.rglob("*.md")):
+        rel = path.relative_to(ROOT)
+        if SKIP_PARTS.intersection(rel.parts):
+            continue
+        if NOTE_NAME.match(rel.name) and any(part in LIFECYCLES for part in rel.parts):
+            continue
+        key = rel.as_posix()
+        if key in files or any(key.startswith(directory + "/") for directory in directories):
+            continue
+        problems.append(f"未声明的知识文件：{key}")
+    return problems
 
 
 def remove_entry(path: Path) -> bool:
@@ -198,12 +229,16 @@ def cmd_status(args: argparse.Namespace) -> int:
             state = file_state(ROOT / single, target / single)
             counts[state] = counts.get(state, 0) + 1
             rows.append((state, single.as_posix()))
+    problems = undeclared_knowledge_files(relatives)
     for state, label in rows:
         if state != "same":
             print(f"{state:8} {label}")
     summary = "、".join(f"{state} {counts.get(state, 0)}" for state in ("same", "missing", "differs", "foreign"))
     print(f"status: {summary}")
-    return 0 if not any(counts.get(state) for state in ("missing", "differs", "foreign")) else 1
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    drift = any(counts.get(state) for state in ("missing", "differs", "foreign"))
+    return 1 if drift or problems else 0
 
 
 def cmd_link(args: argparse.Namespace) -> int:

@@ -3,6 +3,7 @@
 Status: implemented
 
 > 取代：[把知识层合同收敛到一个可执行自检入口](../architecture/2026-10-20-single-check-entry.md) — 部分取代：检查项由五项收窄为三项，frontmatter 与清单一致性移出本脚本；「单一入口 + 随知识层发布 + 有行为测试」三条仍然有效
+> 被取代：[删掉从未触发过的校验](2026-10-21-drop-untriggered-checks.md) — 部分取代：`knowledge` 进一步收窄为黑名单扫描，两个只读取代报告与 `LESSONS.md` 格式校验删除，清单一致性改由 `mozi.py status` 执行；「只判目标侧拥有的那棵树」仍然有效
 
 ## 问题
 
@@ -23,7 +24,7 @@ python3 docs/mozi/scripts/check.py
 python3 -m unittest discover -s tests
 ```
 
-反向验证：`tests/test_check.py` 的 `test_target_owned_manifest_and_skills_are_not_judged` 钉住误报不再出现（目标自带 `manifest.json`、`skills/` 与根文档断链时仍退出 0），`test_release_surface_selectors_are_gone` 钉住两个检查项确实消失；`tests/test_release_surface.py` 为发布面的每条规则各留一条会失败的用例，`test_this_repository_passes` 把真实仓库钉在绿线上。
+反向验证：`tests/test_check.py` 的 `test_target_owned_manifest_and_skills_are_not_judged` 钉住误报不再出现（目标自带 `manifest.json`、`skills/` 与根文档断链时仍退出 0），`test_release_surface_selectors_are_gone` 钉住两个检查项确实消失；`tests/test_release_surface.py` 为技能源树与根文档的每条规则各留一条会失败的用例，`test_this_repository_passes` 把真实仓库钉在绿线上；清单一致性后来移入 `mozi.py status`，用例在 `tests/test_mozi.py`。
 
 ## 曾考虑的替代方案
 

@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个技能、八个 playbook、四份知识文件、一套决策记录规范，全部由 `docs/mozi/scripts/check.py` 机械校验。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个技能、八个 playbook、四份知识文件、一套决策记录规范。执行者有四个：`mozi.py status`（发布面）、`docs/mozi/scripts/check.py`（知识层形态）、`tests/`（前两者的行为）、技能里的行数预算。
 
 ## 三条命令
 
@@ -15,11 +15,14 @@ python3 mozi.py status -t <目标目录>   # 只读比对，有漂移时退出�
 ## 自检
 
 ```bash
-python3 docs/mozi/scripts/check.py     # 知识层：链接、LESSONS、Agent Note
-python3 -m unittest discover -s tests  # 发布器、自检器、发布面
+python3 docs/mozi/scripts/check.py     # 知识层：链接、已移除机制、Agent Note 形态
+python3 mozi.py status -t <目标目录>    # 发布面：清单与知识文件双向一致 + 目标漂移
+python3 -m unittest discover -s tests  # 自检器与发布器的行为
 ```
 
-`check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面（清单与实际文件双向一致、技能 frontmatter 与行数预算、根文档链接）由 `tests/test_release_surface.py` 执行。
+`check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面契约在本仓库侧执行：清单与文件双向一致由 `mozi.py status` 判，技能 frontmatter、行数预算与根文档链接由 `tests/test_release_surface.py` 判。
+
+只留在文字里的规则不被脚本校验：`LESSONS.md` 的条目格式与容量由写的人保证，因为校验空壳的成本高于它拦住的错误。
 
 ## 目录
 
@@ -29,9 +32,9 @@ python3 -m unittest discover -s tests  # 发布器、自检器、发布面
 | `docs/mozi/` | 知识层：SOUL、USER、ARCHITECTURE、MEMORY、LESSONS |
 | `docs/mozi/agent-notes/` | 决策记录：proposed / implemented / rejected / archived |
 | `docs/mozi/scripts/check.py` | 知识层自检入口（随知识层发布） |
-| `mozi.py` | 发布器 |
+| `mozi.py` | 发布器；`status` 同时是发布面的门禁 |
 | `tests/` | 发布器、自检器与发布面的行为测试 |
 
 ## 设计取向
 
-规则要有执行者。能用检查或测试钉住的规则不留成文字；只写成文字的，在 `LESSONS.md` 里标 `执行者: doc` 或 `无`，并由自检器统计出来。
+规则要有执行者。能用检查或测试钉住的规则不留成文字；只写成文字的，在 `LESSONS.md` 里标 `执行者: doc` 或 `无`，让读者一眼看出这条规则没有失败信号。

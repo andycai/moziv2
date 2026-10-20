@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-`docs/mozi/scripts/check.py` 是唯一自检入口，用标准库实现，检查五项：Markdown 相对链接可解析、`SKILL.md` 的 frontmatter 与行数预算、`manifest.json` 与实际文件双向一致、知识文件的字符预算与教训条目格式、Agent Note 的路径/状态/固定章节/取代标记。
+`docs/mozi/scripts/check.py` 是唯一自检入口，用标准库实现。当初它检查五项：Markdown 相对链接可解析、`SKILL.md` 的 frontmatter 与行数预算、`manifest.json` 与实际文件双向一致、知识文件的字符预算与教训条目格式、Agent Note 的路径/状态/固定章节/取代标记。后两项中的一部分已按下方两条取代记录移出，现行检查项见[删掉从未触发过的校验](../process/2026-10-21-drop-untriggered-checks.md)。
 
 阈值只写在脚本常量里；`README.md`、`AGENTS.md` 与各 `AGENTS.md` 只说明查什么，不复述数字。脚本随知识层发布，目标项目跑同一条命令自检，并向 `docs/mozi/` 之外保持零依赖。CI 在每次 push 与 PR 上运行它，以及 `tests/` 下对发布器与自检器自身的行为测试。
 
@@ -21,7 +21,7 @@ python3 docs/mozi/scripts/check.py
 python3 -m unittest discover -s tests
 ```
 
-反向验证由 `tests/` 承担：断链、来源越界、容量超限、英文标题、状态与目录不符、提案期标题、归档未来日期、取代标记指向站外——每条规则都有一条会失败的用例。
+反向验证由 `tests/` 承担：断链、英文标题、状态与目录不符、提案期标题、归档未来日期、取代标记指向站外——每条仍在本入口里的规则都有一条会失败的用例。原先覆盖「来源越界」与「容量超限」的用例已随对应断言一起删除，见[删掉从未触发过的校验](../process/2026-10-21-drop-untriggered-checks.md)。
 
 ## 曾考虑的替代方案
 
@@ -37,4 +37,4 @@ python3 -m unittest discover -s tests
 
 ## 延后事项
 
-没有存量 Agent Note 时，取消替关系图与归档候选分级只是提醒而非门禁；`--supersede-graph`、`--supersede-audit` 已实现为只读报告，等有记录积累后再考虑是否需要账本。
+取代关系的缺口不设门禁：曾经实现过两个只读报告，实测只输出「0 条取代边」与「3 条记录没有取代关系」，已随[删掉从未触发过的校验](../process/2026-10-21-drop-untriggered-checks.md)删除。等出现第二次「该写标记却没写」，再考虑机械化。

@@ -3,8 +3,8 @@
 自检器是知识层规则的执行者，所以它本身必须被钉住：正向用例证明合法树通过，
 反向用例证明每条规则真的会失败（断言失败信息包含关键片段，避免「碰巧因别的原因
 失败」）；范围用例证明它只判 `docs/mozi/`，不判目标项目自己的同名文件。
-发布面（`manifest.json`、`skills/`）不在本文件的覆盖范围内：那些契约由
-`tests/test_release_surface.py` 执行。
+`manifest.json` 与 `skills/` 不在本文件的覆盖范围内：前者由 `mozi.py status` 执行，
+测试在 `tests/test_mozi.py`；后者在 `tests/test_release_surface.py`。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ KNOWLEDGE = {
     "USER.md": "# 用户偏好\n\n- **文档语言：** 中文\n",
     "MEMORY.md": "# MEMORY\n\n- **环境：** Python 3\n",
     "ARCHITECTURE.md": "# 架构\n",
-    "LESSONS.md": "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法 ｜ 执行者: check\n",
+    "LESSONS.md": "# LESSONS\n\n条目格式见下文。\n",
     "AGENTS.md": "# 代理初始化\n\n先读 [`SOUL.md`](SOUL.md)。\n",
 }
 
@@ -103,33 +103,6 @@ class CheckTest(unittest.TestCase):
     def test_forbidden_literal_fails(self) -> None:
         write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n见 `decisions.tsv`。\n")
         self.assert_fails("decisions.tsv", only="knowledge")
-
-    def test_lesson_source_outside_closed_set_fails(self) -> None:
-        write(
-            self.root / "docs/mozi/LESSONS.md",
-            "# LESSONS\n\n- [2026-10-20｜道听途说] **标题：** 现象 -> 做法 ｜ 执行者: doc\n",
-        )
-        self.assert_fails("来源不在五值闭集", only="knowledge")
-
-    def test_lesson_missing_executor_fails(self) -> None:
-        write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法\n")
-        self.assert_fails("缺少 `｜ 执行者:", only="knowledge")
-
-    def test_lesson_without_executor_is_reported(self) -> None:
-        write(
-            self.root / "docs/mozi/LESSONS.md",
-            "# LESSONS\n\n- [2026-10-20｜缺陷] **标题：** 现象 -> 做法 ｜ 执行者: 无\n",
-        )
-        result = run(self.root, only="knowledge")
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("没有执行者", result.stdout)
-
-    def test_lesson_capacity_fails(self) -> None:
-        lines = "".join(
-            f"- [2026-10-20｜缺陷] **标题 {i}：** 现象 -> 做法 ｜ 执行者: doc\n" for i in range(16)
-        )
-        write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n" + lines)
-        self.assert_fails("活跃条目 16 条", only="knowledge")
 
     def test_undeclared_knowledge_file_is_not_judged_here(self) -> None:
         """清单一致性是仓库侧的契约，目标项目里没有清单可判。"""

@@ -10,13 +10,8 @@
 检查项（可用位置参数只跑其中一项）：
 
   links      知识层 Markdown 的相对链接的目标存在
-  knowledge LESSONS.md 条目格式与容量、知识文件字符预算、禁止的悬空标识
+  knowledge 正文不出现本仓库不存在的机制（悬空契约的黑名单）
   notes     Agent Note 的路径、状态、固定章节与取代标记
-
-只读报告（不参与门禁）：
-
-  --supersede-graph  列出全部取代边
-  --supersede-audit  列出没有取代关系的活跃记录
 
 退出码：0 全部通过，1 存在违规，2 用法错误。
 """
@@ -50,14 +45,6 @@ REQUIRED_SECTIONS = {
 # implemented/archived 不得出现的提案期标题
 PROPOSAL_HEADINGS = ("## 提案", "## 计划", "## 迁移计划", "## 验收标准")
 
-LESSON_SOURCES = ("用户纠正", "命令失败", "缺陷", "更优做法", "用户偏好")
-LESSON_EXECUTORS = ("check", "test", "type", "doc", "无")
-LESSON_MAX_ENTRIES = 15
-LESSON_MAX_CHARS = 200
-
-# 知识文件的字符预算（正文字符数，权威值只在这里）
-CHAR_BUDGETS = {"SOUL.md": 900, "USER.md": 1600, "MEMORY.md": 1600}
-
 # 本仓库不存在的机制，正文一旦提到就是悬空契约
 FORBIDDEN_LITERALS = (".mozi/", "decisions.tsv")
 
@@ -72,21 +59,15 @@ ARCHIVED_LINE = re.compile(r"^Archived: (\d{4})-(\d{2})-(\d{2})$")
 class Report:
     def __init__(self) -> None:
         self.failures: list[tuple[str, str]] = []
-        self.notes: list[str] = []
         self.passes = 0
 
     def fail(self, check: str, message: str) -> None:
         self.failures.append((check, message))
 
-    def note(self, message: str) -> None:
-        self.notes.append(message)
-
     def ok(self, check: str, count: int) -> None:
         self.passes += count
 
     def emit(self) -> int:
-        for message in self.notes:
-            print(f"NOTE {message}")
         for check, message in self.failures:
             print(f"FAIL [{check}] {message}")
         if self.failures:
@@ -151,8 +132,10 @@ def check_links(root: Path, report: Report) -> None:
     knowledge_dir = root / KNOWLEDGE_DIR
     if not knowledge_dir.is_dir():
         return  # 目标项目可能还没有知识层
-    for message in link_failures(markdown_files(knowledge_dir), root):
+    paths = markdown_files(knowledge_dir)
+    for message in link_failures(paths, root):
         report.fail("links", message)
+    report.ok("links", len(paths))
 
 
 def check_knowledge(root: Path, report: Report) -> None:
@@ -164,6 +147,7 @@ def check_knowledge(root: Path, report: Report) -> None:
         # Agent Note 是历史记录：它必须能点名被移除的机制，否则「为什么删」无法查。
         if path.is_relative_to(notes_dir):
             continue
+        report.ok("knowledge", 1)
         text = path.read_text(encoding="utf-8")
         for line_no, line, in_code in iter_markdown_lines(text):
             if in_code:
@@ -174,47 +158,6 @@ def check_knowledge(root: Path, report: Report) -> None:
                         "knowledge",
                         f"{relative(path, root)}:{line_no} 提到本仓库不存在的机制：{literal}",
                     )
-    for filename, budget in CHAR_BUDGETS.items():
-        path = knowledge_dir / filename
-        if not path.is_file():
-            continue
-        size = len(path.read_text(encoding="utf-8"))
-        if size > budget:
-            report.fail("knowledge", f"docs/mozi/{filename} {size} 字符，超过预算 {budget}")
-        else:
-            report.ok("knowledge", 1)
-
-    lessons = knowledge_dir / "LESSONS.md"
-    if not lessons.is_file():
-        return
-    entries = 0
-    unowned = 0
-    for line_no, line, in_code in iter_markdown_lines(lessons.read_text(encoding="utf-8")):
-        if in_code or not line.startswith("- ["):
-            continue
-        entries += 1
-        if not re.match(r"^- \[\d{4}-\d{2}-\d{2}｜", line):
-            report.fail("knowledge", f"docs/mozi/LESSONS.md:{line_no} 条目缺少 [YYYY-MM-DD｜来源]")
-        elif not any(f"｜{source}]" in line for source in LESSON_SOURCES):
-            report.fail("knowledge", f"docs/mozi/LESSONS.md:{line_no} 来源不在五值闭集内")
-        executor = re.search(r"｜ 执行者: (" + "|".join(LESSON_EXECUTORS) + r")$", line)
-        if not executor:
-            report.fail(
-                "knowledge",
-                f"docs/mozi/LESSONS.md:{line_no} 条目缺少 `｜ 执行者: {'|'.join(LESSON_EXECUTORS)}`",
-            )
-        elif executor.group(1) == "无":
-            unowned += 1
-        if len(line) > LESSON_MAX_CHARS:
-            report.fail(
-                "knowledge",
-                f"docs/mozi/LESSONS.md:{line_no} {len(line)} 字，超过单条 {LESSON_MAX_CHARS}",
-            )
-        report.ok("knowledge", 1)
-    if entries > LESSON_MAX_ENTRIES:
-        report.fail("knowledge", f"docs/mozi/LESSONS.md 活跃条目 {entries} 条，超过 {LESSON_MAX_ENTRIES}")
-    if unowned:
-        report.note(f"LESSONS.md 有 {unowned} 条教训没有执行者（执行者: 无），它们只靠文字生效")
 
 
 def note_records(notes_dir: Path) -> list[tuple[Path, tuple[str, ...]]]:
@@ -235,36 +178,6 @@ def marker_targets(line: str) -> list[str]:
     if not (bare.startswith("取代：") or bare.startswith("被取代：")):
         return []
     return [target.strip() for _, target in LINK.findall(line)]
-
-
-def print_supersede_graph(root: Path) -> int:
-    notes_dir = root / "docs/mozi/agent-notes"
-    if not notes_dir.is_dir():
-        return 0
-    edges = 0
-    for path, _ in note_records(notes_dir):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            for target in marker_targets(line):
-                resolved = (path.parent / target.split("#", 1)[0]).resolve()
-                print(f"{relative(path, root)} -> {relative(resolved, root) if resolved.is_relative_to(root) else target}")
-                edges += 1
-    print(f"supersede-graph: {edges} 条取代边")
-    return 0
-
-
-def print_supersede_audit(root: Path) -> int:
-    notes_dir = root / "docs/mozi/agent-notes"
-    if not notes_dir.is_dir():
-        return 0
-    silent = 0
-    for path, parts in note_records(notes_dir):
-        if parts[0] == "archived":
-            continue  # 冻结的归档记录不参与复审
-        if not any(marker_targets(line) for line in path.read_text(encoding="utf-8").splitlines()):
-            print(f"no-supersede: {relative(path, root)}")
-            silent += 1
-    print(f"supersede-audit: {silent} 条活跃记录没有取代关系（提醒，非门禁）")
-    return 0
 
 
 def check_notes(root: Path, report: Report) -> None:
@@ -384,20 +297,12 @@ def main() -> int:
         help="只运行指定检查；省略时全部运行",
     )
     parser.add_argument("--project-root", default=str(DEFAULT_ROOT), help="项目根目录（默认本文件上溯三层）")
-    parser.add_argument("--supersede-graph", action="store_true", help="只读列出全部取代边")
-    parser.add_argument("--supersede-audit", action="store_true", help="只读列出没有取代关系的活跃记录")
     args = parser.parse_args()
 
     root = Path(args.project_root).expanduser().resolve()
     if not root.is_dir():
         print(f"error: 项目根不存在：{root}", file=sys.stderr)
         return 2
-    if args.supersede_graph or args.supersede_audit:
-        if args.only not in (None, "notes"):
-            print("error: 取代报告只能与 notes 检查一起用", file=sys.stderr)
-            return 2
-        return print_supersede_graph(root) if args.supersede_graph else print_supersede_audit(root)
-
     report = Report()
     for name, check in CHECKS.items():
         if args.only and args.only != name:
