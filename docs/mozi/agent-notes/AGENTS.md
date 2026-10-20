@@ -8,4 +8,4 @@
 
 [`archived/`](archived/AGENTS.md) 下的文件是冻结的历史快照：绝对不要编辑它们，也不要把它们当作当前行为的权威依据。
 
-进入 `implemented/` 或 `archived/` 工作时，还必须读取对应目录的局部 `AGENTS.md`。当前没有 `proposed/AGENTS.md` 或 `rejected/AGENTS.md`，这两个生命周期只继承本文件和 README 合同。
+进入 `implemented/` 或 `archived/` 工作时，还必须读取对应目录的局部 `AGENTS.md`。`proposed/` 与 `rejected/` 各有自己的局部规则，同样必须读取；它们的生命周期只继承本文件和 README 合同。
