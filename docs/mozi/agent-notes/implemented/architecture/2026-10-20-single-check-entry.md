@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[把自检范围收窄到知识层自己拥有的那棵树](../process/2026-10-21-check-scope-knowledge-tree.md) — 部分取代：frontmatter 与清单一致性两项不再是本入口的检查项，换由 `tests/test_release_surface.py` 执行；其余决策仍然有效
+
 ## 问题
 
 这套仓库的产品是文档契约，但没有任何东西在契约被破坏时会失败：入口文档的五条链接全部解析到不存在的路径，`LESSONS.md` 与 `ARCHITECTURE.md` 只有标题，`agent-notes/README.md` 反复声称「验证器会拒绝」，而仓库里没有验证器。文档越像规范，静默失效的代价越大——读者会把它当成事实。
@@ -19,7 +21,7 @@ python3 docs/mozi/scripts/check.py
 python3 -m unittest discover -s tests
 ```
 
-反向验证由 `tests/test_check.py` 的 21 个用例承担：断链、来源越界、容量超限、未声明文件、frontmatter 不符、英文标题、状态与目录不符、提案期标题、归档未来日期、取代标记指向站外——每条规则都有一条会失败的用例。
+反向验证由 `tests/` 承担：断链、来源越界、容量超限、英文标题、状态与目录不符、提案期标题、归档未来日期、取代标记指向站外——每条规则都有一条会失败的用例。
 
 ## 曾考虑的替代方案
 

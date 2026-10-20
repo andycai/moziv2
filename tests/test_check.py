@@ -1,8 +1,10 @@
 """check.py 的端到端测试：每个用例在临时目录里造一棵最小项目树，跑真实子进程。
 
-自检器是这套知识的唯一执行者，所以它本身必须被钉住：正向用例证明合法树通过，
+自检器是知识层规则的执行者，所以它本身必须被钉住：正向用例证明合法树通过，
 反向用例证明每条规则真的会失败（断言失败信息包含关键片段，避免「碰巧因别的原因
-失败」）。
+失败」）；范围用例证明它只判 `docs/mozi/`，不判目标项目自己的同名文件。
+发布面（`manifest.json`、`skills/`）不在本文件的覆盖范围内：那些契约由
+`tests/test_release_surface.py` 执行。
 """
 
 from __future__ import annotations
@@ -50,19 +52,12 @@ NOTE_PATH = "docs/mozi/agent-notes/implemented/process/2026-10-20-check-closure.
 
 
 def build(root: Path) -> None:
-    """造一棵合法的最小项目树；manifest 声明除 Agent Note 记录以外的全部知识文件。"""
+    """造一棵合法的最小知识层；发布面不在这里造，它归 test_release_surface.py。"""
     for name, text in KNOWLEDGE.items():
         write(root / "docs/mozi" / name, text)
     write(root / "docs/mozi/agent-notes/README.md", "# Agent Notes\n\n格式说明。\n")
     write(root / "docs/mozi/agent-notes/implemented/AGENTS.md", "# AGENTS.md\n\n已实施记录。\n")
     write(root / NOTE_PATH, NOTE_BODY)
-    files = [
-        f"docs/mozi/{name}" for name in KNOWLEDGE
-    ] + [
-        "docs/mozi/agent-notes/README.md",
-        "docs/mozi/agent-notes/implemented/AGENTS.md",
-    ]
-    write(root / "manifest.json", json.dumps({"files": files}, ensure_ascii=False, indent=2))
 
 
 def write(path: Path, text: str) -> None:
@@ -136,33 +131,26 @@ class CheckTest(unittest.TestCase):
         write(self.root / "docs/mozi/LESSONS.md", "# LESSONS\n\n" + lines)
         self.assert_fails("活跃条目 16 条", only="knowledge")
 
-    def test_undeclared_knowledge_file_fails(self) -> None:
+    def test_undeclared_knowledge_file_is_not_judged_here(self) -> None:
+        """清单一致性是仓库侧的契约，目标项目里没有清单可判。"""
         write(self.root / "docs/mozi/EXTRA.md", "# 额外文件\n")
-        self.assert_fails("未声明的知识文件", only="manifest")
+        result = run(self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_manifest_missing_path_fails(self) -> None:
-        write(self.root / "manifest.json", json.dumps({"files": ["docs/mozi/ghost.md"]}))
-        self.assert_fails("声明的路径不存在", only="manifest")
+    def test_target_owned_manifest_and_skills_are_not_judged(self) -> None:
+        """复现过的误报：目标项目自己的 manifest.json / skills/ / 根文档不归 mozi 判。"""
+        write(self.root / "manifest.json", json.dumps({"name": "some-web-app", "version": "1.0.0"}))
+        write(self.root / "skills/mine/SKILL.md", "---\nname: other\ndescription: 目标自己的技能。\n---\n\n# mine\n")
+        write(self.root / "NOTES.md", "# 目标自己的文档\n\n见 [不存在](nope.md)。\n还有 `decisions.tsv`。\n")
+        result = run(self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_manifest_rejects_escaping_path(self) -> None:
-        write(self.root / "manifest.json", json.dumps({"files": ["../outside.md"]}))
-        self.assert_fails("只接受仓库内相对路径", only="manifest")
-
-    def test_skill_name_mismatch_fails(self) -> None:
-        write(
-            self.root / "skills/demo/SKILL.md",
-            "---\nname: other\ndescription: 示例技能。\n---\n\n# demo\n",
-        )
-        self.assert_fails("与目录名不一致", only="skills")
-
-    def test_skill_missing_frontmatter_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", "# demo\n")
-        self.assert_fails("缺少 frontmatter", only="skills")
-
-    def test_playbook_line_budget_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n")
-        write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
-        self.assert_fails("超过 40", only="skills")
+    def test_release_surface_selectors_are_gone(self) -> None:
+        """skills / manifest 不再是 check.py 的检查项：传进来是用法错误，不是静默跳过。"""
+        for name in ("skills", "manifest"):
+            with self.subTest(name=name):
+                result = run(self.root, only=name)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
     def test_note_english_title_fails(self) -> None:
         write(self.root / NOTE_PATH, NOTE_BODY.replace("# Agent Note: 建立自检闭环", "# Agent Note: Check closure"))

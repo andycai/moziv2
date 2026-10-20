@@ -9,5 +9,5 @@
 5. 控行数：`SKILL.md` ≤150 行，每个 playbook ≤40 行。超了先删，再拆到 `REFERENCE.md`；参考只允许一层跳转。
 6. 路由不重叠：新技能要说明与相邻技能的边界（谁不做什么），否则两个都会半触发。
 7. 改现有技能时只改失真部分：路径、命令、与仓库不符的合同。不顺手重写仍准确的章节。
-8. 写完跑一次 `python3 docs/mozi/scripts/check.py`：frontmatter、行数预算、相对链接都会在这里暴露。
+8. 写完跑一次 `python3 -m unittest discover -s tests`：frontmatter、行数预算与技能树的相对链接由 `tests/test_release_surface.py` 判定；`python3 docs/mozi/scripts/check.py` 只判随知识层发布的 `docs/mozi/`，看不到技能源树。
 9. 用一句真实的话试触发：它会命中这个技能吗？步骤在真实仓库里走得通吗？走不通就改，别靠想象验收。

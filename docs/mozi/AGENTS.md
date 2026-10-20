@@ -21,14 +21,16 @@
 
 ## 自检
 
-知识层与技能面的格式合同由 [`scripts/check.py`](scripts/check.py) 唯一执行，改完知识或技能就跑一次：
+知识层的格式合同由 [`scripts/check.py`](scripts/check.py) 执行，改完知识就跑一次：
 
 ```bash
 python3 docs/mozi/scripts/check.py            # 全部检查
 python3 docs/mozi/scripts/check.py notes      # 只查 Agent Note
 ```
 
-这里只写查什么，不重复阈值：链接可解析、frontmatter 合规、`manifest.json` 与实际文件一致、`LESSONS.md` 条目格式与容量、Agent Note 的路径与固定章节。阈值以脚本常量为唯一权威。
+这里只写查什么，不重复阈值：链接可解析、`LESSONS.md` 条目格式与容量、Agent Note 的路径与固定章节。阈值以脚本常量为唯一权威。
+
+脚本随知识层发布，所以它只判随发布到达目标项目的那棵树（`docs/mozi/`）。目标项目里同名的 `manifest.json`、`skills/` 与根文档归目标项目自己，脚本不判——判它们只会产生误报。发布面（清单与实际文件一致、技能 frontmatter 与行数预算）只在墨子仓库成立，由那边的 `python3 -m unittest discover -s tests` 执行。
 
 ## 会话收尾检查
 

@@ -15,11 +15,11 @@ python3 mozi.py status -t <目标目录>   # 只读比对，有漂移时退出�
 ## 自检
 
 ```bash
-python3 docs/mozi/scripts/check.py     # 链接、frontmatter、发布面、知识层、Agent Note
-python3 -m unittest discover -s tests  # 发布器与自检器的行为
+python3 docs/mozi/scripts/check.py     # 知识层：链接、LESSONS、Agent Note
+python3 -m unittest discover -s tests  # 发布器、自检器、发布面
 ```
 
-`check.py` 随知识层发布，目标项目跑同一条命令即可自查。
+`check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面（清单与实际文件双向一致、技能 frontmatter 与行数预算、根文档链接）由 `tests/test_release_surface.py` 执行。
 
 ## 目录
 
@@ -28,9 +28,9 @@ python3 -m unittest discover -s tests  # 发布器与自检器的行为
 | `skills/mozi-mode/` | 唯一的技能：路由、原则、playbook |
 | `docs/mozi/` | 知识层：SOUL、USER、ARCHITECTURE、MEMORY、LESSONS |
 | `docs/mozi/agent-notes/` | 决策记录：proposed / implemented / rejected / archived |
-| `docs/mozi/scripts/check.py` | 唯一自检入口 |
+| `docs/mozi/scripts/check.py` | 知识层自检入口（随知识层发布） |
 | `mozi.py` | 发布器 |
-| `tests/` | 发布器与自检器的行为测试 |
+| `tests/` | 发布器、自检器与发布面的行为测试 |
 
 ## 设计取向
 

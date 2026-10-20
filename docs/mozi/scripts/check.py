@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""墨子知识层与技能面的唯一自检入口。
+"""墨子知识层自检入口：随知识层发布，目标项目跑同一条命令自查。
 
-只依赖标准库。发布到目标项目后同样可运行，因此每一项都容忍目标侧的缺席：
-没有 `manifest.json` 或没有技能源树时跳过对应检查，而不是报错。
+只依赖标准库，只判断随知识层发布到目标项目的那部分内容。发布面留在墨子仓库，
+不在这里判断：目标项目里同名的 `manifest.json` 或 `skills/` 归目标项目自己，
+本脚本没有管辖权，判它们只会对目标项目产生误报。发布面契约（清单与实际文件
+双向一致、技能 frontmatter 与行数预算、根文档链接）由墨子仓库的 `tests/test_release_surface.py`
+执行，它复用本文件的 `link_failures`。
 
 检查项（可用位置参数只跑其中一项）：
 
-  links     所有 Markdown 相对链接的目标存在
-  skills    SKILL.md 的 frontmatter、行数与 playbook 行数预算
-  manifest  manifest.json 列出的路径存在，且 docs/mozi 下的文件都已声明
+  links      知识层 Markdown 的相对链接的目标存在
   knowledge LESSONS.md 条目格式与容量、知识文件字符预算、禁止的悬空标识
   notes     Agent Note 的路径、状态、固定章节与取代标记
 
@@ -23,7 +24,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from datetime import date
@@ -31,6 +31,10 @@ from pathlib import Path
 
 # 项目根 = 本文件上溯三层（docs/mozi/scripts/check.py）
 DEFAULT_ROOT = Path(__file__).resolve().parents[3]
+
+# 本脚本的管辖范围：只有随知识层发布的这棵树。
+# 目标项目里同名的 manifest.json / skills/ 归目标项目自己，不在管辖范围内。
+KNOWLEDGE_DIR = "docs/mozi"
 
 LIFECYCLES = ("proposed", "implemented", "rejected", "archived")
 CLASSES = ("feature", "bug-fix", "simplification", "architecture", "process", "testing")
@@ -53,10 +57,6 @@ LESSON_MAX_CHARS = 200
 
 # 知识文件的字符预算（正文字符数，权威值只在这里）
 CHAR_BUDGETS = {"SOUL.md": 900, "USER.md": 1600, "MEMORY.md": 1600}
-
-SKILL_MAX_LINES = 150
-PLAYBOOK_MAX_LINES = 40
-DESCRIPTION_MAX_CHARS = 200
 
 # 本仓库不存在的机制，正文一旦提到就是悬空契约
 FORBIDDEN_LITERALS = (".mozi/", "decisions.tsv")
@@ -96,9 +96,9 @@ class Report:
         return 0
 
 
-def markdown_files(root: Path) -> list[Path]:
+def markdown_files(knowledge_dir: Path) -> list[Path]:
     files: list[Path] = []
-    for path in root.rglob("*.md"):
+    for path in knowledge_dir.rglob("*.md"):
         if SKIP_DIRS.intersection(path.parts):
             continue
         files.append(path)
@@ -114,25 +114,6 @@ def relative(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
-def read_frontmatter(text: str) -> dict[str, str] | None:
-    """解析 SKILL.md 的简单 frontmatter；块状标量折叠成单行。"""
-    lines = text.splitlines()
-    if not lines or lines[0].strip() != "---":
-        return None
-    fields: dict[str, str] = {}
-    key = None
-    for line in lines[1:]:
-        if line.strip() == "---":
-            return fields
-        if key and (line.startswith("  ") or line.startswith("\t")):
-            fields[key] = (fields[key] + " " + line.strip()).strip()
-        elif ":" in line:
-            key, _, value = line.partition(":")
-            key = key.strip()
-            fields[key] = value.strip().strip('"').strip("'")
-    return None
-
-
 def iter_markdown_lines(text: str):
     """产出 (行号, 行, 是否在代码块内)，避免把示例当作正文规则。"""
     in_code = False
@@ -144,8 +125,10 @@ def iter_markdown_lines(text: str):
         yield line_no, line, in_code
 
 
-def check_links(root: Path, report: Report) -> None:
-    for path in markdown_files(root):
+def link_failures(paths: list[Path], root: Path) -> list[str]:
+    """一组 Markdown 的相对链接缺陷；给自检器和仓库侧的发布面测试共用。"""
+    failures: list[str] = []
+    for path in paths:
         text = path.read_text(encoding="utf-8")
         for line_no, line, in_code in iter_markdown_lines(text):
             if in_code:
@@ -160,109 +143,24 @@ def check_links(root: Path, report: Report) -> None:
                 if not target:
                     continue
                 if not (path.parent / target).exists():
-                    report.fail("links", f"{relative(path, root)}:{line_no} -> {match.group(2)}")
-                else:
-                    report.ok("links", 0)
+                    failures.append(f"{relative(path, root)}:{line_no} -> {match.group(2)}")
+    return failures
 
 
-def check_skills(root: Path, report: Report) -> None:
-    skills_dir = root / "skills"
-    if not skills_dir.is_dir():
-        return  # 目标项目可能只发布知识层
-    for entry in sorted(skills_dir.iterdir()):
-        if not entry.is_dir() or entry.name.startswith("."):
-            continue
-        skill_file = entry / "SKILL.md"
-        if not skill_file.is_file():
-            continue
-        text = skill_file.read_text(encoding="utf-8")
-        fields = read_frontmatter(text)
-        if fields is None:
-            report.fail("skills", f"{relative(skill_file, root)} 缺少 frontmatter")
-        else:
-            name = fields.get("name", "")
-            if name != entry.name:
-                report.fail("skills", f"{relative(skill_file, root)} 的 name={name!r} 与目录名不一致")
-            description = fields.get("description", "").strip()
-            if not description:
-                report.fail("skills", f"{relative(skill_file, root)} 缺少 description")
-            elif len(description) > DESCRIPTION_MAX_CHARS:
-                report.fail(
-                    "skills",
-                    f"{relative(skill_file, root)} 的 description {len(description)} 字，超过 {DESCRIPTION_MAX_CHARS}",
-                )
-            flag = fields.get("disable-model-invocation")
-            if flag is not None and flag not in ("true", "false"):
-                report.fail("skills", f"{relative(skill_file, root)} 的 disable-model-invocation 必须是 true/false")
-        lines = len(text.splitlines())
-        if lines > SKILL_MAX_LINES:
-            report.fail("skills", f"{relative(skill_file, root)} {lines} 行，超过 {SKILL_MAX_LINES}")
-        report.ok("skills", 1)
-        playbooks = entry / "playbooks"
-        if not playbooks.is_dir():
-            continue
-        for book in sorted(playbooks.glob("*.md")):
-            book_lines = len(book.read_text(encoding="utf-8").splitlines())
-            if book_lines > PLAYBOOK_MAX_LINES:
-                report.fail(
-                    "skills",
-                    f"{relative(book, root)} {book_lines} 行，超过 {PLAYBOOK_MAX_LINES}",
-                )
-            report.ok("skills", 1)
-
-
-def is_note_record(path: Path) -> bool:
-    return bool(NOTE_NAME.match(path.name)) and any(part in LIFECYCLES for part in path.parts)
-
-
-def manifest_paths(root: Path, report: Report) -> list[str] | None:
-    manifest = root / "manifest.json"
-    if not manifest.is_file():
-        return None  # 目标项目没有发布清单时跳过
-    try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        report.fail("manifest", f"manifest.json 不是合法 JSON：{exc}")
-        return None
-    paths = data.get("files")
-    if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
-        report.fail("manifest", 'manifest.json 缺少顶层 "files" 字符串数组')
-        return None
-    return paths
-
-
-def check_manifest(root: Path, report: Report) -> None:
-    paths = manifest_paths(root, report)
-    if paths is None:
-        return
-    for item in paths:
-        rel = Path(item)
-        if rel.is_absolute() or ".." in rel.parts:
-            report.fail("manifest", f"只接受仓库内相对路径：{item}")
-            continue
-        if not (root / rel).exists():
-            report.fail("manifest", f"声明的路径不存在：{item}")
-        else:
-            report.ok("manifest", 1)
-    knowledge_dir = root / "docs/mozi"
+def check_links(root: Path, report: Report) -> None:
+    knowledge_dir = root / KNOWLEDGE_DIR
     if not knowledge_dir.is_dir():
-        return
-    declared = {Path(item).as_posix() for item in paths}
-    for path in sorted(knowledge_dir.rglob("*.md")):
-        if SKIP_DIRS.intersection(path.parts):
-            continue
-        if is_note_record(path.relative_to(root)):
-            continue  # Agent Note 是目标项目自己的记录，不随发布覆盖
-        rel = relative(path, root)
-        if rel not in declared:
-            report.fail("manifest", f"未声明的知识文件：{rel}")
-        else:
-            report.ok("manifest", 1)
+        return  # 目标项目可能还没有知识层
+    for message in link_failures(markdown_files(knowledge_dir), root):
+        report.fail("links", message)
 
 
 def check_knowledge(root: Path, report: Report) -> None:
-    notes_dir = root / "docs/mozi/agent-notes"
-    for path in markdown_files(root):
+    knowledge_dir = root / KNOWLEDGE_DIR
+    if not knowledge_dir.is_dir():
+        return  # 目标项目可能还没有知识层
+    notes_dir = knowledge_dir / "agent-notes"
+    for path in markdown_files(knowledge_dir):
         # Agent Note 是历史记录：它必须能点名被移除的机制，否则「为什么删」无法查。
         if path.is_relative_to(notes_dir):
             continue
@@ -276,9 +174,6 @@ def check_knowledge(root: Path, report: Report) -> None:
                         "knowledge",
                         f"{relative(path, root)}:{line_no} 提到本仓库不存在的机制：{literal}",
                     )
-    knowledge_dir = root / "docs/mozi"
-    if not knowledge_dir.is_dir():
-        return
     for filename, budget in CHAR_BUDGETS.items():
         path = knowledge_dir / filename
         if not path.is_file():
@@ -472,8 +367,6 @@ def check_supersede_markers(path: Path, lines: list[str], rel: str, report: Repo
 
 CHECKS = {
     "links": check_links,
-    "skills": check_skills,
-    "manifest": check_manifest,
     "knowledge": check_knowledge,
     "notes": check_notes,
 }
@@ -481,7 +374,7 @@ CHECKS = {
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="墨子知识层与技能面的唯一自检入口。",
+        description="墨子知识层自检入口（只判随知识层发布的 docs/mozi/）",
         epilog="示例：python3 docs/mozi/scripts/check.py    （只跑一项：check.py notes）",
     )
     parser.add_argument(
