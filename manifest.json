@@ -9,6 +9,7 @@
     "docs/mozi/agent-notes/README.md",
     "docs/mozi/agent-notes/AGENTS.md",
     "docs/mozi/agent-notes/implemented/AGENTS.md",
-    "docs/mozi/agent-notes/archived/AGENTS.md"
+    "docs/mozi/agent-notes/archived/AGENTS.md",
+    "docs/mozi/scripts/check.py"
   ]
 }
