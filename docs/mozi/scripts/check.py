@@ -261,7 +261,11 @@ def check_manifest(root: Path, report: Report) -> None:
 
 
 def check_knowledge(root: Path, report: Report) -> None:
+    notes_dir = root / "docs/mozi/agent-notes"
     for path in markdown_files(root):
+        # Agent Note 是历史记录：它必须能点名被移除的机制，否则「为什么删」无法查。
+        if path.is_relative_to(notes_dir):
+            continue
         text = path.read_text(encoding="utf-8")
         for line_no, line, in_code in iter_markdown_lines(text):
             if in_code:
