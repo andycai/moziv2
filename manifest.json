@@ -1,6 +1,6 @@
 {
-  "schema": 4,
-  "version": "4.0.0",
+  "schema": 5,
+  "version": "4.1.0",
   "min_compatible": "3.0.0",
   "profiles": {
     "core": [
@@ -41,5 +41,9 @@
     "docs/mozi/ARCHITECTURE.md",
     "docs/mozi/MEMORY.md",
     "docs/mozi/LESSONS.md"
+  ],
+  "directories": [
+    ".mozi/artifacts",
+    ".mozi/handoff"
   ]
 }

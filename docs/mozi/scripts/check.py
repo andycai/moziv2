@@ -45,8 +45,10 @@ REQUIRED_SECTIONS = {
 # implemented/archived 不得出现的提案期标题
 PROPOSAL_HEADINGS = ("## 提案", "## 计划", "## 迁移计划", "## 验收标准")
 
-# 本仓库不存在的机制，正文一旦提到就是悬空契约
-FORBIDDEN_LITERALS = (".mozi/", "decisions.tsv")
+# 本仓库不存在的机制，正文一旦提到就是悬空契约。
+# `.mozi/` 曾经也是黑名单项；manifest 的 `directories` 让它成为真实发布的目录（artifacts、
+# handoff），于是从黑名单里移出，改由「清单声明即机制存在」来判定。
+FORBIDDEN_LITERALS = ("decisions.tsv",)
 
 # 只在墨子仓库成立的路径：随知识层发布后目标项目跑不动，写进正文就是误导
 REPO_ONLY_LITERALS = ("tests/", "mozi.py")

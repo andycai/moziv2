@@ -9,7 +9,7 @@ python3 mozi.py doctor -t <目标目录>                          # 只读诊断
 python3 mozi.py link   -t <目标目录> --profile core           # 技能 → <目标>/skills/，符号链接
 python3 mozi.py copy   -t <目标目录> --strategy=fail          # 知识层 → 目标，managed 升级、seeded 只写一遍
 python3 mozi.py status -t <目标目录> --format json            # 只读比对，可当门禁或喂给脚本
-python3 mozi.py migrate -t <目标目录> --from 3.0.0 --to 4.0.0 --dry-run   # 只读迁移预览
+python3 mozi.py migrate -t <目标目录> --from 4.0.0 --to 4.1.0 --dry-run   # 只读迁移预览
 python3 mozi.py unlink -t <目标目录>                          # 只解除指向本 checkout 的链接
 ```
 
@@ -29,6 +29,8 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 `manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，内容不同即 `differs`；`copy` 默认按 `fail` 报冲突，确认丢弃本地改动时才用 `--strategy=overwrite`。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`，以及 `docs/mozi/local/` 下的 `ARCHITECTURE.md`、`MEMORY.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入。目标项目看到一个 `local/` 目录就知道「这里归我改」，不用先读文档。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。`retired` 列出已退役的旧位置，`copy` 会把目标上的旧副本删掉，`status` 则把残留报成错误（退出 1）提示去跑一次 `copy`。
 
 目标目录按 harness 选：Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。
+
+清单还有一个 `directories` 数组：发布后目标项目上必须存在的目录，当前是 `.mozi/artifacts` 与 `.mozi/handoff`。`copy` 用 `mkdir -p` 建出来并计入摘要（`创建目录 N 项`），已存在则跳过；`status`/`doctor` 把缺失或位置被文件占着报成漂移；`migrate` 预览里是 `mkdir:` 行。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。`tests/test_release_surface.py` 反过来钉住一点：发布出去的文档里提到的 `.mozi/<目录>` 必须在清单里声明，否则 `handoff` playbook 让接手人写文件的指令在目标项目上落不了地。
 
 ## 自检
 

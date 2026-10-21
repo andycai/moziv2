@@ -327,6 +327,111 @@ class StrategyTest(unittest.TestCase):
         self.assertIn("--force 与 --strategy 不能同时使用", result.stderr)
 
 
+class DirectoriesTest(unittest.TestCase):
+    """`directories` 条目：copy 只保证目录存在，内容归目标项目所有。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+        self.manifest = mozi_cli.load_manifest()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_copy_creates_declared_directories(self) -> None:
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"创建目录 {len(self.manifest.directories)} 项", result.stdout)
+        for rel in self.manifest.directories:
+            self.assertTrue((self.target / rel).is_dir(), rel)
+
+    def test_second_copy_does_not_recreate(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        second = run("copy", "-t", str(self.target))
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertNotIn("创建目录", second.stdout)
+        self.assertNotIn("create: ", second.stdout)
+
+    def test_copy_leaves_directory_contents_alone(self) -> None:
+        notes = self.target / ".mozi/handoff"
+        notes.mkdir(parents=True)
+        (notes / "2026-10-21-x.md").write_text("交接\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((notes / "2026-10-21-x.md").read_text(encoding="utf-8"), "交接\n")
+
+    def test_dry_run_reports_without_creating(self) -> None:
+        result = run("copy", "-t", str(self.target), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("would create", result.stdout)
+        for rel in self.manifest.directories:
+            self.assertFalse((self.target / rel).exists(), rel)
+
+    def test_file_at_directory_path_is_a_conflict(self) -> None:
+        rel = self.manifest.directories[0]
+        occupying = self.target / rel
+        occupying.parent.mkdir(parents=True)
+        occupying.write_text("占位\n", encoding="utf-8")
+        conflict = run("copy", "-t", str(self.target))
+        self.assertEqual(conflict.returncode, 1)
+        self.assertIn(str(occupying), conflict.stderr)
+        self.assertTrue(occupying.is_file())
+
+    def test_overwrite_replaces_file_at_directory_path(self) -> None:
+        rel = self.manifest.directories[0]
+        occupying = self.target / rel
+        occupying.parent.mkdir(parents=True)
+        occupying.write_text("占位\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target), "--strategy=overwrite")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(occupying.is_dir())
+
+    def test_status_reports_missing_directory(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        missing = self.manifest.directories[0]
+        (self.target / missing).rmdir()
+        status = run("status", "-t", str(self.target), "--format", "json")
+        self.assertEqual(status.returncode, 1)
+        payload = json.loads(status.stdout)
+        states = {row["path"]: row["state"] for row in payload["directories"]}
+        self.assertEqual(states[missing.as_posix()], "missing")
+        self.assertTrue(any(missing.as_posix() in action for action in payload["actions"]))
+
+    def test_status_reports_foreign_directory(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        rel = self.manifest.directories[0]
+        occupied = self.target / rel
+        occupied.rmdir()
+        occupied.write_text("占位\n", encoding="utf-8")
+        payload = json.loads(run("status", "-t", str(self.target), "--format", "json").stdout)
+        states = {row["path"]: row["state"] for row in payload["directories"]}
+        self.assertEqual(states[rel.as_posix()], "foreign")
+
+    def test_status_passes_when_directories_exist(self) -> None:
+        for command in ("link", "copy"):
+            self.assertEqual(run(command, "-t", str(self.target)).returncode, 0)
+        status = run("status", "-t", str(self.target), "--format", "json")
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        payload = json.loads(status.stdout)
+        self.assertEqual({row["state"] for row in payload["directories"]}, {"present"})
+
+    def test_doctor_reports_missing_directory(self) -> None:
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        (self.target / self.manifest.directories[0]).rmdir()
+        result = run("doctor", "-t", str(self.target))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL 目标目录: 缺少", result.stdout)
+
+    def test_migrate_previews_directory_creation(self) -> None:
+        result = run(
+            "migrate", "-t", str(self.target), "--from", "4.0.0", "--to", self.manifest.version, "--dry-run"
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for rel in self.manifest.directories:
+            self.assertIn(f"mkdir: {rel.as_posix()}/", result.stdout)
+            self.assertFalse((self.target / rel).exists(), rel)
+
+
 class ProfileTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -566,6 +671,35 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mozi_cli.load_manifest()
 
+    def test_directories_are_read(self) -> None:
+        self.use_manifest({"managed": [], "seeded": [], "directories": [".mozi/handoff"]})
+        self.assertEqual(
+            [path.as_posix() for path in mozi_cli.load_manifest().directories], [".mozi/handoff"]
+        )
+
+    def test_rejects_duplicate_directory(self) -> None:
+        self.use_manifest({"managed": [], "seeded": [], "directories": [".mozi/handoff", ".mozi/handoff"]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_rejects_directory_overlapping_published_entry(self) -> None:
+        setattr(mozi_cli, "ROOT", self.root)
+        (self.root / ".mozi").mkdir()
+        (self.root / ".mozi/handoff.md").write_text("# 交接\n", encoding="utf-8")
+        self.use_manifest(
+            {"managed": [".mozi/handoff.md"], "seeded": [], "directories": [".mozi"]}
+        )
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_rejects_directory_pointing_at_repo_file(self) -> None:
+        setattr(mozi_cli, "ROOT", self.root)
+        (self.root / ".mozi").mkdir()
+        (self.root / ".mozi/handoff").write_text("不是目录\n", encoding="utf-8")
+        self.use_manifest({"managed": [], "seeded": [], "directories": [".mozi/handoff"]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
     def test_directory_entry_expands_and_skips_hidden(self) -> None:
         setattr(mozi_cli, "ROOT", self.root)
         (self.root / "data/nested").mkdir(parents=True)
@@ -591,6 +725,13 @@ class RepoManifestTest(unittest.TestCase):
         for profile in ("unity", "skynet"):
             self.assertIn("mozi-mode", manifest.profiles[profile])
         self.assertEqual(set(manifest.profiles["all"]), set(names))
+
+    def test_real_manifest_declares_runtime_directories(self) -> None:
+        """`.mozi/` 下的工作目录必须由清单声明：交接与产物落在目标项目的目录里。"""
+        manifest = mozi_cli.load_manifest()
+        declared = [path.as_posix() for path in manifest.directories]
+        self.assertIn(".mozi/handoff", declared)
+        self.assertIn(".mozi/artifacts", declared)
 
     def test_real_manifest_metadata(self) -> None:
         manifest = mozi_cli.load_manifest()

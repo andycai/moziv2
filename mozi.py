@@ -21,7 +21,9 @@ manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数
 `<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目。旧形态 `files`（或 v1 的
 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。`retired` 是曾经发布过、现已搬到
 别处的目标路径：`copy` 先删掉目标上的这些旧副本再发布，`status` 只把残留报成错误（退出 1），
-不擅自删文件。
+不擅自删文件。`directories` 是发布后目标上必须存在的目录（如 `.mozi/handoff`）：`copy` 用
+`mkdir -p` 建出来并计入摘要，`status`/`doctor` 把缺失报成漂移，`migrate` 预览会建哪些。目录
+内容归目标项目所有，发布器只保证存在，不比内容、不清理。
 
 清单元数据：`schema`（清单结构版本）、`version`（发布版本）、`min_compatible`（最低兼容
 版本）、`profiles`（技能 bundle）。profile 只决定 link 哪些技能；知识层各 profile 相同。
@@ -85,7 +87,7 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
   python3 mozi.py status -t .agents --format json
   python3 mozi.py link   -t .agents --profile core
   python3 mozi.py copy   -t ../目标项目
-  python3 mozi.py migrate -t ../目标项目 --from 3.0.0 --to 4.0.0 --dry-run
+  python3 mozi.py migrate -t ../目标项目 --from 4.0.0 --to 4.1.0 --dry-run
 
   doctor  只读诊断：清单、源技能树、目标链接与 sibling 死链、知识层漂移、check.py，
           逐条给路径、原因与建议动作；有违规退出 1
@@ -94,7 +96,8 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
   link    先清掉 <目标目录>/skills 里失效的链接，再把技能符号链接进去；--profile 只链接
           该 profile 的技能，并清掉本 checkout 在 profile 外的链接
   copy    把 manifest.json 的 managed 条目升级到 <目标目录>，seeded 条目只在缺失时写入，
-          并在写入前剪掉 seed:cut 标记块（上游专有内容不随发布出去）
+          并在写入前剪掉 seed:cut 标记块（上游专有内容不随发布出去）；`directories` 里的
+          目录用 mkdir -p 建出来
   migrate 只读预览从 --from 到 --to 的迁移：会变更的文件、冲突、需要人工处理的项目
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
@@ -122,6 +125,7 @@ class Manifest:
     managed: list[Path]
     seeded: list[Path]
     retired: list[Path]
+    directories: list[Path] = field(default_factory=list)
     schema: int | None = None
     version: str | None = None
     min_compatible: str | None = None
@@ -178,6 +182,28 @@ def manifest_paths(entries: object, field_name: str) -> list[Path]:
             raise ValueError(f"manifest.json 只接受仓库内相对路径：{item}")
         relatives.append(rel)
     return relatives
+
+
+def manifest_directories(entries: object, published: list[Path]) -> list[Path]:
+    """校验 `directories`：目标上要存在的目录，条目不得与发布文件重叠。
+
+    目录只是「发布后必须存在」的占位：内容归目标项目所有，所以不比对、不清理。与 managed /
+    seeded 重叠时两种语义会打架（同一条目既按文件发布又按目录建），因此直接拒绝。
+    """
+    relatives = manifest_paths(entries, "directories")
+    seen: set[Path] = set()
+    directories: list[Path] = []
+    for rel in relatives:
+        if rel in seen:
+            raise ValueError(f'manifest.json 的 "directories" 有重复条目：{rel}')
+        seen.add(rel)
+        clash = next((item for item in published if item == rel or rel in item.parents), None)
+        if clash is not None:
+            raise ValueError(f'manifest.json 的 "directories" 与发布条目重叠：{rel}（{clash}）')
+        if (ROOT / rel).is_file():
+            raise ValueError(f'manifest.json 的 "directories" 指向仓库里的文件：{rel}')
+        directories.append(rel)
+    return directories
 
 
 def parse_version(text: object, label: str) -> tuple[int, int, int]:
@@ -243,10 +269,13 @@ def load_manifest() -> Manifest:
     minimum = data.get("min_compatible")
     if minimum is not None:
         parse_version(minimum, 'manifest.json 的 "min_compatible"')
+    managed = manifest_paths(data.get("managed", []), "managed")
+    seeded = manifest_paths(data.get("seeded", []), "seeded")
     return Manifest(
-        manifest_paths(data.get("managed", []), "managed"),
-        manifest_paths(data.get("seeded", []), "seeded"),
+        managed,
+        seeded,
         manifest_paths(data.get("retired", []), "retired"),
+        directories=manifest_directories(data.get("directories", []), managed + seeded),
         schema=schema,
         version=version,
         min_compatible=minimum,
@@ -436,6 +465,15 @@ def presence_state(dest: Path) -> str:
     return "missing" if not dest.exists() else "same"
 
 
+def directory_state(dest: Path) -> str:
+    """`directories` 条目只比存在性：目录就算就位，被文件或链接占着算 foreign。"""
+    if dest.is_symlink():
+        return "foreign"
+    if dest.is_dir():
+        return "present"
+    return "foreign" if dest.exists() else "missing"
+
+
 def seeded_state(dest: Path) -> str:
     """seeded 条目的形态：内容不判差异，但符号链接或目录占位仍是 foreign。"""
     if dest.is_symlink() or (dest.exists() and not dest.is_file()):
@@ -483,6 +521,7 @@ def report(
     kept_managed: int = 0,
     removed: int = 0,
     pruned: int = 0,
+    created: int = 0,
 ) -> int:
     if conflicts:
         for conflict in conflicts:
@@ -495,6 +534,7 @@ def report(
     tail += f"，seeded 本地保留 {kept} 项" if kept else ""
     tail += f"，managed 本地保留 {kept_managed} 项" if kept_managed else ""
     tail += f"，清理退役位置 {removed} 项" if removed else ""
+    tail += f"，创建目录 {created} 项" if created else ""
     print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
     return 0
 
@@ -524,6 +564,11 @@ def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
         counts[state] += 1
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "seeded"})
     residues = [rel.as_posix() for rel in manifest.retired if (target / rel).exists()]
+    directories = [
+        {"path": rel.as_posix(), "state": directory_state(target / rel)}
+        for rel in manifest.directories
+    ]
+    directory_drift = [row["path"] for row in directories if row["state"] != "present"]
     undeclared = undeclared_knowledge_files(manifest.managed, manifest.seeded)
     dead = dead_sibling_links(target, expected)
     manifest_problems = profile_problems(manifest, names) if manifest.profiles else []
@@ -538,7 +583,7 @@ def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
     if link_drift or dead or profile == "custom":
         detail = f"（{listing(link_drift + dead)}）" if link_drift or dead else ""
         actions.append(f"python3 mozi.py link -t {target} --profile {label}{detail}")
-    copy_drift = [row["path"] for row in knowledge if row["state"] != "same"] + residues
+    copy_drift = [row["path"] for row in knowledge if row["state"] != "same"] + residues + directory_drift
     if copy_drift:
         detail = f"（{listing(copy_drift)}）"
         actions.append(
@@ -548,7 +593,7 @@ def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
         actions.append("把漏声明的知识文件补进 manifest.json，或删除该文件")
     if manifest_problems:
         actions.append("修好 manifest.json 的 profiles 定义")
-    drift = any(counts[state] for state in ("missing", "differs", "foreign", "broken"))
+    drift = any(counts[state] for state in ("missing", "differs", "foreign", "broken")) or bool(directory_drift)
     ok = not (drift or residues or undeclared or dead or manifest_problems)
     return {
         "target": str(target),
@@ -561,6 +606,7 @@ def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
         "counts": counts,
         "skills": skills,
         "knowledge": knowledge,
+        "directories": directories,
         "broken_links": [row["path"] for row in skills if row["state"] == "broken"],
         "dead_links": dead,
         "retired_residues": residues,
@@ -588,6 +634,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     for row in payload["skills"] + payload["knowledge"]:
         if row["state"] != "same":
             print(f"{row['state']:8} {row['path']}")
+    for row in payload["directories"]:
+        if row["state"] != "present":
+            print(f"{row['state']:8} {row['path']}/")
     counts = payload["counts"]
     summary = "、".join(f"{state} {counts.get(state, 0)}" for state in ("same", "missing", "differs", "foreign", "broken"))
     print(f"status: {summary}")
@@ -721,6 +770,19 @@ def seed_text(source: Path, rel: str) -> str:
     return "\n".join(collapsed).rstrip("\n") + "\n"
 
 
+def ensure_directory(dest: Path, dry_run: bool) -> bool:
+    """建出 `directories` 条目；已存在是幂等的，写失败时回报而不是让异常冒出去。"""
+    print(f"{'would create' if dry_run else 'create'}: {dest}")
+    if dry_run:
+        return True
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"error: 无法创建目录 {dest}：{exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def copy_entry(source: Path, dest: Path, dry_run: bool, text: str | None = None) -> bool:
     """把一份源文件写到目标；写失败时回报而不是让异常冒出去。
 
@@ -768,7 +830,25 @@ def cmd_copy(args: argparse.Namespace) -> int:
     # 先清退役位置：旧副本会与新位置并存，而 status 只比清单里的路径，看不见残留
     removed = clean_retired(target, manifest.retired, args.dry_run)
     conflicts: list[str] = []
-    actioned = skipped = kept = kept_managed = 0
+    actioned = skipped = kept = kept_managed = created = 0
+    # 目录先建：后面的 seeded/managed 条目与交接文件都要落在这些目录里
+    for rel in manifest.directories:
+        dest = target / rel
+        state = directory_state(dest)
+        if state == "present":
+            skipped += 1
+            continue
+        if state == "foreign":
+            if managed_policy == "fail":
+                conflicts.append(str(dest))
+                continue
+            if managed_policy == "preserve-local":
+                print(f"keep: {dest}（目标位置不是目录，按 --strategy=preserve-local 保留）")
+                kept_managed += 1
+                continue
+            if not args.dry_run and not remove_entry(dest):
+                continue
+        created += ensure_directory(dest, args.dry_run)
     for rel in managed_files:
         source, dest = ROOT / rel, target / rel
         state = file_state(source, dest)
@@ -816,6 +896,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
         kept=kept,
         kept_managed=kept_managed,
         removed=removed,
+        created=created,
     )
 
 
@@ -913,6 +994,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         if rel in seen:
             problem("清单", f"条目在 managed/seeded 中重复声明：{rel}", "删掉重复条目")
         seen.add(rel)
+    for rel in manifest.directories:
+        if rel in seen:
+            problem("清单", f"directories 条目与发布条目重叠：{rel}", "从 directories 中删掉")
+        seen.add(rel)
     for rel in manifest.retired:
         if rel in seen:
             problem("清单", f"retired 与现行条目重叠（会被刚发布就删掉）：{rel}", "从 retired 中删掉")
@@ -971,6 +1056,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             problem("知识层", f"缺少 {rel.as_posix()}（seeded）", f"python3 mozi.py copy -t {target}")
         elif state == "foreign":
             problem("知识层", f"{rel.as_posix()} 不是普通文件（foreign，seeded）", "移走占用后跑 copy")
+    for rel in manifest.directories:
+        state = directory_state(target / rel)
+        if state == "missing":
+            problem("目标目录", f"缺少 {rel.as_posix()}/", f"python3 mozi.py copy -t {target}")
+        elif state == "foreign":
+            problem("目标目录", f"{rel.as_posix()}/ 被文件或符号链接占着（foreign）", "移走占用后跑 copy")
+    if manifest.directories and not any(area == "目标目录" for area, _, _ in problems):
+        infos.append(f"目标目录: {len(manifest.directories)} 项存在")
     for rel in manifest.retired:
         if (target / rel).exists():
             problem("知识层", f"已退役位置仍在：{rel.as_posix()}", f"python3 mozi.py copy -t {target}")
@@ -1047,6 +1140,13 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             manual.append(f"{rel.as_posix()}：目标位置不是普通文件（foreign，seeded），需人工移走")
         else:
             print(f"preserve: {rel.as_posix()}（归目标项目所有，不覆盖）")
+    for rel in manifest.directories:
+        state = directory_state(target / rel)
+        if state == "missing":
+            print(f"mkdir: {rel.as_posix()}/")
+            changes += 1
+        elif state == "foreign":
+            manual.append(f"{rel.as_posix()}/：目标位置不是目录（foreign），需人工移走")
     for rel in manifest.retired:
         if (target / rel).exists():
             print(f"remove: {rel.as_posix()}（已退役位置）")

@@ -291,6 +291,43 @@ def manifest_layer_problems(root: Path) -> list[str]:
     return problems
 
 
+def undeclared_runtime_directories(root: Path) -> list[str]:
+    """发布文档提到的 `.mozi/<目录>` 必须在清单 `directories` 里声明。
+
+    交接 playbook 让接手人把文件写进 `.mozi/handoff/`；目录不是发布出来的文件，只有清单
+    `directories` 能保证 `copy` 在目标项目上建出它。少一条声明，文档里的指令就落不了地。
+    Agent Note 是历史记录，可以提到已移除的目录，不参与本检查。
+    """
+    manifest = root / "manifest.json"
+    if not manifest.is_file():
+        return []
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"manifest.json 不是合法 JSON：{exc}"]
+    declared = {item.rstrip("/") for item in data.get("directories", []) if isinstance(item, str)}
+    sources = list(root.glob("skills/**/*.md")) if (root / "skills").is_dir() else []
+    knowledge = root / "docs/mozi"
+    if knowledge.is_dir():
+        sources += [path for path in knowledge.rglob("*.md") if "agent-notes" not in path.parts]
+    problems: list[str] = []
+    for path in sorted(sources):
+        if SKIP_DIRS.intersection(path.parts):
+            continue
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for found in RUNTIME_DIR.findall(line):
+                if found not in declared:
+                    problems.append(
+                        f"{relative(path, root)}:{line_no} 提到的 {found}/ 没有在 manifest.json 的 "
+                        "directories 里声明：copy 不会在目标项目建出它"
+                    )
+    return problems
+
+
+# 文档里提到的 `.mozi/<目录>`：目录归目标项目所有，只有清单能把它们建出来
+RUNTIME_DIR = re.compile(r"(\.mozi/[a-z0-9][a-z0-9-]*)")
+
+
 def playbook_contract_problems(root: Path) -> list[str]:
     """每个 playbook 的最小契约：适用范围、不适用场景、完成判据、证据。
 
@@ -361,6 +398,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + budget_statement_problems(root)
         + publish_leak_problems(root)
         + manifest_layer_problems(root)
+        + undeclared_runtime_directories(root)
         + playbook_index_problems(root)
         + playbook_contract_problems(root)
         + routing_case_problems(root)
@@ -457,6 +495,20 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_playbook_line_budget_fails(self) -> None:
         write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
         self.assert_reports("超过 40")
+
+    def test_undeclared_runtime_directory_fails(self) -> None:
+        """文档让接手人往 `.mozi/handoff/` 写文件，清单没声明这个目录就建不出来。"""
+        write(self.root / "skills/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
+        write(self.root / "manifest.json", json.dumps({"managed": [], "seeded": [], "directories": []}))
+        self.assert_reports("提到的 .mozi/handoff/ 没有在 manifest.json 的 directories 里声明")
+
+    def test_declared_runtime_directory_passes(self) -> None:
+        write(self.root / "skills/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
+        write(
+            self.root / "manifest.json",
+            json.dumps({"managed": [], "seeded": [], "directories": [".mozi/handoff"]}),
+        )
+        self.assertEqual(undeclared_runtime_directories(self.root), [])
 
     def test_skill_pointing_at_repo_tests_fails(self) -> None:
         """技能里写 `tests/`：目标项目没有这个目录，指令跑不动。"""
