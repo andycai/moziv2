@@ -468,6 +468,25 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / "skills/demo/playbooks/real.md", PLAYBOOK_OK)
         self.assertEqual(playbook_contract_problems(self.root), [])
 
+    def test_development_playbooks_require_closed_loop(self) -> None:
+        """功能与修复不能只写实现后验证，必须留下先红、独立审查和复验门。"""
+        feature = (REPO / "skills/mozi-mode/playbooks/feature.md").read_text(encoding="utf-8")
+        bug_fix = (REPO / "skills/mozi-mode/playbooks/bug-fix.md").read_text(encoding="utf-8")
+        refactor = (REPO / "skills/mozi-mode/playbooks/refactor.md").read_text(encoding="utf-8")
+        for name, text in (("feature", feature), ("bug-fix", bug_fix)):
+            with self.subTest(playbook=name):
+                lines = text.splitlines()
+                self.assertTrue(any("失败" in line and "skip: <理由>" in line for line in lines))
+                self.assertTrue(any("非作者" in line and ("复审" in line or "review" in line) for line in lines))
+                self.assertTrue(any("复验" in line for line in lines))
+        self.assertTrue(any("非作者" in line and "review" in line for line in refactor.splitlines()))
+        self.assertTrue(any("重跑" in line for line in refactor.splitlines()))
+
+    def test_skill_declares_tdd_and_review_gate(self) -> None:
+        text = (REPO / "skills/mozi-mode/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("默认走 TDD", text)
+        self.assertIn("无独立审查者时", text)
+
     def test_playbook_missing_applicability_fails(self) -> None:
         write(
             self.root / "skills/demo/playbooks/no-scope.md",
