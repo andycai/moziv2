@@ -43,6 +43,12 @@ CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\
 
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
+# playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
+PLAYBOOK_OK = (
+    "# 演示\n\n适用于：演示路由。\n\n"
+    "不适用：无 → 其他 playbook。\n完成判据：演示可判定。\n证据：命令输出。\n"
+)
+
 
 def load_check() -> Any:
     spec = importlib.util.spec_from_file_location("mozi_check", CHECK)
@@ -285,6 +291,29 @@ def manifest_layer_problems(root: Path) -> list[str]:
     return problems
 
 
+def playbook_contract_problems(root: Path) -> list[str]:
+    """每个 playbook 的最小契约：适用范围、不适用场景、完成判据、证据。
+
+    路由可疑时读者要知道「不该走这里」，执行时要能判定做完了没有。四项都写成独立行，
+    缺哪一项都点名，避免靠人工记住。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for book in sorted(skills_dir.glob("*/playbooks/*.md")):
+        if SKIP_DIRS.intersection(book.parts):
+            continue
+        text = book.read_text(encoding="utf-8")
+        rel = relative(book, root)
+        if "适用于：" not in text:
+            problems.append(f"{rel} 缺少「适用于：」一行")
+        for label in ("不适用：", "完成判据：", "证据："):
+            if not any(line.startswith(label) for line in text.splitlines()):
+                problems.append(f"{rel} 缺少以「{label}」开头的契约行")
+    return problems
+
+
 def routing_case_problems(root: Path) -> list[str]:
     """路由回归集：每个 playbook 至少一条用例，用例指向真实文件，请求不重复。
 
@@ -333,6 +362,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + publish_leak_problems(root)
         + manifest_layer_problems(root)
         + playbook_index_problems(root)
+        + playbook_contract_problems(root)
         + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
         + record_link_problems(root)
@@ -367,23 +397,45 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertTrue(problems, "期望至少一条违规，实际没有")
         self.assertIn(fragment, "\n".join(problems))
 
+    def test_playbook_without_contract_fails(self) -> None:
+        """playbook 只有标题：路由可疑时读者不知道不该走这里，也不知道何时算做完。"""
+        write(self.root / "skills/demo/playbooks/bare.md", "# 裸 playbook\n\n适用于：演示。\n")
+        problems = playbook_contract_problems(self.root)
+        self.assertIn("skills/demo/playbooks/bare.md 缺少以「不适用：」开头的契约行", problems)
+        self.assertIn("skills/demo/playbooks/bare.md 缺少以「完成判据：」开头的契约行", problems)
+        self.assertIn("skills/demo/playbooks/bare.md 缺少以「证据：」开头的契约行", problems)
+
+    def test_playbook_with_contract_passes(self) -> None:
+        write(self.root / "skills/demo/playbooks/real.md", PLAYBOOK_OK)
+        self.assertEqual(playbook_contract_problems(self.root), [])
+
+    def test_playbook_missing_applicability_fails(self) -> None:
+        write(
+            self.root / "skills/demo/playbooks/no-scope.md",
+            "# 无范围\n\n不适用：无 → 其他。\n完成判据：演示。\n证据：输出。\n",
+        )
+        self.assertIn(
+            "skills/demo/playbooks/no-scope.md 缺少「适用于：」一行",
+            playbook_contract_problems(self.root),
+        )
+
     def test_playbook_without_routing_case_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "")
         self.assert_reports("playbook 没有路由用例：skills/mozi-mode/playbooks/bug-fix.md")
 
     def test_routing_case_to_missing_playbook_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "修 bug\tghost\n")
         self.assert_reports("指向不存在的 playbook：ghost.md")
 
     def test_duplicate_routing_request_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "修 bug\tbug-fix\n修 bug\tbug-fix\n")
         self.assert_reports("请求重复")
 
     def test_covered_playbook_passes(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "# 说明\n修 bug\tbug-fix\n")
         self.assertEqual(release_surface_problems(self.root), [])
 
@@ -448,7 +500,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_orphan_playbook_fails(self) -> None:
         write(self.root / "skills/demo/SKILL.md", SKILL_OK)
-        write(self.root / "skills/demo/playbooks/extra.md", "# 孤儿\n")
+        write(self.root / "skills/demo/playbooks/extra.md", PLAYBOOK_OK)
         self.assert_reports("在 SKILL.md 里没有入口：skills/demo/playbooks/extra.md")
 
     def test_playbook_link_to_missing_file_fails(self) -> None:
@@ -463,7 +515,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
             self.root / "skills/demo/SKILL.md",
             SKILL_OK + "\n| 任务 | [real](./playbooks/real.md) |\n",
         )
-        write(self.root / "skills/demo/playbooks/real.md", "# 真实\n")
+        write(self.root / "skills/demo/playbooks/real.md", PLAYBOOK_OK)
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_cross_skill_playbook_to_missing_target_fails(self) -> None:
@@ -482,7 +534,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
             self.root / "skills/mode/SKILL.md",
             "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../demo/playbooks/bug-fix.md) |\n",
         )
-        write(self.root / "skills/demo/playbooks/bug-fix.md", "# Bug 修复\n")
+        write(self.root / "skills/demo/playbooks/bug-fix.md", PLAYBOOK_OK)
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_link_to_note_record_fails(self) -> None:

@@ -2,6 +2,10 @@
 
 适用于：给本项目加技能、改技能的结构，或修已发布技能里与仓库不符的内容。
 
+不适用：只是用现有技能做事 → 其他 playbook。
+完成判据：第 8 步四项自检全部通过，且一次真实请求的试触发命中本技能。
+证据：自检命令与输出、试触发时实际读取的技能与 playbook。
+
 1. 先确认落点与形态：技能目录 = `skills/<name>/`，入口 `SKILL.md`；只有需要脚本或长参考时才建 `scripts/`、`playbooks/`、`REFERENCE.md`。
 2. 写 frontmatter 四项：`name`（必须与目录同名）、`description`（写"什么时候用"）、`disable-model-invocation`（只在必须显式调用时写 `true`），按需加 `output_path`。
 3. 只写能改变行为的内容：读者是 agent，不是人。背景、动机、自己的偏好留在 Agent Note 或提交信息里。
