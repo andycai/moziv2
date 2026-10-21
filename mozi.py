@@ -12,8 +12,10 @@
 真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
 checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 
-manifest.json 形态：顶层 `files` 是仓库相对路径数组；条目可以是文件，也可以是目录
-（目录按整棵树展开，跳过隐藏文件）。缺 `files` 时回退读取 v1 形态的 `knowledge.copied`。
+manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
+目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`copy` 直接
+升级；`seeded` 归目标项目所有，只写一次：`status` 只比存在性，`copy` 只在缺失时写入，`--force`
+才覆盖。旧形态 `files`（或 v1 的 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。
 目标里的对应路径 = 目标目录 + 仓库相对路径。
 
 四条命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
@@ -50,13 +52,14 @@ EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
   status  只读比对目标与源，逐条报 missing / same / differs / foreign；同时检查清单与实际
           知识文件是否双向一致。有漂移或漏声明时退出码 1
   link    先清掉 <目标目录>/skills 里失效的链接，再把 skills/ 下的技能符号链接进去
-  copy    把 manifest.json 列出的条目按仓库相对路径拷贝到 <目标目录>
+  copy    把 manifest.json 的 managed 条目升级到 <目标目录>，seeded 条目只在缺失时写入
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
 易错开关：
 
   --dry-run    只打印将要做的动作，不落盘（四条命令都接受）
-  --force      覆盖目标里与源不一致的条目（会丢掉目标本地的改动，确认后才用）
+  --force      覆盖目标里与源不一致的 managed 条目，并覆盖已存在的 seeded 条目
+               （会丢掉目标本地的改动，确认后才用）
 """
 
 
@@ -85,28 +88,44 @@ def discover_skills() -> list[str]:
     return names
 
 
-def load_manifest_files() -> list[Path]:
-    """读 manifest.json 的条目列表，返回仓库相对路径（文件或目录）。"""
+def manifest_paths(entries: object, field: str) -> list[Path]:
+    """校验一个清单数组，返回仓库相对路径。"""
+    if not isinstance(entries, list) or not all(isinstance(item, str) for item in entries):
+        raise ValueError(f'manifest.json 的 "{field}" 必须是字符串数组')
+    relatives: list[Path] = []
+    for item in entries:
+        rel = Path(item)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise ValueError(f"manifest.json 只接受仓库内相对路径：{item}")
+        relatives.append(rel)
+    return relatives
+
+
+def load_manifest() -> tuple[list[Path], list[Path]]:
+    """读 manifest.json，返回 (managed, seeded) 两个条目列表。
+
+    `managed` 归上游所有（比内容），`seeded` 归目标项目所有（只写一次）；旧形态的 `files`
+    没有归属信息，一律按 `managed` 处理，读旧清单的项目因此不会少拿到升级。
+    """
     if not MANIFEST_PATH.is_file():
         raise ValueError(f"找不到 {MANIFEST_PATH}")
     try:
         data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"{MANIFEST_PATH.name} 不是合法 JSON：{exc}") from exc
-    paths = data.get("files")
-    if paths is None:
-        paths = (data.get("knowledge") or {}).get("copied")
-    if not isinstance(paths, list) or not all(isinstance(item, str) for item in paths):
-        raise ValueError(
-            'manifest.json 缺少条目列表：需要顶层 "files" 字符串数组（或 v1 形态 "knowledge.copied"）'
+    if "managed" in data or "seeded" in data:
+        return (
+            manifest_paths(data.get("managed", []), "managed"),
+            manifest_paths(data.get("seeded", []), "seeded"),
         )
-    relatives: list[Path] = []
-    for item in paths:
-        rel = Path(item)
-        if rel.is_absolute() or ".." in rel.parts:
-            raise ValueError(f"manifest.json 只接受仓库内相对路径：{item}")
-        relatives.append(rel)
-    return relatives
+    legacy = data.get("files")
+    if legacy is None:
+        legacy = (data.get("knowledge") or {}).get("copied")
+    if legacy is None:
+        raise ValueError(
+            'manifest.json 缺少条目：需要顶层 "managed"/"seeded" 数组（或旧形态 "files"/"knowledge.copied"）'
+        )
+    return manifest_paths(legacy, "files"), []
 
 
 def expand_entry(rel: Path) -> list[Path]:
@@ -123,12 +142,13 @@ def expand_entry(rel: Path) -> list[Path]:
     raise ValueError(f"manifest.json 的条目既不是文件也不是目录：{rel}")
 
 
-def undeclared_knowledge_files(relatives: list[Path]) -> list[str]:
+def undeclared_knowledge_files(*groups: list[Path]) -> list[str]:
     """清单的反方向：知识层里的每份文件都必须已声明，否则目标项目拿到的是半套。
 
-    声明的条目不存在由 `expand_entry` 拦下，这里只算漏声明。Agent Note 是目标项目
-    自己的记录，不随发布覆盖，因此不要求声明。
+    接受一组或多组条目（managed、seeded）；声明的条目不存在由 `expand_entry` 拦下，
+    这里只算漏声明。Agent Note 是目标项目自己的记录，不随发布覆盖，因此不要求声明。
     """
+    relatives = [rel for group in groups for rel in group]
     files = {rel.as_posix() for rel in relatives if (ROOT / rel).is_file()}
     directories = [rel.as_posix() for rel in relatives if (ROOT / rel).is_dir()]
     if not KNOWLEDGE_DIR.is_dir():
@@ -171,6 +191,19 @@ def file_state(source: Path, dest: Path) -> str:
     return "differs"
 
 
+def expand_all(relatives: list[Path]) -> list[Path]:
+    """把一个条目列表展开成文件列表；声明的条目不存在由 `expand_entry` 报错。"""
+    files: list[Path] = []
+    for rel in relatives:
+        files.extend(expand_entry(rel))
+    return files
+
+
+def presence_state(dest: Path) -> str:
+    """seeded 条目只比存在性：内容归目标项目所有，上游不判差异。"""
+    return "missing" if not dest.exists() else "same"
+
+
 def link_state(source: Path, dest: Path) -> str:
     if dest.is_symlink():
         return "same" if dest.resolve() == source else "foreign"
@@ -191,7 +224,15 @@ def clean_broken_links(directory: Path, dry_run: bool) -> int:
     return cleaned
 
 
-def report(verb: str, conflicts: list[str], actioned: int, skipped: int, dry_run: bool, cleaned: int = 0) -> int:
+def report(
+    verb: str,
+    conflicts: list[str],
+    actioned: int,
+    skipped: int,
+    dry_run: bool,
+    cleaned: int = 0,
+    kept: int = 0,
+) -> int:
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
@@ -199,6 +240,7 @@ def report(verb: str, conflicts: list[str], actioned: int, skipped: int, dry_run
         return 1
     prefix = "would " if dry_run else ""
     tail = f"，清理失效链接 {cleaned} 项" if cleaned else ""
+    tail += f"，seeded 本地保留 {kept} 项" if kept else ""
     print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
     return 0
 
@@ -217,24 +259,27 @@ def cmd_status(args: argparse.Namespace) -> int:
         counts[state] = counts.get(state, 0) + 1
         rows.append((state, f"skills/{name}"))
     try:
-        relatives = load_manifest_files()
+        managed, seeded = load_manifest()
+        managed_files = expand_all(managed)
+        seeded_files = expand_all(seeded)
     except ValueError as exc:
         return fail(str(exc))
-    for rel in relatives:
-        try:
-            files = expand_entry(rel)
-        except ValueError as exc:
-            return fail(str(exc))
-        for single in files:
-            state = file_state(ROOT / single, target / single)
-            counts[state] = counts.get(state, 0) + 1
-            rows.append((state, single.as_posix()))
-    problems = undeclared_knowledge_files(relatives)
+    for rel in managed_files:
+        state = file_state(ROOT / rel, target / rel)
+        counts[state] = counts.get(state, 0) + 1
+        rows.append((state, rel.as_posix()))
+    for rel in seeded_files:
+        state = presence_state(target / rel)
+        counts[state] = counts.get(state, 0) + 1
+        rows.append((state, rel.as_posix()))
+    problems = undeclared_knowledge_files(managed, seeded)
     for state, label in rows:
         if state != "same":
             print(f"{state:8} {label}")
     summary = "、".join(f"{state} {counts.get(state, 0)}" for state in ("same", "missing", "differs", "foreign"))
     print(f"status: {summary}")
+    if seeded_files:
+        print(f"        seeded 本地所有：{len(seeded_files)} 项只比存在性，改内容不算漂移")
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     drift = any(counts.get(state) for state in ("missing", "differs", "foreign"))
@@ -293,36 +338,49 @@ def cmd_unlink(args: argparse.Namespace) -> int:
     return 0
 
 
+def copy_entry(source: Path, dest: Path, dry_run: bool) -> bool:
+    """把一份源文件写到目标；写失败时回报而不是让异常冒出去。"""
+    if not dry_run:
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.is_symlink() or dest.is_dir():
+                if not remove_entry(dest):
+                    return False
+            shutil.copy2(source, dest)
+        except OSError as exc:
+            print(f"error: 无法写入 {dest}：{exc}", file=sys.stderr)
+            return False
+    print(f"{'would copy' if dry_run else 'copy'}: {source} -> {dest}")
+    return True
+
+
 def cmd_copy(args: argparse.Namespace) -> int:
     try:
-        relatives = load_manifest_files()
-        files: list[Path] = []
-        for rel in relatives:
-            files.extend(expand_entry(rel))
+        managed, seeded = load_manifest()
+        managed_files = expand_all(managed)
+        seeded_files = expand_all(seeded)
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve()
     conflicts: list[str] = []
-    actioned = skipped = 0
-    for rel in files:
-        source = ROOT / rel
-        dest = target / rel
+    actioned = skipped = kept = 0
+    for rel in managed_files:
+        source, dest = ROOT / rel, target / rel
         state = file_state(source, dest)
         if state == "same":
             skipped += 1
             continue
-        if state != "missing" and not args.force:
+        if state == "foreign" and not args.force:
             conflicts.append(str(dest))
             continue
-        if not args.dry_run:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.is_symlink() or dest.is_dir():
-                if not remove_entry(dest):
-                    continue
-            shutil.copy2(source, dest)
-        print(f"{'would copy' if args.dry_run else 'copy'}: {source} -> {dest}")
-        actioned += 1
-    return report("拷贝", conflicts, actioned, skipped, args.dry_run)
+        actioned += copy_entry(source, dest, args.dry_run)
+    for rel in seeded_files:
+        source, dest = ROOT / rel, target / rel
+        if presence_state(dest) == "same" and not args.force:
+            kept += 1
+            continue
+        actioned += copy_entry(source, dest, args.dry_run)
+    return report("拷贝", conflicts, actioned, skipped, args.dry_run, kept=kept)
 
 
 def main() -> int:

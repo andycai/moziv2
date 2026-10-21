@@ -24,7 +24,7 @@
 ## 稳定事实
 
 - **发布模型：** 知识层随 `mozi.py copy` 以真实副本发布，目标项目拥有并改写自己的副本；技能随 `mozi.py link` 以符号链接发布，源码只有一份，改源头即生效。
-- **清单合同：** `manifest.json` 与 `docs/mozi/` 下的实际文件双向一致（漏声明与漂移各查一个方向），由 `mozi.py status` 判定；技能不进清单。
+- **清单合同：** `manifest.json` 与 `docs/mozi/` 下的实际文件双向一致（漏声明与漂移各查一个方向），由 `mozi.py status` 判定；技能不进清单。清单分 `managed`（上游所有，比内容）与 `seeded`（目标项目所有，只比存在性）两组，归属边界记在 Agent Note 「清单分层」中。
 - **检查权划分：** `docs/mozi/scripts/check.py` 随知识层发布，只判目标上 `docs/mozi/` 那棵树；技能源树的 frontmatter、行数预算、playbook 双向索引与跨技能引用由 `tests/test_release_surface.py` 判定，只在墨子仓库成立。
 - **依赖方向：** `tests/test_release_surface.py` 复用 `check.py` 的 `link_failures`；反向不成立——`check.py` 看不到技能源树，不得为它添加检查项。
 - **技能复用结构：** 工作流 playbook 只在 `skills/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，触发表经 `../mozi-mode/playbooks/<name>.md` 跨技能引用，引用存在性由 `tests/test_release_surface.py` 钉住。

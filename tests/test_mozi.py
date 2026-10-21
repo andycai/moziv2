@@ -111,16 +111,43 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(status.returncode, 1)
         self.assertIn("missing", status.stdout)
 
-    def test_copy_conflict_keeps_target(self) -> None:
+    def test_status_ignores_seeded_local_edit(self) -> None:
+        """seeded 归目标项目所有：改写不算漂移，不影响门禁。"""
+        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        local = self.target / "docs/mozi/MEMORY.md"
-        local.write_text("目标本地改写\n", encoding="utf-8")
+        (self.target / "docs/mozi/MEMORY.md").write_text("目标自己的记忆\n", encoding="utf-8")
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn("seeded 本地所有", status.stdout)
+
+    def test_status_reports_managed_local_edit(self) -> None:
+        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        (self.target / "docs/mozi/AGENTS.md").write_text("目标自己改了代理入口\n", encoding="utf-8")
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 1)
+        self.assertIn("differs", status.stdout)
+
+    def test_copy_conflict_keeps_foreign_target(self) -> None:
+        """目标位置被目录或链接占着：managed 升级不擅自删除非普通文件。"""
+        occupying = self.target / "docs/mozi/AGENTS.md"
+        occupying.mkdir(parents=True)
         conflict = run("copy", "-t", str(self.target))
         self.assertEqual(conflict.returncode, 1)
         self.assertIn("加 --force", conflict.stderr)
+        self.assertTrue(occupying.is_dir())
+
+    def test_copy_keeps_seeded_local_file(self) -> None:
+        """seeded 只写一次：二次 copy 不碰目标改过的那份。"""
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        local = self.target / "docs/mozi/MEMORY.md"
+        local.write_text("目标本地改写\n", encoding="utf-8")
+        second = run("copy", "-t", str(self.target))
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertIn("seeded 本地保留 3 项", second.stdout)
         self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
 
-    def test_copy_force_overwrites(self) -> None:
+    def test_copy_force_overwrites_seeded(self) -> None:
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
         local = self.target / "docs/mozi/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
@@ -174,17 +201,29 @@ class ManifestTest(unittest.TestCase):
     def test_rejects_escaping_path(self) -> None:
         self.use_manifest({"files": ["../outside.md"]})
         with self.assertRaises(ValueError):
-            mozi_cli.load_manifest_files()
+            mozi_cli.load_manifest()
 
     def test_rejects_absolute_path(self) -> None:
         self.use_manifest({"files": ["/etc/passwd"]})
         with self.assertRaises(ValueError):
-            mozi_cli.load_manifest_files()
+            mozi_cli.load_manifest()
 
     def test_rejects_non_string_entries(self) -> None:
         self.use_manifest({"files": [1, 2]})
         with self.assertRaises(ValueError):
-            mozi_cli.load_manifest_files()
+            mozi_cli.load_manifest()
+
+    def test_rejects_escaping_path_in_layered_form(self) -> None:
+        self.use_manifest({"managed": [], "seeded": ["../outside.md"]})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_legacy_files_form_is_all_managed(self) -> None:
+        """旧清单没有归属信息，一律按 managed 处理，不让旧项目少拿升级。"""
+        self.use_manifest({"files": ["docs/mozi/MEMORY.md"]})
+        managed, seeded = mozi_cli.load_manifest()
+        self.assertEqual([path.as_posix() for path in managed], ["docs/mozi/MEMORY.md"])
+        self.assertEqual(seeded, [])
 
     def test_directory_entry_expands_and_skips_hidden(self) -> None:
         setattr(mozi_cli, "ROOT", self.root)
@@ -234,6 +273,10 @@ class SurfaceTest(unittest.TestCase):
         (self.root / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
         return relatives
 
+    def declare_layers(self, managed: list[str], seeded: list[str]) -> None:
+        payload = {"version": "3.0.0", "managed": managed, "seeded": seeded}
+        (self.root / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
+
     def test_declared_files_pass(self) -> None:
         (self.knowledge / "ARCHITECTURE.md").write_text("# 架构\n", encoding="utf-8")
         relatives = self.declare("docs/mozi/ARCHITECTURE.md")
@@ -274,6 +317,40 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("未声明的知识文件：docs/mozi/EXTRA.md", err.getvalue())
         self.assertIn("same 2", out.getvalue())
+
+    def test_copy_upgrades_managed_and_keeps_seeded(self) -> None:
+        """managed 二次 copy 升级到最新；seeded 保留目标本地内容。"""
+        (self.knowledge / "AGENTS.md").write_text("# AGENTS v1\n", encoding="utf-8")
+        (self.knowledge / "MEMORY.md").write_text("# MEMORY v1\n", encoding="utf-8")
+        self.declare_layers(managed=["docs/mozi/AGENTS.md"], seeded=["docs/mozi/MEMORY.md"])
+        args = argparse.Namespace(target=str(self.target), dry_run=False, force=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(args), 0)
+        (self.knowledge / "AGENTS.md").write_text("# AGENTS v2\n", encoding="utf-8")
+        (self.knowledge / "MEMORY.md").write_text("# MEMORY v2\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(args), 0)
+        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v2\n")
+        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v1\n")
+
+    def test_status_ignores_seeded_drift_but_not_managed(self) -> None:
+        (self.knowledge / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
+        (self.knowledge / "MEMORY.md").write_text("# MEMORY\n", encoding="utf-8")
+        self.declare_layers(managed=["docs/mozi/AGENTS.md"], seeded=["docs/mozi/MEMORY.md"])
+        quiet = argparse.Namespace(target=str(self.target), dry_run=False, force=False)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_link(quiet), 0)
+            self.assertEqual(mozi_cli.cmd_copy(quiet), 0)
+        (self.target / "docs/mozi/MEMORY.md").write_text("# 本地记忆\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(mozi_cli.cmd_status(argparse.Namespace(target=str(self.target))), 0)
+        self.assertIn("seeded 本地所有", out.getvalue())
+        (self.target / "docs/mozi/AGENTS.md").write_text("# 本地入口\n", encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(mozi_cli.cmd_status(argparse.Namespace(target=str(self.target))), 1)
+        self.assertIn("differs", out.getvalue())
 
 
 if __name__ == "__main__":

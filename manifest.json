@@ -1,16 +1,18 @@
 {
-  "version": "2.0.0",
-  "files": [
-    "docs/mozi/ARCHITECTURE.md",
-    "docs/mozi/MEMORY.md",
-    "docs/mozi/LESSONS.md",
+  "version": "3.0.0",
+  "managed": [
     "docs/mozi/AGENTS.md",
     "docs/mozi/agent-notes/README.md",
     "docs/mozi/agent-notes/AGENTS.md",
-    "docs/mozi/agent-notes/implemented/AGENTS.md",
-    "docs/mozi/agent-notes/archived/AGENTS.md",
-    "docs/mozi/scripts/check.py",
     "docs/mozi/agent-notes/proposed/AGENTS.md",
-    "docs/mozi/agent-notes/rejected/AGENTS.md"
+    "docs/mozi/agent-notes/implemented/AGENTS.md",
+    "docs/mozi/agent-notes/rejected/AGENTS.md",
+    "docs/mozi/agent-notes/archived/AGENTS.md",
+    "docs/mozi/scripts/check.py"
+  ],
+  "seeded": [
+    "docs/mozi/ARCHITECTURE.md",
+    "docs/mozi/MEMORY.md",
+    "docs/mozi/LESSONS.md"
   ]
 }
