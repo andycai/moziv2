@@ -2,11 +2,9 @@
 
 执行任何操作前，按以下顺序加载项目知识：
 
-1. [`SOUL.md`](SOUL.md)
-2. [`USER.md`](USER.md)
-3. [`ARCHITECTURE.md`](ARCHITECTURE.md)
-4. [`MEMORY.md`](MEMORY.md)
-5. [`LESSONS.md`](LESSONS.md)
+1. [`MEMORY.md`](MEMORY.md)（含沟通人格与用户偏好）
+2. [`ARCHITECTURE.md`](ARCHITECTURE.md)
+3. [`LESSONS.md`](LESSONS.md)
 
 ## 任务纪律
 
