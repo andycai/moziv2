@@ -2,7 +2,9 @@
 
 发布器是唯一有执行逻辑的代码，所以它需要被钉住：幂等（第二次全跳过）、冲突时报错且
 不改写、`--force` 才覆盖、`--dry-run` 不落盘、`link` 先清失效链接且只碰失效的、`unlink`
-只碰自己的链接。
+只碰自己的链接。升级相关的新契约同样在这里执行：profile 只链接 bundle 内的技能且不留
+sibling 死链、`--strategy` 的三种语义、`status --format json` 可被脚本消费、`migrate`
+只读、`doctor` 聚合失败项且自身不改写目标。
 """
 
 from __future__ import annotations
@@ -40,6 +42,22 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(MOZI), *args], capture_output=True, text=True, check=False)
 
 
+def snapshot(root: Path) -> dict[str, bytes | None]:
+    """目标树快照：只读命令跑完后必须完全一致。"""
+    state: dict[str, bytes | None] = {}
+    if not root.exists():
+        return state
+    for path in sorted(root.rglob("*")):
+        key = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            state[key] = ("link:" + str(path.resolve())).encode()
+        elif path.is_file():
+            state[key] = path.read_bytes()
+        else:
+            state[key] = None
+    return state
+
+
 class PublishTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -47,6 +65,11 @@ class PublishTest(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def publish(self, *extra: str) -> None:
+        for command in ("link", "copy"):
+            result = run(command, "-t", str(self.target), *extra)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_link_is_idempotent(self) -> None:
         first = run("link", "-t", str(self.target))
@@ -100,33 +123,68 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(occupying.resolve(), elsewhere.resolve())
 
     def test_status_clean_after_link_and_copy(self) -> None:
-        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
-        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        self.publish()
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
         self.assertIn("missing 0", status.stdout)
+        self.assertIn("profile: all", status.stdout)
 
     def test_status_reports_drift(self) -> None:
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 1)
         self.assertIn("missing", status.stdout)
+        self.assertIn("next: python3 mozi.py link", status.stderr)
 
     def test_status_ignores_seeded_local_edit(self) -> None:
         """seeded 归目标项目所有：改写不算漂移，不影响门禁。"""
-        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
-        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        self.publish()
         (self.target / "docs/mozi/local/MEMORY.md").write_text("目标自己的记忆\n", encoding="utf-8")
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
         self.assertIn("seeded 本地所有", status.stdout)
 
     def test_status_reports_managed_local_edit(self) -> None:
-        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
-        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        self.publish()
         (self.target / "docs/mozi/AGENTS.md").write_text("目标自己改了代理入口\n", encoding="utf-8")
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 1)
         self.assertIn("differs", status.stdout)
+
+    def test_status_reports_broken_link(self) -> None:
+        """目标上指向别处的已失效链接：status 报 broken，不再静默当成缺失之外的东西。"""
+        self.publish()
+        broken = self.target / "skills/unity-mode"
+        broken.unlink()
+        broken.symlink_to(Path(self._tmp.name) / "no-such-checkout/skills/unity-mode")
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 1)
+        self.assertIn("broken", status.stdout)
+        self.assertIn("skills/unity-mode", status.stdout)
+
+    def test_status_json_is_machine_readable(self) -> None:
+        self.publish()
+        (self.target / "docs/mozi/AGENTS.md").write_text("本地改动\n", encoding="utf-8")
+        result = run("status", "-t", str(self.target), "--format", "json")
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["exit_code"], 1)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["profile"], "all")
+        self.assertEqual(payload["version"], mozi_cli.load_manifest().version)
+        rows = {(row["path"], row["ownership"]) for row in payload["knowledge"]}
+        self.assertIn(("docs/mozi/AGENTS.md", "managed"), rows)
+        self.assertIn(("docs/mozi/local/MEMORY.md", "seeded"), rows)
+        self.assertEqual(payload["counts"]["same"] + payload["counts"]["differs"] + payload["counts"]["missing"], len(payload["knowledge"]) + len(payload["skills"]))
+        self.assertTrue(any("docs/mozi/AGENTS.md" in action for action in payload["actions"]))
+
+    def test_status_json_clean_target(self) -> None:
+        self.publish()
+        result = run("status", "-t", str(self.target), "--format", "json")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["exit_code"], 0)
+        self.assertEqual(payload["dead_links"], [])
+        self.assertEqual(payload["undeclared"], [])
 
     def test_copy_conflict_keeps_foreign_target(self) -> None:
         """目标位置被目录或链接占着：managed 升级不擅自删除非普通文件。"""
@@ -134,7 +192,7 @@ class PublishTest(unittest.TestCase):
         occupying.mkdir(parents=True)
         conflict = run("copy", "-t", str(self.target))
         self.assertEqual(conflict.returncode, 1)
-        self.assertIn("加 --force", conflict.stderr)
+        self.assertIn("--force", conflict.stderr)
         self.assertTrue(occupying.is_dir())
 
     def test_copy_keeps_seeded_local_file(self) -> None:
@@ -182,6 +240,27 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertIn("无需解除", result.stdout)
 
+    def test_broken_pipe_exits_quietly(self) -> None:
+        """`doctor | head` 这类提前关闭的管道不该吐 traceback。"""
+
+        class Broken:
+            def write(self, _text: str) -> int:
+                raise BrokenPipeError
+
+            def flush(self) -> None:
+                return None
+
+            def fileno(self) -> int:
+                raise ValueError("没有真实文件描述符")
+
+        original = sys.argv
+        sys.argv = ["mozi.py", "doctor", "-t", str(self.target)]
+        try:
+            with contextlib.redirect_stdout(Broken()):
+                self.assertEqual(mozi_cli.main(), 0)
+        finally:
+            sys.argv = original
+
     def test_missing_manifest_path_is_usage_error(self) -> None:
         original = mozi_cli.MANIFEST_PATH
         manifest = Path(self._tmp.name) / "manifest.json"
@@ -192,6 +271,207 @@ class PublishTest(unittest.TestCase):
         finally:
             setattr(mozi_cli, "MANIFEST_PATH", original)
         self.assertEqual(code, 2)
+
+
+class StrategyTest(unittest.TestCase):
+    """升级策略：默认不静默丢目标改动，覆盖必须显式。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+        for command in ("link", "copy"):
+            result = run(command, "-t", str(self.target))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def edit_managed(self) -> Path:
+        path = self.target / "docs/mozi/AGENTS.md"
+        path.write_text("本地改写\n", encoding="utf-8")
+        return path
+
+    def test_default_managed_conflict_fails_without_writing(self) -> None:
+        path = self.edit_managed()
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--strategy=overwrite", result.stderr)
+        self.assertEqual(path.read_text(encoding="utf-8"), "本地改写\n")
+
+    def test_preserve_local_keeps_managed_edit(self) -> None:
+        path = self.edit_managed()
+        result = run("copy", "-t", str(self.target), "--strategy=preserve-local")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("keep:", result.stdout)
+        self.assertIn("managed 本地保留 1 项", result.stdout)
+        self.assertEqual(path.read_text(encoding="utf-8"), "本地改写\n")
+
+    def test_overwrite_replaces_managed_edit(self) -> None:
+        path = self.edit_managed()
+        result = run("copy", "-t", str(self.target), "--strategy=overwrite")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        source = REPO / "docs/mozi/AGENTS.md"
+        self.assertEqual(path.read_bytes(), source.read_bytes())
+
+    def test_seeded_fail_reports_local_edit(self) -> None:
+        local = self.target / "docs/mozi/local/MEMORY.md"
+        local.write_text("目标本地改写\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target), "--strategy=fail")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("docs/mozi/local/MEMORY.md", result.stderr)
+        self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
+
+    def test_force_conflicts_with_explicit_fail(self) -> None:
+        result = run("copy", "-t", str(self.target), "--force", "--strategy=fail")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--force 与 --strategy 不能同时使用", result.stderr)
+
+
+class ProfileTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def linked(self) -> list[str]:
+        skills = self.target / "skills"
+        return sorted(path.name for path in skills.iterdir() if path.is_symlink()) if skills.is_dir() else []
+
+    def test_core_links_only_mozi_mode(self) -> None:
+        result = run("link", "-t", str(self.target), "--profile", "core")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.linked(), ["mozi-mode"])
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        self.assertIn("profile: core", status.stdout)
+
+    def test_mode_profiles_carry_shared_skill(self) -> None:
+        for profile, mode in (("unity", "unity-mode"), ("skynet", "skynet-mode")):
+            with self.subTest(profile=profile):
+                target = Path(self._tmp.name) / profile
+                result = run("link", "-t", str(target), "--profile", profile)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                linked = sorted(path.name for path in (target / "skills").iterdir())
+                self.assertEqual(linked, sorted(["mozi-mode", mode]))
+                status = run("status", "-t", str(target), "--format", "json")
+                payload = json.loads(status.stdout)
+                self.assertEqual(payload["dead_links"], [])
+                # 依赖经 sibling 链接解析：模式技能的触发表必须真能打开
+                self.assertTrue((target / "skills" / mode / "SKILL.md").is_file())
+                self.assertTrue((target / "skills" / "mozi-mode/playbooks/bug-fix.md").is_file())
+
+    def test_switching_profile_prunes_own_links(self) -> None:
+        self.assertEqual(run("link", "-t", str(self.target), "--profile", "unity").returncode, 0)
+        result = run("link", "-t", str(self.target), "--profile", "core")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("清理 profile 外链接 1 项", result.stdout)
+        self.assertEqual(self.linked(), ["mozi-mode"])
+
+    def test_switching_profile_keeps_foreign_links(self) -> None:
+        skills = self.target / "skills"
+        skills.mkdir(parents=True)
+        foreign = skills / "unity-mode"
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        foreign.symlink_to(elsewhere)
+        result = run("link", "-t", str(self.target), "--profile", "core")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(foreign.is_symlink())
+        self.assertEqual(foreign.resolve(), elsewhere.resolve())
+
+    def test_unknown_profile_is_usage_error(self) -> None:
+        result = run("link", "-t", str(self.target), "--profile", "nope")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("未知 profile", result.stderr)
+
+
+class ProfileGuardTest(unittest.TestCase):
+    """profile 定义不完整时拒绝发布：不允许发布出已知死链的模式技能。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name).resolve()
+        self.root = self.base / "checkout"
+        self.target = self.base / "target"
+        (self.root / "skills/mozi-mode").mkdir(parents=True)
+        (self.root / "skills/mozi-mode/SKILL.md").write_text(
+            "---\nname: mozi-mode\ndescription: 工作流库。\n---\n\n# mozi-mode\n", encoding="utf-8"
+        )
+        (self.root / "skills/demo-mode").mkdir()
+        (self.root / "skills/demo-mode/SKILL.md").write_text(
+            "---\nname: demo-mode\ndescription: 模式技能。\n---\n\n# demo-mode\n\n"
+            "| 修复 | [bug-fix](../mozi-mode/playbooks/bug-fix.md) |\n",
+            encoding="utf-8",
+        )
+        (self.root / "skills/mozi-mode/playbooks").mkdir()
+        (self.root / "skills/mozi-mode/playbooks/bug-fix.md").write_text(
+            "# 修复\n\n适用于：演示。\n\n不适用：无 → 其他。\n完成判据：演示。\n证据：输出。\n", encoding="utf-8"
+        )
+        (self.root / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema": 4,
+                    "version": "4.0.0",
+                    "min_compatible": "3.0.0",
+                    "profiles": {
+                        "core": ["mozi-mode"],
+                        "demo": ["demo-mode"],
+                        "all": ["mozi-mode", "demo-mode"],
+                    },
+                    "managed": [],
+                    "seeded": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self._patched = {
+            "ROOT": mozi_cli.ROOT,
+            "SKILLS_DIR": mozi_cli.SKILLS_DIR,
+            "MANIFEST_PATH": mozi_cli.MANIFEST_PATH,
+        }
+        setattr(mozi_cli, "ROOT", self.root)
+        setattr(mozi_cli, "SKILLS_DIR", self.root / "skills")
+        setattr(mozi_cli, "MANIFEST_PATH", self.root / "manifest.json")
+
+    def tearDown(self) -> None:
+        for name, value in self._patched.items():
+            setattr(mozi_cli, name, value)
+        self._tmp.cleanup()
+
+    def test_link_refuses_profile_missing_shared_dependency(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = mozi_cli.cmd_link(
+                argparse.Namespace(target=str(self.target), dry_run=False, force=False, profile="demo")
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("依赖 mozi-mode", err.getvalue())
+        self.assertFalse((self.target / "skills").exists())
+
+    def test_link_accepts_complete_profile(self) -> None:
+        """所有 profile 都自洽时才发布：一个坏 profile 就足以挡住 link。"""
+        (self.root / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "schema": 4,
+                    "version": "4.0.0",
+                    "min_compatible": "3.0.0",
+                    "profiles": {"core": ["mozi-mode"], "all": ["mozi-mode", "demo-mode"]},
+                    "managed": [],
+                    "seeded": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = mozi_cli.cmd_link(
+                argparse.Namespace(target=str(self.target), dry_run=False, force=False, profile="all")
+            )
+        self.assertEqual(code, 0)
+        self.assertTrue((self.target / "skills/demo-mode/SKILL.md").is_file())
 
 
 class ManifestTest(unittest.TestCase):
@@ -231,19 +511,60 @@ class ManifestTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mozi_cli.load_manifest()
 
+    def test_rejects_non_object_manifest(self) -> None:
+        manifest = self.root / "manifest.json"
+        manifest.write_text("[]", encoding="utf-8")
+        setattr(mozi_cli, "MANIFEST_PATH", manifest)
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
     def test_legacy_files_form_is_all_managed(self) -> None:
         """旧清单没有归属信息，一律按 managed 处理，不让旧项目少拿升级。"""
         self.use_manifest({"files": ["docs/mozi/local/MEMORY.md"]})
-        managed, seeded, retired = mozi_cli.load_manifest()
-        self.assertEqual([path.as_posix() for path in managed], ["docs/mozi/local/MEMORY.md"])
-        self.assertEqual(seeded, [])
-        self.assertEqual(retired, [])
+        manifest = mozi_cli.load_manifest()
+        self.assertEqual([path.as_posix() for path in manifest.managed], ["docs/mozi/local/MEMORY.md"])
+        self.assertEqual(manifest.seeded, [])
+        self.assertEqual(manifest.retired, [])
+        self.assertIsNone(manifest.version)
 
     def test_retired_paths_are_read(self) -> None:
         self.use_manifest({"managed": [], "seeded": [], "retired": ["docs/mozi/OLD.md"]})
-        self.assertEqual(
-            [path.as_posix() for path in mozi_cli.load_manifest()[2]], ["docs/mozi/OLD.md"]
+        self.assertEqual([path.as_posix() for path in mozi_cli.load_manifest().retired], ["docs/mozi/OLD.md"])
+
+    def test_metadata_is_read(self) -> None:
+        self.use_manifest(
+            {
+                "schema": 4,
+                "version": "4.0.0",
+                "min_compatible": "3.0.0",
+                "profiles": {"core": ["mozi-mode"]},
+                "managed": [],
+                "seeded": [],
+            }
         )
+        manifest = mozi_cli.load_manifest()
+        self.assertEqual((manifest.schema, manifest.version, manifest.min_compatible), (4, "4.0.0", "3.0.0"))
+        self.assertEqual(manifest.profiles, {"core": ["mozi-mode"]})
+
+    def test_rejects_bad_version(self) -> None:
+        self.use_manifest({"version": "4.0", "managed": [], "seeded": []})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_rejects_bad_schema(self) -> None:
+        self.use_manifest({"schema": "4", "managed": [], "seeded": []})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_rejects_duplicate_profile_skill(self) -> None:
+        self.use_manifest({"managed": [], "seeded": [], "profiles": {"core": ["mozi-mode", "mozi-mode"]}})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
+
+    def test_rejects_profile_that_is_not_array(self) -> None:
+        self.use_manifest({"managed": [], "seeded": [], "profiles": {"core": "mozi-mode"}})
+        with self.assertRaises(ValueError):
+            mozi_cli.load_manifest()
 
     def test_directory_entry_expands_and_skips_hidden(self) -> None:
         setattr(mozi_cli, "ROOT", self.root)
@@ -256,6 +577,213 @@ class ManifestTest(unittest.TestCase):
             [path.as_posix() for path in expanded],
             ["data/a.md", "data/nested/b.md"],
         )
+
+
+class RepoManifestTest(unittest.TestCase):
+    """真实清单：profile 自洽、版本元数据齐全、profile 依赖真的能解析。"""
+
+    def test_real_manifest_profiles_are_consistent(self) -> None:
+        manifest = mozi_cli.load_manifest()
+        names = mozi_cli.discover_skills()
+        self.assertEqual(mozi_cli.profile_problems(manifest, names), [])
+        self.assertEqual(sorted(manifest.profiles), ["all", "core", "skynet", "unity"])
+        self.assertEqual(manifest.profiles["core"], ["mozi-mode"])
+        for profile in ("unity", "skynet"):
+            self.assertIn("mozi-mode", manifest.profiles[profile])
+        self.assertEqual(set(manifest.profiles["all"]), set(names))
+
+    def test_real_manifest_metadata(self) -> None:
+        manifest = mozi_cli.load_manifest()
+        self.assertIsInstance(manifest.schema, int)
+        mozi_cli.parse_version(manifest.version, "version")
+        mozi_cli.parse_version(manifest.min_compatible, "min_compatible")
+        self.assertLessEqual(mozi_cli.parse_version(manifest.min_compatible, "min"), mozi_cli.parse_version(manifest.version, "version"))
+
+    def test_profile_missing_shared_dependency_is_reported(self) -> None:
+        manifest = mozi_cli.Manifest(
+            managed=[],
+            seeded=[],
+            retired=[],
+            schema=4,
+            version="4.0.0",
+            profiles={"core": ["mozi-mode"], "unity": ["unity-mode"], "all": ["mozi-mode", "unity-mode", "skynet-mode"]},
+        )
+        problems = mozi_cli.profile_problems(manifest, mozi_cli.discover_skills())
+        self.assertIn("profile unity 的 unity-mode 依赖 mozi-mode，但 profile 未包含它（会留下 sibling 死链）", problems)
+
+    def test_profile_missing_all_coverage_is_reported(self) -> None:
+        manifest = mozi_cli.Manifest(managed=[], seeded=[], retired=[], profiles={"all": ["mozi-mode"]})
+        problems = mozi_cli.profile_problems(manifest, mozi_cli.discover_skills())
+        self.assertTrue(any("profile all 未包含技能：unity-mode" in item for item in problems), problems)
+
+
+class DoctorTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def publish(self) -> None:
+        for command in ("link", "copy"):
+            result = run(command, "-t", str(self.target))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def doctor(self) -> subprocess.CompletedProcess[str]:
+        return run("doctor", "-t", str(self.target))
+
+    def test_clean_target_passes_and_is_read_only(self) -> None:
+        self.publish()
+        before = snapshot(self.target)
+        result = self.doctor()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("结论：通过", result.stdout)
+        self.assertIn("证据等级：实测", result.stdout)
+        self.assertEqual(snapshot(self.target), before)
+        self.assertEqual(run("doctor", "-t", str(self.target), "--dry-run").returncode, 0)
+
+    def test_missing_knowledge_file_fails_with_advice(self) -> None:
+        self.publish()
+        (self.target / "docs/mozi/AGENTS.md").unlink()
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL 知识层: 缺少 docs/mozi/AGENTS.md", result.stdout)
+        self.assertIn("建议：python3 mozi.py copy", result.stdout)
+
+    def test_drift_fails(self) -> None:
+        self.publish()
+        (self.target / "docs/mozi/AGENTS.md").write_text("本地改动\n", encoding="utf-8")
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("与源不一致", result.stdout)
+
+    def test_dead_link_fails(self) -> None:
+        self.publish()
+        link = self.target / "skills/mozi-mode"
+        link.unlink()
+        link.symlink_to(Path(self._tmp.name) / "gone/skills/mozi-mode")
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("是失效链接", result.stdout)
+
+    def test_missing_skill_link_fails(self) -> None:
+        """删掉共享的 mozi-mode 后剩下的集合不对应任何 profile。"""
+        self.publish()
+        (self.target / "skills/mozi-mode").unlink()
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("profile: custom", result.stdout)
+        self.assertIn("FAIL 技能链接: skills/mozi-mode 缺失", result.stdout)
+
+    def test_subset_matching_a_profile_is_not_drift(self) -> None:
+        """删掉 unity-mode 后剩下的正好是 skynet profile：这是合法的接入状态，不是漂移。"""
+        self.publish()
+        (self.target / "skills/unity-mode").unlink()
+        result = self.doctor()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("目标 profile: skynet", result.stdout)
+
+    def test_foreign_entry_fails(self) -> None:
+        self.publish()
+        entry = self.target / "docs/mozi/AGENTS.md"
+        entry.unlink()
+        entry.mkdir()
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("foreign", result.stdout)
+
+    def test_sibling_dead_link_fails(self) -> None:
+        """目标上有 unity-mode 但没有 mozi-mode：触发表全是死链。"""
+        self.publish()
+        (self.target / "skills/mozi-mode").unlink()
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("sibling 死链", result.stdout)
+
+    def test_foreign_skill_link_fails(self) -> None:
+        self.publish()
+        entry = self.target / "skills/mozi-mode"
+        entry.unlink()
+        elsewhere = Path(self._tmp.name) / "elsewhere"
+        elsewhere.mkdir()
+        entry.symlink_to(elsewhere)
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("不是指向本 checkout 的链接", result.stdout)
+
+    def test_knowledge_check_failure_is_reported(self) -> None:
+        self.publish()
+        local = self.target / "docs/mozi/local/MEMORY.md"
+        local.write_text("# MEMORY\n\n见 [不存在](nope.md)。\n", encoding="utf-8")
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("FAIL 知识层自检", result.stdout)
+        self.assertIn("check.py 退出 1", result.stdout)
+
+    def test_usage_error_without_target(self) -> None:
+        result = run("doctor")
+        self.assertEqual(result.returncode, 2)
+
+
+class MigrateTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.target = Path(self._tmp.name) / "target"
+        self.target.mkdir()
+        self.manifest = mozi_cli.load_manifest()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_requires_dry_run(self) -> None:
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--dry-run", result.stderr)
+
+    def test_rejects_unknown_target_version(self) -> None:
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", "9.9.9", "--dry-run")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("不是当前发布版本", result.stderr)
+
+    def test_same_version_is_noop(self) -> None:
+        result = run("migrate", "-t", str(self.target), "--from", self.manifest.version, "--to", self.manifest.version, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("无需迁移", result.stdout)
+
+    def test_preview_creates_nothing(self) -> None:
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("create: docs/mozi/AGENTS.md", result.stdout)
+        self.assertIn("seed: docs/mozi/local/ARCHITECTURE.md", result.stdout)
+        self.assertIn("将变更", result.stdout)
+        self.assertEqual(snapshot(self.target), {})
+
+    def test_existing_seeded_is_preserved(self) -> None:
+        local = self.target / "docs/mozi/local/MEMORY.md"
+        local.parent.mkdir(parents=True)
+        local.write_text("目标本地记忆\n", encoding="utf-8")
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("preserve: docs/mozi/local/MEMORY.md（归目标项目所有，不覆盖）", result.stdout)
+        self.assertEqual(local.read_text(encoding="utf-8"), "目标本地记忆\n")
+
+    def test_local_edit_is_manual(self) -> None:
+        (self.target / "docs/mozi").mkdir(parents=True)
+        (self.target / "docs/mozi/AGENTS.md").write_text("本地改动\n", encoding="utf-8")
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version, "--dry-run")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("docs/mozi/AGENTS.md：目标内容与", result.stdout)
+        self.assertIn("需人工处理", result.stdout)
+
+    def test_retired_residue_is_listed(self) -> None:
+        old = self.target / "docs/mozi/LESSONS.md"
+        old.parent.mkdir(parents=True)
+        old.write_text("旧教训\n", encoding="utf-8")
+        result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("remove: docs/mozi/LESSONS.md（已退役位置）", result.stdout)
+        self.assertTrue(old.exists())
 
 
 class SurfaceTest(unittest.TestCase):
@@ -294,7 +822,14 @@ class SurfaceTest(unittest.TestCase):
         return relatives
 
     def declare_layers(self, managed: list[str], seeded: list[str]) -> None:
-        payload = {"version": "3.0.0", "managed": managed, "seeded": seeded}
+        payload = {
+            "schema": 4,
+            "version": "4.0.0",
+            "min_compatible": "3.0.0",
+            "profiles": {"core": ["demo"], "all": ["demo"]},
+            "managed": managed,
+            "seeded": seeded,
+        }
         (self.root / "manifest.json").write_text(json.dumps(payload), encoding="utf-8")
 
     def test_declared_files_pass(self) -> None:
@@ -339,7 +874,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertIn("same 2", out.getvalue())
 
     def test_copy_upgrades_managed_and_keeps_seeded(self) -> None:
-        """managed 二次 copy 升级到最新；seeded 保留目标本地内容。"""
+        """默认不静默覆盖：managed 冲突即失败、seeded 保留；显式 overwrite 才升级两者。"""
         (self.knowledge / "AGENTS.md").write_text("# AGENTS v1\n", encoding="utf-8")
         (self.knowledge / "MEMORY.md").write_text("# MEMORY v1\n", encoding="utf-8")
         self.declare_layers(managed=["docs/mozi/AGENTS.md"], seeded=["docs/mozi/MEMORY.md"])
@@ -348,10 +883,21 @@ class SurfaceTest(unittest.TestCase):
             self.assertEqual(mozi_cli.cmd_copy(args), 0)
         (self.knowledge / "AGENTS.md").write_text("# AGENTS v2\n", encoding="utf-8")
         (self.knowledge / "MEMORY.md").write_text("# MEMORY v2\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(mozi_cli.cmd_copy(args), 0)
-        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v2\n")
+        # 默认策略：managed 冲突即失败，不静默覆盖目标
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(args), 1)
+        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v1\n")
         self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v1\n")
+        preserve = argparse.Namespace(target=str(self.target), dry_run=False, force=False, strategy="preserve-local")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(preserve), 0)
+        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v1\n")
+        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v1\n")
+        upgrade = argparse.Namespace(target=str(self.target), dry_run=False, force=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(upgrade), 0)
+        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v2\n")
+        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v2\n")
 
     def test_status_ignores_seeded_drift_but_not_managed(self) -> None:
         (self.knowledge / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")
@@ -415,7 +961,6 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("seed:cut 开始标记没有闭合", err.getvalue())
         self.assertFalse((self.target / "SEEDED.md").exists())
-
 
 
 if __name__ == "__main__":
