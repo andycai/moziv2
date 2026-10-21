@@ -42,4 +42,8 @@
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 符号链接解析，单独 link 模式技能时其触发表全是死链。
 - **行数预算：** `SKILL.md` 与 playbook 的行数、`description` 的字符阈值写在 `skills/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。
+- **诊断入口：** `mozi.py doctor` 是发布状态唯一的只读诊断入口：清单、源技能树、目标链接与 sibling 死链、知识层漂移、目标上的 `check.py` 五组检查在同一个命令里聚合；`check.py` 仍是知识层形态的唯一权威，doctor 只调用它、不复制规则。退出码 0 通过 / 1 违规 / 2 用法错误。
+- **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status`、`doctor` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用——模式技能没有自己的 playbook，缺了 `mozi-mode` 就是死链；「边界」一节的互相说明不算依赖。
+- **升级默认值：** `copy` 的默认策略不对称——managed 用 `fail`、seeded 用 `preserve-local`，覆盖必须显式 `--strategy=overwrite`（`--force` 是它的兼容别名）。默认值的方向是「先失败再问人」，不是「先覆盖」。
+- **版本元数据：** 清单的 `schema`、`version`、`min_compatible` 是目标项目判断当前接入版本与迁移门槛的唯一来源，不另建台账；`migrate` 只读预览，必须带 `--dry-run`。
 <!-- /seed:cut -->
