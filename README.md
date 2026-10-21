@@ -2,7 +2,7 @@
 
 给编码 agent 的轻量工作流加一层可执行的知识体系：一个技能、十一个 playbook、四份知识文件、一套决策记录规范。执行者有四个：`mozi.py status`（发布面）、`docs/mozi/scripts/check.py`（知识层形态）、`tests/`（前两者的行为）、技能里的行数预算。
 
-## 三条命令
+## 四条命令
 
 ```bash
 python3 mozi.py link   -t <目标目录>   # 技能 → <目标>/skills/，符号链接；先清掉该目录里失效的旧链接
@@ -29,7 +29,7 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 | 路径 | 作用 |
 | --- | --- |
 | `skills/mozi-mode/` | 唯一的技能：路由、原则、playbook |
-| `docs/mozi/` | 知识层：SOUL、USER、ARCHITECTURE、MEMORY、LESSONS |
+| `docs/mozi/` | 知识层：ARCHITECTURE、MEMORY、LESSONS（目标项目拥有）、AGENTS（代理入口） |
 | `docs/mozi/agent-notes/` | 决策记录：proposed / implemented / rejected / archived |
 | `docs/mozi/scripts/check.py` | 知识层自检入口（随知识层发布） |
 | `mozi.py` | 发布器；`status` 同时是发布面的门禁 |

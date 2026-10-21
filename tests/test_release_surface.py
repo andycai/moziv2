@@ -29,6 +29,13 @@ DESCRIPTION_MAX_CHARS = 200
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
+# 预算数值只能以常量出现；技能源树抄一份就会漂移，字面量 -> 常量名
+BUDGET_LITERALS = {
+    "150 行": "SKILL_MAX_LINES",
+    "40 行": "PLAYBOOK_MAX_LINES",
+    "200 字": "DESCRIPTION_MAX_CHARS",
+}
+
 # 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
 PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
 
@@ -200,10 +207,34 @@ def cross_skill_playbook_problems(root: Path) -> list[str]:
     return problems
 
 
+def budget_literal_problems(root: Path) -> list[str]:
+    """技能源树不抄预算数值：数值以本文件顶部常量为唯一权威。
+
+    `ARCHITECTURE.md` 要求别处引用写「见该常量」。抄写过的数值会在阈值变动时静默失真，
+    而失真后的文档比没有文档更坏，所以这里让抄写直接失败。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(skills_dir.rglob("*.md")):
+        if SKIP_DIRS.intersection(path.parts):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for line_no, line in enumerate(text.splitlines(), 1):
+            for literal, constant in BUDGET_LITERALS.items():
+                if literal in line:
+                    problems.append(
+                        f"{relative(path, root)}:{line_no} 抄了预算数值「{literal}」，改为引用 {constant}"
+                    )
+    return problems
+
+
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
     return (
         skill_problems(root)
+        + budget_literal_problems(root)
         + playbook_index_problems(root)
         + cross_skill_playbook_problems(root)
         + record_link_problems(root)
@@ -255,6 +286,14 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_playbook_line_budget_fails(self) -> None:
         write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
         self.assert_reports("超过 40")
+
+    def test_budget_number_copied_into_skill_fails(self) -> None:
+        """预算数值只能引用常量：抄进技能文档就与阈值脱钩。"""
+        write(
+            self.root / "skills/demo/playbooks/budget.md",
+            "# 预算\n\n`SKILL.md` 不超过 150 行。\n",
+        )
+        self.assert_reports("抄了预算数值「150 行」，改为引用 SKILL_MAX_LINES")
 
     def test_broken_link_outside_knowledge_fails(self) -> None:
         write(self.root / "README.md", "# 演示\n\n见 [不存在](nope.md)。\n")
