@@ -228,6 +228,33 @@ def budget_statement_problems(root: Path) -> list[str]:
     ]
 
 
+# 只在墨子仓库成立、不随技能发布的路径：写进技能文档，目标项目的 agent 照着跑就会报错
+REPO_ONLY_IN_SKILLS = ("tests/", "mozi.py", "manifest.json")
+
+
+def publish_leak_problems(root: Path) -> list[str]:
+    """技能随 link 发布到目标项目：文档里不得出现只在本仓库成立的东西。
+
+    `tests/`、`mozi.py`、`manifest.json` 都不随技能走，指向它们等于给目标项目一条跑不动的
+    指令。要提上游的命令就写进根 `AGENTS.md`（seeded，进目标时会被剪掉）。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(skills_dir.rglob("*.md")):
+        if SKIP_DIRS.intersection(path.parts):
+            continue
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for literal in REPO_ONLY_IN_SKILLS:
+                if literal in line:
+                    problems.append(
+                        f"{relative(path, root)}:{line_no} 技能指向只在墨子仓库成立的 {literal}；"
+                        "目标项目拿不到它，上游命令写进根 AGENTS.md"
+                    )
+    return problems
+
+
 def routing_case_problems(root: Path) -> list[str]:
     """路由回归集：每个 playbook 至少一条用例，用例指向真实文件，请求不重复。
 
@@ -273,6 +300,7 @@ def release_surface_problems(root: Path) -> list[str]:
     return (
         skill_problems(root)
         + budget_statement_problems(root)
+        + publish_leak_problems(root)
         + playbook_index_problems(root)
         + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
@@ -346,6 +374,11 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_playbook_line_budget_fails(self) -> None:
         write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
         self.assert_reports("超过 40")
+
+    def test_skill_pointing_at_repo_tests_fails(self) -> None:
+        """技能里写 `tests/`：目标项目没有这个目录，指令跑不动。"""
+        write(self.root / "skills/demo/playbooks/check.md", "# 自检\n\n跑 `tests/test_release_surface.py` 里的检查。\n")
+        self.assert_reports("技能指向只在墨子仓库成立的 tests/")
 
     def test_budget_statement_stale_fails(self) -> None:
         """阈值改了而文档没跟上：发布给目标项目的数值就是错的。"""

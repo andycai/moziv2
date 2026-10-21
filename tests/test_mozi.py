@@ -144,7 +144,7 @@ class PublishTest(unittest.TestCase):
         local.write_text("目标本地改写\n", encoding="utf-8")
         second = run("copy", "-t", str(self.target))
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-        self.assertIn("seeded 本地保留 3 项", second.stdout)
+        self.assertIn("seeded 本地保留 5 项", second.stdout)
         self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
 
     def test_copy_force_overwrites_seeded(self) -> None:
@@ -153,7 +153,20 @@ class PublishTest(unittest.TestCase):
         local.write_text("目标本地改写\n", encoding="utf-8")
         forced = run("copy", "-t", str(self.target), "--force")
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
-        self.assertEqual(local.read_bytes(), (REPO / "docs/mozi/MEMORY.md").read_bytes())
+        self.assertEqual(
+            local.read_text(encoding="utf-8"),
+            mozi_cli.seed_text(REPO / "docs/mozi/MEMORY.md", "MEMORY"),
+        )
+
+    def test_seeded_copy_drops_upstream_blocks(self) -> None:
+        """seeded 条目只发布说明性文字：seed:cut 块是上游专有内容，不进目标副本。"""
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        for rel in ("AGENTS.md", "docs/mozi/LESSONS.md", "docs/mozi/MEMORY.md"):
+            shipped = (self.target / rel).read_text(encoding="utf-8")
+            self.assertNotIn("seed:cut", shipped, rel)
+            self.assertNotIn("unittest", shipped, rel)
+        self.assertIn("执行者", (self.target / "docs/mozi/LESSONS.md").read_text(encoding="utf-8"))
+        self.assertTrue((self.target / "CLAUDE.md").is_file())
 
     def test_unlink_removes_only_own_links(self) -> None:
         self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
@@ -351,6 +364,18 @@ class SurfaceTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(mozi_cli.cmd_status(argparse.Namespace(target=str(self.target))), 1)
         self.assertIn("differs", out.getvalue())
+
+    def test_copy_fails_on_unbalanced_seed_markers(self) -> None:
+        """标记不配对时不写入：静默剪多了和静默没剪一样难发现。"""
+        (self.root / "SEEDED.md").write_text("# 模板\n\n<!-- seed:cut -->\n- 上游条目\n", encoding="utf-8")
+        self.declare_layers(managed=[], seeded=["SEEDED.md"])
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = mozi_cli.cmd_copy(argparse.Namespace(target=str(self.target), dry_run=False, force=False))
+        self.assertEqual(code, 2)
+        self.assertIn("seed:cut 开始标记没有闭合", err.getvalue())
+        self.assertFalse((self.target / "SEEDED.md").exists())
+
 
 
 if __name__ == "__main__":

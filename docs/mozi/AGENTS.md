@@ -28,7 +28,7 @@ python3 docs/mozi/scripts/check.py notes      # 只查 Agent Note
 
 这里只写查什么，不重复阈值：链接可解析、正文不出现已移除的机制、Agent Note 的路径与固定章节。
 
-脚本随知识层发布，所以它只判随发布到达目标项目的那棵树（`docs/mozi/`）。目标项目里同名的 `manifest.json`、`skills/` 与根文档归目标项目自己，脚本不判——判它们只会产生误报。发布面（清单与实际文件一致、技能 frontmatter 与行数预算）只在墨子仓库成立：清单一致性由 `python3 mozi.py status -t <目标目录>` 执行，其余由 `python3 -m unittest discover -s tests` 执行。
+脚本随知识层发布，所以它只判随发布到达目标项目的那棵树（`docs/mozi/`）。目标项目里同名的 `manifest.json`、`skills/` 与根文档归目标项目自己，脚本不判——判它们只会产生误报。
 
 ## 会话收尾检查
 

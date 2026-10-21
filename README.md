@@ -6,11 +6,13 @@
 
 ```bash
 python3 mozi.py link   -t <目标目录>   # 技能 → <目标>/skills/，符号链接；先清掉该目录里失效的旧链接
-python3 mozi.py copy   -t <目标目录>   # 知识层 → <目标>/docs/mozi/，真实副本，归目标项目所有
+python3 mozi.py copy   -t <目标目录>   # 知识层 → 目标，managed 升级到最新，seeded 只写一遍
 python3 mozi.py status -t <目标目录>   # 只读比对，有漂移时退出码 1，可直接当门禁
 ```
 
 四条命令都支持 `--dry-run`；`link`、`copy` 支持 `--force`（会丢掉目标本地改写）；`unlink` 只解除指向本 checkout 的符号链接。`link` 建立新链接前会先删掉 `<目标>/skills` 里指向已不存在路径的失效链接，仍有效的链接（包括指向别处的）一律不动。
+
+`manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，`copy` 直接升级。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/ARCHITECTURE.md`、`MEMORY.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。
 
 目标目录按 harness 选：Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。
 
@@ -31,7 +33,8 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 | 路径 | 作用 |
 | --- | --- |
 | `skills/mozi-mode/` | 唯一的技能：路由、原则、playbook |
-| `docs/mozi/` | 知识层：ARCHITECTURE、MEMORY、LESSONS（目标项目拥有）、AGENTS（代理入口） |
+| `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
+| `docs/mozi/` | 知识层：ARCHITECTURE、MEMORY、LESSONS（seeded）、AGENTS（代理入口，managed） |
 | `docs/mozi/agent-notes/` | 决策记录：proposed / implemented / rejected / archived |
 | `docs/mozi/scripts/check.py` | 知识层自检入口（随知识层发布） |
 | `mozi.py` | 发布器；`status` 同时是发布面的门禁 |

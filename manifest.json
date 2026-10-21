@@ -11,6 +11,8 @@
     "docs/mozi/scripts/check.py"
   ],
   "seeded": [
+    "AGENTS.md",
+    "CLAUDE.md",
     "docs/mozi/ARCHITECTURE.md",
     "docs/mozi/MEMORY.md",
     "docs/mozi/LESSONS.md"

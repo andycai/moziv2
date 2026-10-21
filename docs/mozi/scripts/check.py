@@ -3,14 +3,14 @@
 
 只依赖标准库，只判断随知识层发布到目标项目的那部分内容。发布面留在墨子仓库，
 不在这里判断：目标项目里同名的 `manifest.json` 或 `skills/` 归目标项目自己，
-本脚本没有管辖权，判它们只会对目标项目产生误报。发布面契约（清单与实际文件
-双向一致、技能 frontmatter 与行数预算、根文档链接）由墨子仓库的 `tests/test_release_surface.py`
-执行，它复用本文件的 `link_failures`。
+本脚本没有管辖权，判它们只会对目标项目产生误报。
 
 检查项（可用位置参数只跑其中一项）：
 
   links      知识层 Markdown 的相对链接的目标存在
-  knowledge 正文不出现本仓库不存在的机制（悬空契约的黑名单）
+  knowledge 正文不出现本仓库不存在的机制（悬空契约的黑名单），也不出现只在墨子仓库成立
+            的路径（`tests/`、`mozi.py`）——目标项目跑不动那些命令；`seed:cut` 标记块内的
+            上游专有内容不算在内（`copy` 发布时会把它们剪掉），标记不配对则报错
   notes     Agent Note 的路径、状态、固定章节与取代标记
 
 退出码：0 全部通过，1 存在违规，2 用法错误。
@@ -47,6 +47,13 @@ PROPOSAL_HEADINGS = ("## 提案", "## 计划", "## 迁移计划", "## 验收标�
 
 # 本仓库不存在的机制，正文一旦提到就是悬空契约
 FORBIDDEN_LITERALS = (".mozi/", "decisions.tsv")
+
+# 只在墨子仓库成立的路径：随知识层发布后目标项目跑不动，写进正文就是误导
+REPO_ONLY_LITERALS = ("tests/", "mozi.py")
+
+# seeded 条目里上游专有的片段用这对标记包住；`copy` 发布时剪掉，标记块内的路径不算误导
+SEED_OPEN = "<!-- seed:cut -->"
+SEED_CLOSE = "<!-- /seed:cut -->"
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -138,6 +145,33 @@ def check_links(root: Path, report: Report) -> None:
     report.ok("links", len(paths))
 
 
+def published_lines(text: str) -> tuple[list[tuple[int, str]], list[str]]:
+    """按发布时真实形态拆行：seed:cut 块会被 `copy` 剪掉，不算发布出去的正文。
+
+    返回 (会发布出去的行, 标记缺陷)。标记不配对时报缺陷而不是静默按单边处理。
+    """
+    visible: list[tuple[int, str]] = []
+    problems: list[str] = []
+    inside = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped == SEED_OPEN:
+            if inside:
+                problems.append(f"第 {line_no} 行 seed:cut 开始标记重复，块不能嵌套")
+            inside = True
+            continue
+        if stripped == SEED_CLOSE:
+            if not inside:
+                problems.append(f"第 {line_no} 行 seed:cut 结束标记没有对应的开始")
+            inside = False
+            continue
+        if not inside:
+            visible.append((line_no, line))
+    if inside:
+        problems.append("seed:cut 开始标记没有闭合")
+    return visible, problems
+
+
 def check_knowledge(root: Path, report: Report) -> None:
     knowledge_dir = root / KNOWLEDGE_DIR
     if not knowledge_dir.is_dir():
@@ -148,15 +182,28 @@ def check_knowledge(root: Path, report: Report) -> None:
         if path.is_relative_to(notes_dir):
             continue
         report.ok("knowledge", 1)
-        text = path.read_text(encoding="utf-8")
-        for line_no, line, in_code in iter_markdown_lines(text):
+        rel = relative(path, root)
+        lines, problems = published_lines(path.read_text(encoding="utf-8"))
+        for problem in problems:
+            report.fail("knowledge", f"{rel} {problem}")
+        in_code = False
+        for line_no, line in lines:
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
             if in_code:
                 continue
             for literal in FORBIDDEN_LITERALS:
                 if literal in line:
                     report.fail(
                         "knowledge",
-                        f"{relative(path, root)}:{line_no} 提到本仓库不存在的机制：{literal}",
+                        f"{rel}:{line_no} 提到本仓库不存在的机制：{literal}",
+                    )
+            for literal in REPO_ONLY_LITERALS:
+                if literal in line:
+                    report.fail(
+                        "knowledge",
+                        f"{rel}:{line_no} 正文提到只在墨子仓库成立的路径：{literal}",
                     )
 
 

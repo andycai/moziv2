@@ -14,9 +14,10 @@ checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执
 
 manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
 目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`copy` 直接
-升级；`seeded` 归目标项目所有，只写一次：`status` 只比存在性，`copy` 只在缺失时写入，`--force`
-才覆盖。旧形态 `files`（或 v1 的 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。
-目标里的对应路径 = 目标目录 + 仓库相对路径。
+升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，`--force`
+才覆盖。seeded 条目拷贝时还会剪掉上游专有片段（`<!-- seed:cut -->` 与 `<!-- /seed:cut -->`
+之间的内容），只把说明性文字发布给目标项目。旧形态 `files`（或 v1 的 `knowledge.copied`）仍可读，
+其中条目一律按 `managed` 处理。目标里的对应路径 = 目标目录 + 仓库相对路径。
 
 四条命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
 报冲突并以退出码 1 结束，加 `--force` 才覆盖（会丢掉目标本地的改动）。`status` 只读，
@@ -43,6 +44,10 @@ LIFECYCLES = ("proposed", "implemented", "rejected", "archived")
 NOTE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$")
 SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 
+# seeded 条目的剪裁标记：块内是上游专有内容（具体条目、仓库侧命令），不随发布出去
+SEED_OPEN = "<!-- seed:cut -->"
+SEED_CLOSE = "<!-- /seed:cut -->"
+
 EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
 
   python3 mozi.py status -t .agents
@@ -52,7 +57,8 @@ EXAMPLES = """常用命令（四条命令互相独立，必须分开调用）：
   status  只读比对目标与源，逐条报 missing / same / differs / foreign；同时检查清单与实际
           知识文件是否双向一致。有漂移或漏声明时退出码 1
   link    先清掉 <目标目录>/skills 里失效的链接，再把 skills/ 下的技能符号链接进去
-  copy    把 manifest.json 的 managed 条目升级到 <目标目录>，seeded 条目只在缺失时写入
+  copy    把 manifest.json 的 managed 条目升级到 <目标目录>，seeded 条目只在缺失时写入，
+          并在写入前剪掉 seed:cut 标记块（上游专有内容不随发布出去）
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
 易错开关：
@@ -338,15 +344,59 @@ def cmd_unlink(args: argparse.Namespace) -> int:
     return 0
 
 
-def copy_entry(source: Path, dest: Path, dry_run: bool) -> bool:
-    """把一份源文件写到目标；写失败时回报而不是让异常冒出去。"""
+def seed_text(source: Path, rel: str) -> str:
+    """seeded 条目发给目标项目的文本：剪掉 seed:cut 标记块，只留说明性文字。
+
+    标记块里是上游自己的具体条目（教训、稳定事实、用户偏好）与只在墨子仓库成立的命令；
+    目标项目拿到同一份模板但不该继承这些内容，也不该靠每次手改去清。标记不配对时报错，
+    因为静默剪多了和静默没剪一样难发现。
+    """
+    text = source.read_text(encoding="utf-8")
+    kept: list[str] = []
+    inside = False
+    cut = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped == SEED_OPEN:
+            if inside:
+                raise ValueError(f"{rel}:{line_no} seed:cut 开始标记重复，块不能嵌套")
+            inside = cut = True
+            continue
+        if stripped == SEED_CLOSE:
+            if not inside:
+                raise ValueError(f"{rel}:{line_no} seed:cut 结束标记没有对应的开始")
+            inside = False
+            continue
+        if not inside:
+            kept.append(line)
+    if inside:
+        raise ValueError(f"{rel} seed:cut 开始标记没有闭合")
+    if not cut:
+        return text
+    # 剪掉块后可能留下连续空行，压成一个，免得目标副本开头就是几行空行
+    collapsed: list[str] = []
+    for line in kept:
+        if not line.strip() and collapsed and not collapsed[-1].strip():
+            continue
+        collapsed.append(line)
+    return "\n".join(collapsed).rstrip("\n") + "\n"
+
+
+def copy_entry(source: Path, dest: Path, dry_run: bool, text: str | None = None) -> bool:
+    """把一份源文件写到目标；写失败时回报而不是让异常冒出去。
+
+    `text` 给出时写入这段文本而不是源文件的字节：seeded 条目要先剪掉上游专有片段。
+    """
     if not dry_run:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             if dest.is_symlink() or dest.is_dir():
                 if not remove_entry(dest):
                     return False
-            shutil.copy2(source, dest)
+            if text is None:
+                shutil.copy2(source, dest)
+            else:
+                dest.write_text(text, encoding="utf-8")
         except OSError as exc:
             print(f"error: 无法写入 {dest}：{exc}", file=sys.stderr)
             return False
@@ -359,6 +409,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
         managed, seeded = load_manifest()
         managed_files = expand_all(managed)
         seeded_files = expand_all(seeded)
+        seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve()
@@ -379,7 +430,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
         if presence_state(dest) == "same" and not args.force:
             kept += 1
             continue
-        actioned += copy_entry(source, dest, args.dry_run)
+        actioned += copy_entry(source, dest, args.dry_run, seeds[rel])
     return report("拷贝", conflicts, actioned, skipped, args.dry_run, kept=kept)
 
 
