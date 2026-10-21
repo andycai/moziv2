@@ -37,5 +37,5 @@
 - **依赖方向：** `tests/test_release_surface.py` 复用 `check.py` 的 `link_failures`；反向不成立——`check.py` 看不到技能源树，不得为它添加检查项。
 - **技能复用结构：** 工作流 playbook 只在 `skills/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，触发表经 `../mozi-mode/playbooks/<name>.md` 跨技能引用，引用存在性由 `tests/test_release_surface.py` 钉住。
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 符号链接解析，单独 link 模式技能时其触发表全是死链。
-- **行数预算：** `SKILL.md` 与 playbook 的行数阈值以 `tests/test_release_surface.py` 顶部常量为唯一权威，别处引用写「见该常量」，不抄数值。
+- **行数预算：** `SKILL.md` 与 playbook 的行数、`description` 的字符阈值写在 `skills/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录（由 `tests/test_release_surface.py` 判定）。

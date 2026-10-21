@@ -4,6 +4,7 @@
 `mozi.py` 不属于发布面，因此下面两条留在这里：
 
 - `skills/` 源树的 frontmatter 与行数预算：目标项目拿到的是符号链接，格式在这里钉住；
+  预算数值本身写在随技能发布的 `authoring-a-skill.md` 里，这里只核对它与常量一致。
 - 仓库根文档与技能树里 Markdown 的相对链接：这些文件不随知识层发布，`check.py` 已不判。
 
 `manifest.json` 与实际文件的双向一致由 `mozi.py status` 执行（清单漂移就是在报漂移），
@@ -29,12 +30,9 @@ DESCRIPTION_MAX_CHARS = 200
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
-# 预算数值只能以常量出现；技能源树抄一份就会漂移，字面量 -> 常量名
-BUDGET_LITERALS = {
-    "150 行": "SKILL_MAX_LINES",
-    "40 行": "PLAYBOOK_MAX_LINES",
-    "200 字": "DESCRIPTION_MAX_CHARS",
-}
+# 预算数值的发布位置：技能随 link 发布，目标项目看不到仓库侧测试，
+# 「见常量」在那里等于没给数值。数值写进这份文档，由下面的检查核对它与常量一致。
+BUDGET_DOC = "skills/mozi-mode/playbooks/authoring-a-skill.md"
 
 # 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
 PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
@@ -207,27 +205,27 @@ def cross_skill_playbook_problems(root: Path) -> list[str]:
     return problems
 
 
-def budget_literal_problems(root: Path) -> list[str]:
-    """技能源树不抄预算数值：数值以本文件顶部常量为唯一权威。
+def budget_statement_problems(root: Path) -> list[str]:
+    """预算数值必须写在随技能发布的文档里，且与这里顶部的常量一致。
 
-    `ARCHITECTURE.md` 要求别处引用写「见该常量」。抄写过的数值会在阈值变动时静默失真，
-    而失真后的文档比没有文档更坏，所以这里让抄写直接失败。
+    技能随 `link` 发布到目标项目，那里没有 `tests/`；文档只写「见常量」等于没给数值。
+    数值写进文档后，常量改了而文档没跟上就是静默失真，所以这里让不一致直接失败——
+    漂移必须响，而不是靠「别处只许引用」把数值藏在本仓库里。
     """
-    skills_dir = root / "skills"
-    if not skills_dir.is_dir():
+    doc = root / BUDGET_DOC
+    if not doc.is_file():
         return []
-    problems: list[str] = []
-    for path in sorted(skills_dir.rglob("*.md")):
-        if SKIP_DIRS.intersection(path.parts):
-            continue
-        text = path.read_text(encoding="utf-8")
-        for line_no, line in enumerate(text.splitlines(), 1):
-            for literal, constant in BUDGET_LITERALS.items():
-                if literal in line:
-                    problems.append(
-                        f"{relative(path, root)}:{line_no} 抄了预算数值「{literal}」，改为引用 {constant}"
-                    )
-    return problems
+    text = doc.read_text(encoding="utf-8")
+    expected = (
+        (f"{SKILL_MAX_LINES} 行", "SKILL_MAX_LINES"),
+        (f"{PLAYBOOK_MAX_LINES} 行", "PLAYBOOK_MAX_LINES"),
+        (f"{DESCRIPTION_MAX_CHARS} 字", "DESCRIPTION_MAX_CHARS"),
+    )
+    return [
+        f"{BUDGET_DOC} 缺「{literal}」或与常量 {constant} 不一致：技能随 link 发布，目标项目看不到仓库侧测试"
+        for literal, constant in expected
+        if literal not in text
+    ]
 
 
 def routing_case_problems(root: Path) -> list[str]:
@@ -274,7 +272,7 @@ def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
     return (
         skill_problems(root)
-        + budget_literal_problems(root)
+        + budget_statement_problems(root)
         + playbook_index_problems(root)
         + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
@@ -349,13 +347,20 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
         self.assert_reports("超过 40")
 
-    def test_budget_number_copied_into_skill_fails(self) -> None:
-        """预算数值只能引用常量：抄进技能文档就与阈值脱钩。"""
+    def test_budget_statement_stale_fails(self) -> None:
+        """阈值改了而文档没跟上：发布给目标项目的数值就是错的。"""
         write(
-            self.root / "skills/demo/playbooks/budget.md",
-            "# 预算\n\n`SKILL.md` 不超过 150 行。\n",
+            self.root / BUDGET_DOC,
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤41 行、`description` ≤200 字。\n",
         )
-        self.assert_reports("抄了预算数值「150 行」，改为引用 SKILL_MAX_LINES")
+        self.assert_reports("缺「40 行」或与常量 PLAYBOOK_MAX_LINES 不一致")
+
+    def test_budget_statement_present_passes(self) -> None:
+        write(
+            self.root / BUDGET_DOC,
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、`description` ≤200 字。\n",
+        )
+        self.assertEqual(budget_statement_problems(self.root), [])
 
     def test_broken_link_outside_knowledge_fails(self) -> None:
         write(self.root / "README.md", "# 演示\n\n见 [不存在](nope.md)。\n")
