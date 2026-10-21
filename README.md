@@ -12,6 +12,8 @@ python3 mozi.py status -t <目标目录>   # 只读比对，有漂移时退出�
 
 四条命令都支持 `--dry-run`；`link`、`copy` 支持 `--force`（会丢掉目标本地改写）；`unlink` 只解除指向本 checkout 的符号链接。`link` 建立新链接前会先删掉 `<目标>/skills` 里指向已不存在路径的失效链接，仍有效的链接（包括指向别处的）一律不动。
 
+目标目录按 harness 选：Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。
+
 ## 自检
 
 ```bash
