@@ -2,9 +2,11 @@
 
 执行任何操作前，按以下顺序加载项目知识：
 
-1. [`MEMORY.md`](MEMORY.md)（含沟通人格与用户偏好）
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md)
-3. [`LESSONS.md`](LESSONS.md)
+1. [`local/MEMORY.md`](local/MEMORY.md)（含沟通人格与用户偏好）
+2. [`local/ARCHITECTURE.md`](local/ARCHITECTURE.md)
+3. [`local/LESSONS.md`](local/LESSONS.md)
+
+`local/` 下的文件归本项目所有：模板随 `copy` 只写一遍，之后由你改写，上游不再覆盖。`local/` 之外的 `docs/mozi/` 文件归上游所有，改动会在下次升级时被覆盖。
 
 ## 任务纪律
 
@@ -15,7 +17,7 @@
 3. 关键论断标注 `实测`（跑过）/ `推断`（追溯得出）/ `猜测`（明说）。
 4. 小步切片，每片结束时可验证（编译过、测试过、有输出），按片提交。
 5. 没有可判定通过/失败的完成判据，先向任务发起人确认再开工。
-6. 规则要有执行者：能用检查或测试钉住的不留成文字（见 `LESSONS.md` 的「执行者」）。
+6. 规则要有执行者：能用检查或测试钉住的不留成文字（见 `local/LESSONS.md` 的「执行者」）。
 
 ## 自检
 
@@ -36,7 +38,7 @@ python3 docs/mozi/scripts/check.py notes      # 只查 Agent Note
 
 1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛判定见 [`agent-notes/README.md`](agent-notes/README.md)「何时需要写一份」。）
 2. `python3 docs/mozi/scripts/check.py` 是否通过？
-3. 本次踩到的教训定型了吗？定型就当场写进 `LESSONS.md`，并给它一个执行者。
+3. 本次踩到的教训定型了吗？定型就当场写进 `local/LESSONS.md`，并给它一个执行者。
 
 ## Agent Notes
 

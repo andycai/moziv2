@@ -21,14 +21,14 @@ disable-model-invocation: true
 | 把半路工作交给下一个会话或另一个人 | [handoff](../mozi-mode/playbooks/handoff.md) | 接手别人的半路工作 → session-pickup |
 | 接手半路的分支/会话 | [session-pickup](../mozi-mode/playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
 | 整理提交 | [commit](../mozi-mode/playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
-| 同一类错误犯了第二次，要把教训变成结构 | [correct](../mozi-mode/playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `LESSONS.md` |
+| 同一类错误犯了第二次，要把教训变成结构 | [correct](../mozi-mode/playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
 | 给本项目加技能、改技能结构 | [authoring-a-skill](../mozi-mode/playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
 | 任务很大、很模糊、或都不匹配 | [clarify](../mozi-mode/playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
 ## 模式增量（相对 mozi-mode）
 
 - **验证权威：** 客户端行为的 `实测` 以可复跑的 Unity Editor 实跑（Play Mode 或编辑器内操作）为准；进不了 Editor 时降级为 `推断`，附日志或 Profiler 输出作证据。
-- **领域落点：** 资产目录、命名、打包与版本约定以目标项目 `docs/mozi/ARCHITECTURE.md` 为准；本技能不抄写，发现失真就修那份文档，不改这里。
+- **领域落点：** 资产目录、命名、打包与版本约定以目标项目 `docs/mozi/local/ARCHITECTURE.md` 为准；本技能不抄写，发现失真就修那份文档，不改这里。
 
 ## 边界
 

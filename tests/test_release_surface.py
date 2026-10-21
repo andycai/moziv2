@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import tempfile
 import unittest
@@ -255,6 +256,35 @@ def publish_leak_problems(root: Path) -> list[str]:
     return problems
 
 
+def manifest_layer_problems(root: Path) -> list[str]:
+    """目标项目自己的知识文件必须集中在 `docs/mozi/local/`。
+
+    目标项目靠目录判断「这里归我改」，散回别处就等于把归属边界又取消了；
+    `retired` 是给 copy 清理旧位置用的，不能和现行条目重叠，否则刚发布就被删。
+    """
+    manifest = root / "manifest.json"
+    if not manifest.is_file():
+        return []
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"manifest.json 不是合法 JSON：{exc}"]
+    seeded = [item for item in data.get("seeded", []) if isinstance(item, str)]
+    managed = [item for item in data.get("managed", []) if isinstance(item, str)]
+    retired = [item for item in data.get("retired", []) if isinstance(item, str)]
+    problems = [
+        f"seeded 的知识文件必须放在 docs/mozi/local/ 下：{item}"
+        for item in seeded
+        if item.startswith("docs/mozi/") and not item.startswith("docs/mozi/local/")
+    ]
+    problems += [
+        f"retired 与现行条目重叠（会被刚发布就删掉）：{item}"
+        for item in retired
+        if item in seeded or item in managed
+    ]
+    return problems
+
+
 def routing_case_problems(root: Path) -> list[str]:
     """路由回归集：每个 playbook 至少一条用例，用例指向真实文件，请求不重复。
 
@@ -301,6 +331,7 @@ def release_surface_problems(root: Path) -> list[str]:
         skill_problems(root)
         + budget_statement_problems(root)
         + publish_leak_problems(root)
+        + manifest_layer_problems(root)
         + playbook_index_problems(root)
         + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
@@ -379,6 +410,22 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """技能里写 `tests/`：目标项目没有这个目录，指令跑不动。"""
         write(self.root / "skills/demo/playbooks/check.md", "# 自检\n\n跑 `tests/test_release_surface.py` 里的检查。\n")
         self.assert_reports("技能指向只在墨子仓库成立的 tests/")
+
+    def test_seeded_knowledge_outside_local_fails(self) -> None:
+        """知识文件散回 `docs/mozi/` 根：目标项目看不出哪些归自己。"""
+        write(self.root / "manifest.json", json.dumps({"seeded": ["docs/mozi/MEMORY.md"]}))
+        self.assert_reports("seeded 的知识文件必须放在 docs/mozi/local/ 下：docs/mozi/MEMORY.md")
+
+    def test_retired_overlapping_seeded_fails(self) -> None:
+        write(
+            self.root / "manifest.json",
+            json.dumps({"seeded": ["docs/mozi/local/MEMORY.md"], "retired": ["docs/mozi/local/MEMORY.md"]}),
+        )
+        self.assert_reports("retired 与现行条目重叠")
+
+    def test_local_seeded_passes(self) -> None:
+        write(self.root / "manifest.json", json.dumps({"seeded": ["docs/mozi/local/MEMORY.md"]}))
+        self.assertEqual(manifest_layer_problems(self.root), [])
 
     def test_budget_statement_stale_fails(self) -> None:
         """阈值改了而文档没跟上：发布给目标项目的数值就是错的。"""

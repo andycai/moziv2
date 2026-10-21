@@ -17,7 +17,8 @@ manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数
 升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，`--force`
 才覆盖。seeded 条目拷贝时还会剪掉上游专有片段（`<!-- seed:cut -->` 与 `<!-- /seed:cut -->`
 之间的内容），只把说明性文字发布给目标项目。旧形态 `files`（或 v1 的 `knowledge.copied`）仍可读，
-其中条目一律按 `managed` 处理。目标里的对应路径 = 目标目录 + 仓库相对路径。
+其中条目一律按 `managed` 处理。`retired` 是曾经发布过、现已搬到别处的目标路径：`copy` 先删掉目标上的这些旧副本再发布，
+`status` 只把残留报成错误（退出 1），不擅自删文件。目标里的对应路径 = 目标目录 + 仓库相对路径。
 
 四条命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
 报冲突并以退出码 1 结束，加 `--force` 才覆盖（会丢掉目标本地的改动）。`status` 只读，
@@ -107,11 +108,12 @@ def manifest_paths(entries: object, field: str) -> list[Path]:
     return relatives
 
 
-def load_manifest() -> tuple[list[Path], list[Path]]:
-    """读 manifest.json，返回 (managed, seeded) 两个条目列表。
+def load_manifest() -> tuple[list[Path], list[Path], list[Path]]:
+    """读 manifest.json，返回 (managed, seeded, retired) 三个条目列表。
 
-    `managed` 归上游所有（比内容），`seeded` 归目标项目所有（只写一次）；旧形态的 `files`
-    没有归属信息，一律按 `managed` 处理，读旧清单的项目因此不会少拿到升级。
+    `managed` 归上游所有（比内容），`seeded` 归目标项目所有（只写一次）；`retired` 是曾经
+    发布过、现已在仓库搬到别处（或删除）的目标路径，`copy` 会把目标上的旧副本删掉，免得上游
+    改了位置、目标里两份同名文件并存。旧形态 `files` 没有归属信息，一律按 `managed` 处理。
     """
     if not MANIFEST_PATH.is_file():
         raise ValueError(f"找不到 {MANIFEST_PATH}")
@@ -123,6 +125,7 @@ def load_manifest() -> tuple[list[Path], list[Path]]:
         return (
             manifest_paths(data.get("managed", []), "managed"),
             manifest_paths(data.get("seeded", []), "seeded"),
+            manifest_paths(data.get("retired", []), "retired"),
         )
     legacy = data.get("files")
     if legacy is None:
@@ -131,7 +134,7 @@ def load_manifest() -> tuple[list[Path], list[Path]]:
         raise ValueError(
             'manifest.json 缺少条目：需要顶层 "managed"/"seeded" 数组（或旧形态 "files"/"knowledge.copied"）'
         )
-    return manifest_paths(legacy, "files"), []
+    return manifest_paths(legacy, "files"), [], []
 
 
 def expand_entry(rel: Path) -> list[Path]:
@@ -171,6 +174,24 @@ def undeclared_knowledge_files(*groups: list[Path]) -> list[str]:
             continue
         problems.append(f"未声明的知识文件：{key}")
     return problems
+
+
+def clean_retired(target: Path, retired: list[Path], dry_run: bool) -> int:
+    """删掉目标上已退役位置的旧副本：上游换了位置时目标不该并存两份。
+
+    只删普通文件与符号链接，不动目录；目标上没有就跳过。返回实际（或将要）删掉的条数。
+    不删就会变成两个同名文件并存，而 `status` 只比清单里的路径，看不见残留。
+    """
+    cleaned = 0
+    for rel in retired:
+        dest = target / rel
+        if not (dest.is_file() or dest.is_symlink()):
+            continue
+        print(f"{'would remove' if dry_run else 'remove'}: {dest}（已退役的位置）")
+        cleaned += 1
+        if not dry_run and not remove_entry(dest):
+            continue
+    return cleaned
 
 
 def remove_entry(path: Path) -> bool:
@@ -238,6 +259,7 @@ def report(
     dry_run: bool,
     cleaned: int = 0,
     kept: int = 0,
+    removed: int = 0,
 ) -> int:
     if conflicts:
         for conflict in conflicts:
@@ -247,6 +269,7 @@ def report(
     prefix = "would " if dry_run else ""
     tail = f"，清理失效链接 {cleaned} 项" if cleaned else ""
     tail += f"，seeded 本地保留 {kept} 项" if kept else ""
+    tail += f"，清理退役位置 {removed} 项" if removed else ""
     print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
     return 0
 
@@ -265,7 +288,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         counts[state] = counts.get(state, 0) + 1
         rows.append((state, f"skills/{name}"))
     try:
-        managed, seeded = load_manifest()
+        managed, seeded, retired = load_manifest()
         managed_files = expand_all(managed)
         seeded_files = expand_all(seeded)
     except ValueError as exc:
@@ -278,6 +301,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         state = presence_state(target / rel)
         counts[state] = counts.get(state, 0) + 1
         rows.append((state, rel.as_posix()))
+    residues = [rel.as_posix() for rel in retired if (target / rel).exists()]
     problems = undeclared_knowledge_files(managed, seeded)
     for state, label in rows:
         if state != "same":
@@ -286,10 +310,12 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"status: {summary}")
     if seeded_files:
         print(f"        seeded 本地所有：{len(seeded_files)} 项只比存在性，改内容不算漂移")
+    for residue in residues:
+        print(f"error: 目标上还留着已退役的位置：{residue}（跑一次 copy 清理）", file=sys.stderr)
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     drift = any(counts.get(state) for state in ("missing", "differs", "foreign"))
-    return 1 if drift or problems else 0
+    return 1 if drift or problems or residues else 0
 
 
 def cmd_link(args: argparse.Namespace) -> int:
@@ -406,13 +432,15 @@ def copy_entry(source: Path, dest: Path, dry_run: bool, text: str | None = None)
 
 def cmd_copy(args: argparse.Namespace) -> int:
     try:
-        managed, seeded = load_manifest()
+        managed, seeded, retired = load_manifest()
         managed_files = expand_all(managed)
         seeded_files = expand_all(seeded)
         seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve()
+    # 先清退役位置：旧副本会与新位置并存，而 status 只比清单里的路径，看不见残留
+    removed = clean_retired(target, retired, args.dry_run)
     conflicts: list[str] = []
     actioned = skipped = kept = 0
     for rel in managed_files:
@@ -431,7 +459,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
             kept += 1
             continue
         actioned += copy_entry(source, dest, args.dry_run, seeds[rel])
-    return report("拷贝", conflicts, actioned, skipped, args.dry_run, kept=kept)
+    return report("拷贝", conflicts, actioned, skipped, args.dry_run, kept=kept, removed=removed)
 
 
 def main() -> int:

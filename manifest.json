@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
+  "version": "3.1.0",
   "managed": [
     "docs/mozi/AGENTS.md",
     "docs/mozi/agent-notes/README.md",
@@ -13,6 +13,11 @@
   "seeded": [
     "AGENTS.md",
     "CLAUDE.md",
+    "docs/mozi/local/ARCHITECTURE.md",
+    "docs/mozi/local/MEMORY.md",
+    "docs/mozi/local/LESSONS.md"
+  ],
+  "retired": [
     "docs/mozi/ARCHITECTURE.md",
     "docs/mozi/MEMORY.md",
     "docs/mozi/LESSONS.md"

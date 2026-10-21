@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 轻量级 agent 工作流：把任务路由到对应 playbook，将步骤原文复制进待办清单，在证据纪律下执行。
 
-如果项目根目录存在 `docs/mozi/LESSONS.md`，先读它。里面是这个项目从过去的错误中学到的一行式规则，效力高于你的默认习惯。
+如果项目根目录存在 `docs/mozi/local/LESSONS.md`，先读它。里面是这个项目从过去的错误中学到的一行式规则，效力高于你的默认习惯。
 
 ## 触发表
 
@@ -25,7 +25,7 @@ disable-model-invocation: true
 | 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup |
 | 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
 | 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
-| 同一类错误犯了第二次，要把教训变成结构 | [correct](./playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `LESSONS.md` |
+| 同一类错误犯了第二次，要把教训变成结构 | [correct](./playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
 | 改完触发表，想知道请求会不会落到对的 playbook | [eval](./playbooks/eval.md) | 只是用现有技能做事 → 其他 playbook |
 | 给本项目加技能、改技能结构、修已发布技能的过时内容 | [authoring-a-skill](./playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
@@ -37,7 +37,7 @@ disable-model-invocation: true
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
 - 参考文件只跳一层：`SKILL.md → REFERENCE.md`，不再往下一层追。
 - 读代码按「入口 → 执行路径 → 相关测试」的顺序，不做全仓通读；搜索先窄后宽。
-- 知识文件按项目入口文档给的顺序加载；`LESSONS.md` 超容量时先合并相近条目再加。
+- 知识文件按项目入口文档给的顺序加载；`docs/mozi/local/LESSONS.md` 超容量时先合并相近条目再加。
 
 ## 子 agent
 
@@ -74,7 +74,7 @@ disable-model-invocation: true
 5. **测量期间一次只改一个东西。** 两次测量之间绝不捆两个改动，否则你不知道是哪个起了作用。
 6. **小步切片，每步可验证。** 每个切片结束时处于可证明的状态（测试过、跑过、diff 过、有输出）。按切片提交。
 7. **跳过要可见。** 待办里写 `skip: <理由>`。静默跳过，纪律就蒸发了。
-8. **同一错误犯两次，就把它固化。** 往 `docs/mozi/LESSONS.md` 追加一行：`- [YYYY-MM-DD｜来源] **简题：** 发生了什么 -> 正确做法 ｜ 执行者: <check|test|type|doc|无>`。执行者按可靠性从高到低：把它写成检查/测试，比再写一遍提醒更强；只写成文字就标 `doc`。提示词会忘，结构不会。
+8. **同一错误犯两次，就把它固化。** 往 `docs/mozi/local/LESSONS.md` 追加一行：`- [YYYY-MM-DD｜来源] **简题：** 发生了什么 -> 正确做法 ｜ 执行者: <check|test|type|doc|无>`。执行者按可靠性从高到低：把它写成检查/测试，比再写一遍提醒更强；只写成文字就标 `doc`。提示词会忘，结构不会。
 
 ## 好的输入长什么样（对用户只讲一次，不要每句都讲）
 

@@ -115,7 +115,7 @@ class PublishTest(unittest.TestCase):
         """seeded 归目标项目所有：改写不算漂移，不影响门禁。"""
         self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        (self.target / "docs/mozi/MEMORY.md").write_text("目标自己的记忆\n", encoding="utf-8")
+        (self.target / "docs/mozi/local/MEMORY.md").write_text("目标自己的记忆\n", encoding="utf-8")
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
         self.assertIn("seeded 本地所有", status.stdout)
@@ -140,7 +140,7 @@ class PublishTest(unittest.TestCase):
     def test_copy_keeps_seeded_local_file(self) -> None:
         """seeded 只写一次：二次 copy 不碰目标改过的那份。"""
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        local = self.target / "docs/mozi/MEMORY.md"
+        local = self.target / "docs/mozi/local/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
         second = run("copy", "-t", str(self.target))
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
@@ -149,23 +149,23 @@ class PublishTest(unittest.TestCase):
 
     def test_copy_force_overwrites_seeded(self) -> None:
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        local = self.target / "docs/mozi/MEMORY.md"
+        local = self.target / "docs/mozi/local/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
         forced = run("copy", "-t", str(self.target), "--force")
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
         self.assertEqual(
             local.read_text(encoding="utf-8"),
-            mozi_cli.seed_text(REPO / "docs/mozi/MEMORY.md", "MEMORY"),
+            mozi_cli.seed_text(REPO / "docs/mozi/local/MEMORY.md", "MEMORY"),
         )
 
     def test_seeded_copy_drops_upstream_blocks(self) -> None:
         """seeded 条目只发布说明性文字：seed:cut 块是上游专有内容，不进目标副本。"""
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        for rel in ("AGENTS.md", "docs/mozi/LESSONS.md", "docs/mozi/MEMORY.md"):
+        for rel in ("AGENTS.md", "docs/mozi/local/LESSONS.md", "docs/mozi/local/MEMORY.md"):
             shipped = (self.target / rel).read_text(encoding="utf-8")
             self.assertNotIn("seed:cut", shipped, rel)
             self.assertNotIn("unittest", shipped, rel)
-        self.assertIn("执行者", (self.target / "docs/mozi/LESSONS.md").read_text(encoding="utf-8"))
+        self.assertIn("执行者", (self.target / "docs/mozi/local/LESSONS.md").read_text(encoding="utf-8"))
         self.assertTrue((self.target / "CLAUDE.md").is_file())
 
     def test_unlink_removes_only_own_links(self) -> None:
@@ -233,10 +233,17 @@ class ManifestTest(unittest.TestCase):
 
     def test_legacy_files_form_is_all_managed(self) -> None:
         """旧清单没有归属信息，一律按 managed 处理，不让旧项目少拿升级。"""
-        self.use_manifest({"files": ["docs/mozi/MEMORY.md"]})
-        managed, seeded = mozi_cli.load_manifest()
-        self.assertEqual([path.as_posix() for path in managed], ["docs/mozi/MEMORY.md"])
+        self.use_manifest({"files": ["docs/mozi/local/MEMORY.md"]})
+        managed, seeded, retired = mozi_cli.load_manifest()
+        self.assertEqual([path.as_posix() for path in managed], ["docs/mozi/local/MEMORY.md"])
         self.assertEqual(seeded, [])
+        self.assertEqual(retired, [])
+
+    def test_retired_paths_are_read(self) -> None:
+        self.use_manifest({"managed": [], "seeded": [], "retired": ["docs/mozi/OLD.md"]})
+        self.assertEqual(
+            [path.as_posix() for path in mozi_cli.load_manifest()[2]], ["docs/mozi/OLD.md"]
+        )
 
     def test_directory_entry_expands_and_skips_hidden(self) -> None:
         setattr(mozi_cli, "ROOT", self.root)
@@ -364,6 +371,39 @@ class SurfaceTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(mozi_cli.cmd_status(argparse.Namespace(target=str(self.target))), 1)
         self.assertIn("differs", out.getvalue())
+
+    def test_copy_clears_retired_paths(self) -> None:
+        """上游换了位置：target 上的旧副本被清掉，新位置写入，status 回到 0。"""
+        old = self.target / "docs/mozi/MEMORY.md"
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("上一版发布到这里\n", encoding="utf-8")
+        (self.target / "docs/mozi/ARCHITECTURE.md").write_text("旧架构\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("清理退役位置 2 项", result.stdout)
+        self.assertFalse(old.exists())
+        self.assertFalse((self.target / "docs/mozi/ARCHITECTURE.md").exists())
+        self.assertTrue((self.target / "docs/mozi/local/MEMORY.md").is_file())
+        self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+
+    def test_dry_run_keeps_retired_paths(self) -> None:
+        old = self.target / "docs/mozi/LESSONS.md"
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("旧教训\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target), "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("would remove", result.stdout)
+        self.assertTrue(old.exists())
+
+    def test_status_reports_retired_residue(self) -> None:
+        """status 只读：残留报到 stderr 并退出 1，提醒去跑 copy。"""
+        self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
+        (self.target / "docs/mozi/MEMORY.md").write_text("残留\n", encoding="utf-8")
+        status = run("status", "-t", str(self.target))
+        self.assertEqual(status.returncode, 1)
+        self.assertIn("已退役的位置：docs/mozi/MEMORY.md", status.stderr)
 
     def test_copy_fails_on_unbalanced_seed_markers(self) -> None:
         """标记不配对时不写入：静默剪多了和静默没剪一样难发现。"""
