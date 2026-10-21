@@ -21,6 +21,7 @@ disable-model-invocation: true
 | 把半路工作交给下一个会话或另一个人 | [handoff](../mozi-mode/playbooks/handoff.md) | 接手别人的半路工作 → session-pickup |
 | 接手半路的分支/会话 | [session-pickup](../mozi-mode/playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
 | 整理提交 | [commit](../mozi-mode/playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
+| 同一类错误犯了第二次，要把教训变成结构 | [correct](../mozi-mode/playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `LESSONS.md` |
 | 给本项目加技能、改技能结构 | [authoring-a-skill](../mozi-mode/playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
 | 任务很大、很模糊、或都不匹配 | [clarify](../mozi-mode/playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
