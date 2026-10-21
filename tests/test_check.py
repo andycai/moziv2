@@ -168,5 +168,82 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
 
 
+LESSONS_HEAD = "# LESSONS\n\n## 条目\n\n"
+GOOD_LESSON = "- [2026-10-20｜缺陷] **删文件没改引用：** 删了 SOUL 忘了改链接 -> 删文件后跑一次全量自检 ｜ 执行者: check\n"
+
+
+class LessonsCheckTest(unittest.TestCase):
+    """`lessons` 项：条目格式与容量从「写在文档里」变成失败信号。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        build(self.root)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def write_lessons(self, body: str) -> None:
+        write(self.root / "docs/mozi/local/LESSONS.md", LESSONS_HEAD + body)
+
+    def assert_lessons_fails(self, fragment: str) -> None:
+        result = run(self.root, "lessons")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(fragment, result.stdout)
+
+    def test_good_entry_passes(self) -> None:
+        self.write_lessons(GOOD_LESSON)
+        result = run(self.root, "lessons")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_missing_executor_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON.replace(" ｜ 执行者: check", ""))
+        self.assert_lessons_fails("条目不符合格式")
+
+    def test_missing_arrow_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON.replace(" -> ", " 然后 "))
+        self.assert_lessons_fails("条目不符合格式")
+
+    def test_unknown_source_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON.replace("｜缺陷]", "｜运气不好]"))
+        self.assert_lessons_fails("来源 '运气不好' 不在闭集内")
+
+    def test_unknown_executor_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON.replace("执行者: check", "执行者: 提醒"))
+        self.assert_lessons_fails("执行者 '提醒' 不在闭集内")
+
+    def test_impossible_date_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON.replace("2026-10-20", "2026-13-45"))
+        self.assert_lessons_fails("不是合法日期")
+
+    def test_over_limit_entry_fails(self) -> None:
+        long_body = "现象与做法都写得很啰嗦" * 20
+        self.write_lessons(GOOD_LESSON.replace("删了 SOUL 忘了改链接", long_body))
+        self.assert_lessons_fails("超过 200")
+
+    def test_too_many_entries_fails(self) -> None:
+        self.write_lessons(GOOD_LESSON * 16)
+        self.assert_lessons_fails("超过 15；先合并相近条目")
+
+    def test_plain_bullets_and_code_examples_are_not_entries(self) -> None:
+        """说明性列表与代码块里的示例不参与判定，否则模板自己就会被判成格式错误。"""
+        self.write_lessons(
+            "- 同一类错误出现第二次才写。\n\n```markdown\n- [日期｜来源] **标题：** -> ｜ 执行者: 待办\n```\n"
+        )
+        result = run(self.root, "lessons")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_seed_cut_entries_are_ignored(self) -> None:
+        """seed:cut 块里的上游条目不进目标副本，也不参与判定。"""
+        self.write_lessons("<!-- seed:cut -->\n不是条目的上游内容\n<!-- /seed:cut -->\n")
+        result = run(self.root, "lessons")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_missing_lessons_file_is_not_judged(self) -> None:
+        (self.root / "docs/mozi/local/LESSONS.md").unlink(missing_ok=True)
+        result = run(self.root, "lessons")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

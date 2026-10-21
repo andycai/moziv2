@@ -403,9 +403,30 @@ def release_surface_problems(root: Path) -> list[str]:
         + playbook_contract_problems(root)
         + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
+        + lessons_contract_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
     )
+
+
+def lessons_contract_problems(root: Path) -> list[str]:
+    """`local/LESSONS.md` 里写死的来源与执行者取值必须与 `check.py` 的闭集一致。
+
+    旧条目把格式与容量写成散文，没有失败信号；现在校验器执行它，于是同一组取值
+    在模板与常量各有一份——两边各改一半就是静默失真，这里让不一致直接失败。
+    """
+    doc = root / "docs/mozi/local/LESSONS.md"
+    if not doc.is_file():
+        return []
+    text = doc.read_text(encoding="utf-8")
+    return [
+        f"docs/mozi/local/LESSONS.md 缺「{value}」或与常量 {constant} 不一致：{meaning}"
+        for value, constant, meaning in (
+            *((item, "LESSON_SOURCES", "来源闭集") for item in check_cli.LESSON_SOURCES),
+            *((item, "LESSON_EXECUTORS", "执行者闭集") for item in check_cli.LESSON_EXECUTORS),
+        )
+        if value not in text
+    ]
 
 
 def write(path: Path, text: str) -> None:
@@ -545,6 +566,13 @@ class ReleaseSurfaceTest(unittest.TestCase):
             "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、`description` ≤200 字。\n",
         )
         self.assertEqual(budget_statement_problems(self.root), [])
+
+    def test_lessons_closed_set_must_match_check_constants(self) -> None:
+        write(
+            self.root / "docs/mozi/local/LESSONS.md",
+            "# LESSONS\n\n来源为闭集：缺陷、更优做法 ｜ 执行者: <check|test|doc>\n",
+        )
+        self.assert_reports("缺「用户纠正」或与常量 LESSON_SOURCES 不一致")
 
     def test_broken_link_outside_knowledge_fails(self) -> None:
         write(self.root / "README.md", "# 演示\n\n见 [不存在](nope.md)。\n")

@@ -12,6 +12,7 @@
             的路径（`tests/`、`mozi.py`）——目标项目跑不动那些命令；`seed:cut` 标记块内的
             上游专有内容不算在内（`copy` 发布时会把它们剪掉），标记不配对则报错
   notes     Agent Note 的路径、状态、固定章节与取代标记
+  lessons   `local/LESSONS.md` 的条目格式、来源与执行者闭集、活跃条数与单条长度
 
 退出码：0 全部通过，1 存在违规，2 用法错误。
 """
@@ -63,6 +64,16 @@ LINK = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
 NOTE_NAME = re.compile(r"^(\d{4})-(\d{2})-(\d{2})-[a-z0-9][a-z0-9-]*\.md$")
 STATUS_LINE = re.compile(r"^Status: (proposed|implemented|rejected)( — .+)?$")
 ARCHIVED_LINE = re.compile(r"^Archived: (\d{4})-(\d{2})-(\d{2})$")
+
+# 目标项目自己的教训台账：格式与容量写在这里的文档里，由本脚本执行。
+LESSONS_PATH = "docs/mozi/local/LESSONS.md"
+LESSON_ENTRY = re.compile(
+    r"^- \[(\d{4})-(\d{2})-(\d{2})｜([^｜]+?)\] \*\*(.+?)\*\* (.+?) -> (.+?) ｜ 执行者: ([^｜]+)$"
+)
+LESSON_SOURCES = ("用户纠正", "命令失败", "缺陷", "更优做法", "用户偏好")
+LESSON_EXECUTORS = ("check", "test", "type", "doc", "无")
+LESSONS_MAX_ENTRIES = 15
+LESSON_MAX_CHARS = 200
 
 
 class Report:
@@ -327,10 +338,67 @@ def check_supersede_markers(path: Path, lines: list[str], rel: str, report: Repo
             report.fail("notes", f"{rel}:{line_no} 取代标记的范围说明必须含中文")
 
 
+def check_lessons(root: Path, report: Report) -> None:
+    """`local/LESSONS.md` 的条目形态与容量。
+
+    只判「看起来是条目」的行（`- [` 开头）：说明性列表不参与，免得把散文判成格式错误。
+    `seed:cut` 块内的上游条目按发布形态忽略。格式、来源与执行者取值、条数与长度
+    都写在 LESSONS.md 自己里，这里只是它的执行者。
+    """
+    path = root / LESSONS_PATH
+    if not path.is_file():
+        return  # 目标项目可能还没接入知识层
+    report.ok("lessons", 1)
+    lines, problems = published_lines(path.read_text(encoding="utf-8"))
+    for problem in problems:
+        report.fail("lessons", f"{LESSONS_PATH} {problem}")
+    entries = 0
+    in_code = False
+    for line_no, line in lines:
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or not stripped.startswith("- ["):
+            continue
+        entries += 1
+        where = f"{LESSONS_PATH}:{line_no}"
+        match = LESSON_ENTRY.match(stripped)
+        if not match:
+            report.fail(
+                "lessons",
+                f"{where} 条目不符合格式："
+                "- [YYYY-MM-DD｜来源] **标题：** 现象 -> 做法 ｜ 执行者: <check|test|type|doc|无>",
+            )
+            continue
+        year, month, day, source = match.group(1), match.group(2), match.group(3), match.group(4)
+        try:
+            date(int(year), int(month), int(day))
+        except ValueError:
+            report.fail("lessons", f"{where} 日期 {year}-{month}-{day} 不是合法日期")
+        if source not in LESSON_SOURCES:
+            report.fail("lessons", f"{where} 来源 '{source}' 不在闭集内：{'、'.join(LESSON_SOURCES)}")
+        executor = match.group(8)
+        if executor not in LESSON_EXECUTORS:
+            report.fail(
+                "lessons",
+                f"{where} 执行者 '{executor}' 不在闭集内：{'、'.join(LESSON_EXECUTORS)}",
+            )
+        if len(stripped) > LESSON_MAX_CHARS:
+            report.fail("lessons", f"{where} 条目 {len(stripped)} 字，超过 {LESSON_MAX_CHARS}")
+    if entries > LESSONS_MAX_ENTRIES:
+        report.fail(
+            "lessons",
+            f"{LESSONS_PATH} 活跃条目 {entries} 条，超过 {LESSONS_MAX_ENTRIES}；先合并相近条目",
+        )
+    report.ok("lessons", entries)
+
+
 CHECKS = {
     "links": check_links,
     "knowledge": check_knowledge,
     "notes": check_notes,
+    "lessons": check_lessons,
 }
 
 
