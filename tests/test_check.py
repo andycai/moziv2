@@ -19,12 +19,10 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().parents[1] / "docs/mozi/scripts/check.py"
 
 KNOWLEDGE = {
-    "SOUL.md": "# SOUL\n\n直接回应。\n",
-    "USER.md": "# 用户偏好\n\n- **文档语言：** 中文\n",
-    "MEMORY.md": "# MEMORY\n\n- **环境：** Python 3\n",
+    "MEMORY.md": "# MEMORY\n\n直接回应。\n\n- **环境：** Python 3\n",
     "ARCHITECTURE.md": "# 架构\n",
     "LESSONS.md": "# LESSONS\n\n条目格式见下文。\n",
-    "AGENTS.md": "# 代理初始化\n\n先读 [`SOUL.md`](SOUL.md)。\n",
+    "AGENTS.md": "# 代理初始化\n\n先读 [`MEMORY.md`](MEMORY.md)。\n",
 }
 
 NOTE_BODY = """# Agent Note: 建立自检闭环
@@ -92,8 +90,8 @@ class CheckTest(unittest.TestCase):
         self.assertIn("全部通过", result.stdout)
 
     def test_broken_link_fails(self) -> None:
-        write(self.root / "docs/mozi/AGENTS.md", "# 代理初始化\n\n先读 [`SOUL.md`](docs/mozi/SOUL.md)。\n")
-        self.assert_fails("SOUL.md", only="links")
+        write(self.root / "docs/mozi/AGENTS.md", "# 代理初始化\n\n先读 [`缺失.md`](docs/mozi/缺失.md)。\n")
+        self.assert_fails("缺失.md", only="links")
 
     def test_absolute_link_is_not_a_failure(self) -> None:
         write(self.root / "docs/mozi/AGENTS.md", "# 代理初始化\n\n见 <https://example.com>。\n")

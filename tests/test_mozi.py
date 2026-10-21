@@ -113,7 +113,7 @@ class PublishTest(unittest.TestCase):
 
     def test_copy_conflict_keeps_target(self) -> None:
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        local = self.target / "docs/mozi/USER.md"
+        local = self.target / "docs/mozi/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
         conflict = run("copy", "-t", str(self.target))
         self.assertEqual(conflict.returncode, 1)
@@ -122,11 +122,11 @@ class PublishTest(unittest.TestCase):
 
     def test_copy_force_overwrites(self) -> None:
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
-        local = self.target / "docs/mozi/USER.md"
+        local = self.target / "docs/mozi/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
         forced = run("copy", "-t", str(self.target), "--force")
         self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
-        self.assertEqual(local.read_bytes(), (REPO / "docs/mozi/USER.md").read_bytes())
+        self.assertEqual(local.read_bytes(), (REPO / "docs/mozi/MEMORY.md").read_bytes())
 
     def test_unlink_removes_only_own_links(self) -> None:
         self.assertEqual(run("link", "-t", str(self.target)).returncode, 0)
@@ -235,14 +235,14 @@ class SurfaceTest(unittest.TestCase):
         return relatives
 
     def test_declared_files_pass(self) -> None:
-        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
-        relatives = self.declare("docs/mozi/SOUL.md")
+        (self.knowledge / "ARCHITECTURE.md").write_text("# 架构\n", encoding="utf-8")
+        relatives = self.declare("docs/mozi/ARCHITECTURE.md")
         self.assertEqual(mozi_cli.undeclared_knowledge_files(relatives), [])
 
     def test_undeclared_file_is_reported(self) -> None:
-        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
+        (self.knowledge / "ARCHITECTURE.md").write_text("# 架构\n", encoding="utf-8")
         (self.knowledge / "EXTRA.md").write_text("# 额外\n", encoding="utf-8")
-        relatives = self.declare("docs/mozi/SOUL.md")
+        relatives = self.declare("docs/mozi/ARCHITECTURE.md")
         problems = mozi_cli.undeclared_knowledge_files(relatives)
         self.assertEqual(problems, ["未声明的知识文件：docs/mozi/EXTRA.md"])
 
@@ -261,8 +261,8 @@ class SurfaceTest(unittest.TestCase):
 
     def test_status_fails_on_undeclared_file(self) -> None:
         """目标完全同步、只是清单漏了一项：status 仍必须失败。"""
-        (self.knowledge / "SOUL.md").write_text("# SOUL\n", encoding="utf-8")
-        self.declare("docs/mozi/SOUL.md")
+        (self.knowledge / "ARCHITECTURE.md").write_text("# 架构\n", encoding="utf-8")
+        self.declare("docs/mozi/ARCHITECTURE.md")
         quiet = argparse.Namespace(target=str(self.target), dry_run=False, force=False)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mozi_cli.cmd_copy(quiet), 0)

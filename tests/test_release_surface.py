@@ -218,9 +218,9 @@ def write(path: Path, text: str) -> None:
 
 def build(root: Path) -> None:
     """造一棵最小的合法发布树。"""
-    write(root / "docs/mozi/SOUL.md", "# SOUL\n\n直接回应。\n")
+    write(root / "docs/mozi/MEMORY.md", "# MEMORY\n\n直接回应。\n")
     write(root / "skills/demo/SKILL.md", SKILL_OK)
-    write(root / "README.md", "# 演示\n\n见 [`SOUL.md`](docs/mozi/SOUL.md)。\n")
+    write(root / "README.md", "# 演示\n\n见 [`MEMORY.md`](docs/mozi/MEMORY.md)。\n")
 
 
 class ReleaseSurfaceTest(unittest.TestCase):
@@ -303,7 +303,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """发布出去的文档链接到记录：源仓库里通得过，到了目标项目就是断链。"""
         record = self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-x.md"
         write(record, "# Agent Note: 示例\n\nStatus: implemented\n")
-        write(self.root / "docs/mozi/SOUL.md", "# SOUL\n\n见 [记录](agent-notes/implemented/process/2026-10-20-x.md)。\n")
+        write(self.root / "docs/mozi/MEMORY.md", "# MEMORY\n\n见 [记录](agent-notes/implemented/process/2026-10-20-x.md)。\n")
         self.assert_reports("链接到 Agent Note 记录")
 
 
