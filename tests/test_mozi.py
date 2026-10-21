@@ -202,7 +202,8 @@ class PublishTest(unittest.TestCase):
         local.write_text("目标本地改写\n", encoding="utf-8")
         second = run("copy", "-t", str(self.target))
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
-        self.assertIn("seeded 本地保留 5 项", second.stdout)
+        seeded = len(json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))["seeded"])
+        self.assertIn(f"seeded 本地保留 {seeded} 项", second.stdout)
         self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
 
     def test_copy_force_overwrites_seeded(self) -> None:

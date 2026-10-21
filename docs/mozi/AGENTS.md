@@ -2,9 +2,10 @@
 
 执行任何操作前，按以下顺序加载项目知识：
 
-1. [`local/MEMORY.md`](local/MEMORY.md)（含沟通人格与用户偏好）
-2. [`local/ARCHITECTURE.md`](local/ARCHITECTURE.md)
-3. [`local/LESSONS.md`](local/LESSONS.md)
+1. [`local/USER.md`](local/USER.md)（沟通人格与用户偏好）
+2. [`local/MEMORY.md`](local/MEMORY.md)（环境事实、工具怪癖、工作约定）
+3. [`local/ARCHITECTURE.md`](local/ARCHITECTURE.md)
+4. [`local/LESSONS.md`](local/LESSONS.md)
 
 `local/` 下的文件归本项目所有：模板随 `copy` 只写一遍，之后由你改写，上游不再覆盖。`local/` 之外的 `docs/mozi/` 文件归上游所有，改动会在下次升级时被覆盖。
 
@@ -25,10 +26,10 @@
 
 ```bash
 python3 docs/mozi/scripts/check.py            # 全部检查
-python3 docs/mozi/scripts/check.py notes      # 只查 Agent Note
+python3 docs/mozi/scripts/check.py lessons    # 只查教训条目的形态与容量
 ```
 
-这里只写查什么，不重复阈值：链接可解析、正文不出现已移除的机制、Agent Note 的路径与固定章节。
+这里只写查什么，不重复阈值：链接可解析、正文不出现已移除的机制、Agent Note 的路径与固定章节、`local/LESSONS.md` 的条目格式与容量。
 
 脚本随知识层发布，所以它只判随发布到达目标项目的那棵树（`docs/mozi/`）。目标项目里同名的 `manifest.json`、`skills/` 与根文档归目标项目自己，脚本不判——判它们只会产生误报。
 

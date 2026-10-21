@@ -33,6 +33,7 @@
   "seeded": [
     "AGENTS.md",
     "CLAUDE.md",
+    "docs/mozi/local/USER.md",
     "docs/mozi/local/ARCHITECTURE.md",
     "docs/mozi/local/MEMORY.md",
     "docs/mozi/local/LESSONS.md"

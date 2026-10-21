@@ -25,8 +25,7 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 
 目标项目看到的版本与最低兼容版本（`version` / `min_compatible`）同样来自清单，`migrate` 用它们列出会变更的文件、冲突与需人工处理的项目。
 
-
-`manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，内容不同即 `differs`；`copy` 默认按 `fail` 报冲突，确认丢弃本地改动时才用 `--strategy=overwrite`。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`，以及 `docs/mozi/local/` 下的 `ARCHITECTURE.md`、`MEMORY.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入。目标项目看到一个 `local/` 目录就知道「这里归我改」，不用先读文档。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。`retired` 列出已退役的旧位置，`copy` 会把目标上的旧副本删掉，`status` 则把残留报成错误（退出 1）提示去跑一次 `copy`。
+`manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，内容不同即 `differs`；`copy` 默认按 `fail` 报冲突，确认丢弃本地改动时才用 `--strategy=overwrite`。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`，以及 `docs/mozi/local/` 下的 `USER.md`、`MEMORY.md`、`ARCHITECTURE.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入。目标项目看到一个 `local/` 目录就知道「这里归我改」，不用先读文档。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。`retired` 列出已退役的旧位置，`copy` 会把目标上的旧副本删掉，`status` 则把残留报成错误（退出 1）提示去跑一次 `copy`。
 
 目标目录按 harness 选：Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。
 
@@ -35,7 +34,7 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 ## 自检
 
 ```bash
-python3 docs/mozi/scripts/check.py     # 知识层：链接、已移除机制、Agent Note 形态
+python3 docs/mozi/scripts/check.py     # 知识层：链接、已移除机制、Agent Note 形态、教训条目
 python3 mozi.py doctor -t <目标目录>    # 发布诊断：清单、技能树、链接（含 sibling 死链）、知识层、check.py
 python3 mozi.py status -t <目标目录>    # 发布面：清单与知识文件双向一致 + 目标漂移 + profile
 python3 -m unittest discover -s tests  # 自检器与发布器的行为
@@ -43,7 +42,7 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 
 `check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面契约在本仓库侧执行：清单与文件双向一致、profile 定义与 sibling 依赖由 `mozi.py status` / `doctor` 判，技能 frontmatter、行数预算、playbook 契约（不适用 / 完成判据 / 证据）与根文档链接由 `tests/test_release_surface.py` 判。
 
-只留在文字里的规则不被脚本校验：`local/LESSONS.md` 的条目格式与容量由写的人保证，因为校验空壳的成本高于它拦住的错误。
+`local/LESSONS.md` 的条目格式、来源与执行者闭集、活跃条数与单条长度也由 `check.py` 的 `lessons` 项执行——这套契约原本只写在文档里，靠写的人自觉；校验器把它变成了失败信号。仍然只留在文字里的，是「什么时候写」这类需要人的判断：条目值不值得写、该不该合并，复审时看。
 
 ## 目录
 
@@ -52,7 +51,7 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 | `skills/mozi-mode/` | 工作流库：路由、原则、playbook（模式技能复用其 playbook） |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`、`scripts/`，归上游所有 |
-| `docs/mozi/local/` | 目标项目自己的知识库：ARCHITECTURE、MEMORY、LESSONS，只写一遍，之后归目标项目改 |
+| `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：proposed / implemented / rejected / archived |
 | `docs/mozi/scripts/check.py` | 知识层自检入口（随知识层发布） |
 | `mozi.py` | 发布器：`link` / `copy` / `unlink` / `status` / `doctor` / `migrate`；`status` 同时是发布面的门禁 |
