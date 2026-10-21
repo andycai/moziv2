@@ -1,0 +1,15 @@
+# 路由回归集：请求<TAB>期望 playbook（文件名，不带 .md）
+# 每个 playbook 至少一条；请求不得重复。新增 playbook 时必须加用例，否则测试失败。
+登录后偶发闪退，日志里有 NullReferenceException	bug-fix
+给设置页加一个「深色模式」开关	feature
+这个项目的发布流程是怎么实现的？	investigate
+帮我看看这堆改动能不能合	review
+加载时间从 3 秒要压到 1 秒以内	hillclimb
+把 PlayerController 里的输入处理拆成单独类，行为不变	refactor
+把现在这半截工作交给下一个会话	handoff
+接手一个没做完的分支，先把现状摸清	session-pickup
+帮我整理一下这些改动，拆成两个 commit	commit
+这个空指针错误我上个月修过一次，现在又出现了	correct
+改完触发表后，怎么验证请求会落到对的 playbook？	eval
+我想让项目更专业一点，不知道从哪开始	clarify
+给仓库加一个针对 Godot 的技能	authoring-a-skill

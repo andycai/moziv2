@@ -230,12 +230,53 @@ def budget_literal_problems(root: Path) -> list[str]:
     return problems
 
 
+def routing_case_problems(root: Path) -> list[str]:
+    """路由回归集：每个 playbook 至少一条用例，用例指向真实文件，请求不重复。
+
+    只判 mozi-mode：它是唯一的工作流库，模式技能按设计不带自己的 playbook。
+    新增 playbook 时忘记加用例就失败——维护成本刻意可见，不让测试去猜语义。
+    目标项目里没有技能源树时无可判对象。
+    """
+    playbooks = root / "skills/mozi-mode/playbooks"
+    if not playbooks.is_dir():
+        return []
+    on_disk = {path.stem for path in playbooks.glob("*.md")}
+    case_file = root / "tests/routing_cases.tsv"
+    if not case_file.is_file():
+        return ["tests/routing_cases.tsv 不存在：每个 playbook 都需要一条路由用例"]
+    problems: list[str] = []
+    requests: dict[str, int] = {}
+    covered: set[str] = set()
+    rel = relative(case_file, root)
+    for line_no, line in enumerate(case_file.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 2:
+            problems.append(f"{rel}:{line_no} 必须是「请求<TAB>期望 playbook」两列")
+            continue
+        request, expected = (part.strip() for part in parts)
+        if expected not in on_disk:
+            problems.append(f"{rel}:{line_no} 指向不存在的 playbook：{expected}.md")
+            continue
+        if request in requests:
+            problems.append(f"{rel}:{line_no} 请求重复（首次在第 {requests[request]} 行）：{request}")
+            continue
+        requests[request] = line_no
+        covered.add(expected)
+    problems += [
+        f"playbook 没有路由用例：skills/mozi-mode/playbooks/{name}.md" for name in sorted(on_disk - covered)
+    ]
+    return problems
+
+
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
     return (
         skill_problems(root)
         + budget_literal_problems(root)
         + playbook_index_problems(root)
+        + routing_case_problems(root)
         + cross_skill_playbook_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
@@ -254,6 +295,7 @@ def build(root: Path) -> None:
     write(root / "README.md", "# 演示\n\n见 [`MEMORY.md`](docs/mozi/MEMORY.md)。\n")
 
 
+
 class ReleaseSurfaceTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -267,6 +309,26 @@ class ReleaseSurfaceTest(unittest.TestCase):
         problems = release_surface_problems(self.root)
         self.assertTrue(problems, "期望至少一条违规，实际没有")
         self.assertIn(fragment, "\n".join(problems))
+
+    def test_playbook_without_routing_case_fails(self) -> None:
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "tests/routing_cases.tsv", "")
+        self.assert_reports("playbook 没有路由用例：skills/mozi-mode/playbooks/bug-fix.md")
+
+    def test_routing_case_to_missing_playbook_fails(self) -> None:
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "tests/routing_cases.tsv", "修 bug\tghost\n")
+        self.assert_reports("指向不存在的 playbook：ghost.md")
+
+    def test_duplicate_routing_request_fails(self) -> None:
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "tests/routing_cases.tsv", "修 bug\tbug-fix\n修 bug\tbug-fix\n")
+        self.assert_reports("请求重复")
+
+    def test_covered_playbook_passes(self) -> None:
+        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", "# 修 bug\n")
+        write(self.root / "tests/routing_cases.tsv", "# 说明\n修 bug\tbug-fix\n")
+        self.assertEqual(release_surface_problems(self.root), [])
 
     def test_valid_tree_has_no_problems(self) -> None:
         self.assertEqual(release_surface_problems(self.root), [])
