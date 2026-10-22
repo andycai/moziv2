@@ -10,7 +10,7 @@ skills/ 顶层平铺后技能只增不减，工作流技能（mozi-mode 及其�
 
 ## 决策
 
-技能树加一层分类目录：技能一律放 `skills/<分类>/<技能>/SKILL.md`，本期分类为 `mozi`（工作流库）、`game`（模式技能）、`unity` 与 `office`（外来技能）。发布器按分类发现技能，`link` 在目标 `skills/` 下镜像同样的层级，`status`/`doctor`/`unlink` 按镜像路径比对；跨技能 playbook 引用从 `../<skill>/playbooks/…` 改为 `../../<分类>/<技能>/playbooks/…`，源树与目标树解析到同一路径，sibling 死链检查随镜像路径判定。profile 仍用技能名（叶子名）：`all` 覆盖全部技能（合同强制），unity profile 并入 unity-cli、unity-pipeline、ui-ugui；office 技能只进 `all`。发布版本升到 4.2.0——目标侧链接布局变了，已接入的目标需要重跑 `link`。
+技能树加一层分类目录：技能一律放 `skills/<分类>/<技能>/SKILL.md`，本期分类为 `mozi`（工作流库）、`game`（模式技能）、`unity` 与 `office`（外来技能）。发布器按分类发现技能，`link` 在目标 `skills/` 下镜像同样的层级，`status`/`doctor`/`unlink` 按镜像路径比对；跨技能 playbook 引用从 `../<skill>/playbooks/…` 改为 `../../<分类>/<技能>/playbooks/…`，源树与目标树解析到同一路径，sibling 死链检查随镜像路径判定。profile 仍用技能名（叶子名）：`all` 覆盖全部技能（合同强制），unity profile 并入 unity-cli、unity-pipeline、ui-ugui；office 技能进 `all`，并按用户决定（2026-10-22）并入 unity 与 skynet profile——文档处理技能随每个完整工作区 bundle 一起发布。发布版本升到 4.2.0——目标侧链接布局变了，已接入的目标需要重跑 `link`（profile 扩充另计 4.2.1）。
 
 vendored 界线：`skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本，不改写上游内容；`tests/test_release_surface.py` 以 `VENDORED_CATEGORIES` 豁免这两个分类的行数、description 预算与发布泄漏检查（上游文档里的 `tests/` 等字面量指上游项目自己的路径），frontmatter 名一致、入口存在与相对链接完整性仍全树检查。
 
