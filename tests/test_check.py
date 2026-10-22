@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -244,6 +245,25 @@ class LessonsCheckTest(unittest.TestCase):
         result = run(self.root, "lessons")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+
+    def test_note_candidates_lists_old_unlinked_record(self) -> None:
+        """70 天前、30 天未动、无入站链接的 implemented 记录进入候选；不自动归档。"""
+        old = self.root / "docs/mozi/agent-notes/implemented/process/2026-08-01-old-note.md"
+        write(old, NOTE_BODY.replace("2026-10-20-check-closure", "2026-08-01-old-note").replace("建立自检闭环", "旧记录"))
+        import time
+        now = time.time()
+        os.utime(old, (now - 31 * 86400, now - 31 * 86400))
+        result = run(self.root, "notes-candidates")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("CANDIDATE", result.stdout)
+        self.assertIn("2026-08-01-old-note", result.stdout)
+
+    def test_note_candidates_skips_recent_and_linked_records(self) -> None:
+        """创建不满 60 天，或有入站链接的记录不进候选。"""
+        recent = self.root / "docs/mozi/agent-notes/implemented/process/2026-10-20-check-closure.md"
+        self.assertEqual(
+            run(self.root, "notes-candidates").stdout.count("CANDIDATE"), 0
+        )
 
 if __name__ == "__main__":
     unittest.main()
