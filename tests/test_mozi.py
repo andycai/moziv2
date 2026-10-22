@@ -77,9 +77,9 @@ class PublishTest(unittest.TestCase):
         second = run("link", "-t", str(self.target))
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         self.assertIn("跳过", second.stdout)
-        linked = self.target / "skills/mozi-mode"
+        linked = self.target / "skills/mozi/mozi-mode"
         self.assertTrue(linked.is_symlink())
-        self.assertEqual(linked.resolve(), SKILLS / "mozi-mode")
+        self.assertEqual(linked.resolve(), SKILLS / "mozi/mozi-mode")
 
     def test_link_dry_run_writes_nothing(self) -> None:
         result = run("link", "-t", str(self.target), "--dry-run")
@@ -97,7 +97,7 @@ class PublishTest(unittest.TestCase):
         self.assertIn("unlink broken", result.stdout)
         self.assertIn("清理失效链接 1 项", result.stdout)
         self.assertFalse(broken.is_symlink())
-        self.assertEqual((skills / "mozi-mode").resolve(), SKILLS / "mozi-mode")
+        self.assertEqual((skills / "mozi/mozi-mode").resolve(), SKILLS / "mozi/mozi-mode")
 
     def test_link_dry_run_reports_broken_without_deleting(self) -> None:
         skills = self.target / "skills"
@@ -108,14 +108,15 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("would unlink broken", result.stdout)
         self.assertTrue(broken.is_symlink())
-        self.assertFalse((skills / "mozi-mode").exists())
+        self.assertFalse((skills / "mozi/mozi-mode").exists())
 
     def test_link_keeps_valid_foreign_links(self) -> None:
         skills = self.target / "skills"
         skills.mkdir(parents=True)
         elsewhere = Path(self._tmp.name) / "elsewhere"
         elsewhere.mkdir()
-        occupying = skills / "mozi-mode"
+        occupying = skills / "mozi/mozi-mode"
+        occupying.parent.mkdir(parents=True)
         occupying.symlink_to(elsewhere)
         result = run("link", "-t", str(self.target))
         self.assertEqual(result.returncode, 1)
@@ -153,13 +154,13 @@ class PublishTest(unittest.TestCase):
     def test_status_reports_broken_link(self) -> None:
         """目标上指向别处的已失效链接：status 报 broken，不再静默当成缺失之外的东西。"""
         self.publish()
-        broken = self.target / "skills/unity-mode"
+        broken = self.target / "skills/game/unity-mode"
         broken.unlink()
         broken.symlink_to(Path(self._tmp.name) / "no-such-checkout/skills/unity-mode")
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 1)
         self.assertIn("broken", status.stdout)
-        self.assertIn("skills/unity-mode", status.stdout)
+        self.assertIn("skills/game/unity-mode", status.stdout)
 
     def test_status_json_is_machine_readable(self) -> None:
         self.publish()
@@ -233,7 +234,7 @@ class PublishTest(unittest.TestCase):
         foreign.symlink_to(self._tmp.name)
         result = run("unlink", "-t", str(self.target))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse((self.target / "skills/mozi-mode").is_symlink())
+        self.assertFalse((self.target / "skills/mozi/mozi-mode").is_symlink())
         self.assertTrue(foreign.is_symlink())
 
     def test_unlink_without_skills_dir_is_noop(self) -> None:
@@ -443,38 +444,44 @@ class ProfileTest(unittest.TestCase):
 
     def linked(self) -> list[str]:
         skills = self.target / "skills"
-        return sorted(path.name for path in skills.iterdir() if path.is_symlink()) if skills.is_dir() else []
+        if not skills.is_dir():
+            return []
+        return sorted(path.relative_to(skills).as_posix() for path in skills.rglob("*") if path.is_symlink())
 
     def test_core_links_only_mozi_mode(self) -> None:
         result = run("link", "-t", str(self.target), "--profile", "core")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(self.linked(), ["mozi-mode"])
+        self.assertEqual(self.linked(), ["mozi/mozi-mode"])
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
         self.assertIn("profile: core", status.stdout)
 
     def test_mode_profiles_carry_shared_skill(self) -> None:
+        sources = mozi_cli.skill_sources()
         for profile, mode in (("unity", "unity-mode"), ("skynet", "skynet-mode")):
             with self.subTest(profile=profile):
                 target = Path(self._tmp.name) / profile
                 result = run("link", "-t", str(target), "--profile", profile)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                linked = sorted(path.name for path in (target / "skills").iterdir())
-                self.assertEqual(linked, sorted(["mozi-mode", mode]))
+                skills = target / "skills"
+                linked = sorted(path.relative_to(skills).as_posix() for path in skills.rglob("*") if path.is_symlink())
+                self.assertEqual(linked, sorted(sources[name].as_posix() for name in mozi_cli.load_manifest().profiles[profile]))
                 status = run("status", "-t", str(target), "--format", "json")
                 payload = json.loads(status.stdout)
                 self.assertEqual(payload["dead_links"], [])
                 # 依赖经 sibling 链接解析：模式技能的触发表必须真能打开
-                self.assertTrue((target / "skills" / mode / "SKILL.md").is_file())
-                self.assertTrue((target / "skills" / "mozi-mode/playbooks/bug-fix.md").is_file())
+                self.assertTrue((target / "skills" / sources[mode] / "SKILL.md").is_file())
+                self.assertTrue((target / "skills" / "mozi/mozi-mode/playbooks/bug-fix.md").is_file())
 
     def test_switching_profile_prunes_own_links(self) -> None:
         self.assertEqual(run("link", "-t", str(self.target), "--profile", "unity").returncode, 0)
         result = run("link", "-t", str(self.target), "--profile", "core")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("清理 profile 外链接 1 项", result.stdout)
-        self.assertEqual(self.linked(), ["mozi-mode"])
+        manifest = mozi_cli.load_manifest()
+        pruned = len(set(manifest.profiles["unity"]) - set(manifest.profiles["core"]))
+        self.assertIn(f"清理 profile 外链接 {pruned} 项", result.stdout)
+        self.assertEqual(self.linked(), ["mozi/mozi-mode"])
 
     def test_switching_profile_keeps_foreign_links(self) -> None:
         skills = self.target / "skills"
@@ -502,18 +509,18 @@ class ProfileGuardTest(unittest.TestCase):
         self.base = Path(self._tmp.name).resolve()
         self.root = self.base / "checkout"
         self.target = self.base / "target"
-        (self.root / "skills/mozi-mode").mkdir(parents=True)
-        (self.root / "skills/mozi-mode/SKILL.md").write_text(
+        (self.root / "skills/wf/mozi-mode").mkdir(parents=True)
+        (self.root / "skills/wf/mozi-mode/SKILL.md").write_text(
             "---\nname: mozi-mode\ndescription: 工作流库。\n---\n\n# mozi-mode\n", encoding="utf-8"
         )
-        (self.root / "skills/demo-mode").mkdir()
-        (self.root / "skills/demo-mode/SKILL.md").write_text(
+        (self.root / "skills/mode/demo-mode").mkdir(parents=True)
+        (self.root / "skills/mode/demo-mode/SKILL.md").write_text(
             "---\nname: demo-mode\ndescription: 模式技能。\n---\n\n# demo-mode\n\n"
-            "| 修复 | [bug-fix](../mozi-mode/playbooks/bug-fix.md) |\n",
+            "| 修复 | [bug-fix](../../wf/mozi-mode/playbooks/bug-fix.md) |\n",
             encoding="utf-8",
         )
-        (self.root / "skills/mozi-mode/playbooks").mkdir()
-        (self.root / "skills/mozi-mode/playbooks/bug-fix.md").write_text(
+        (self.root / "skills/wf/mozi-mode/playbooks").mkdir()
+        (self.root / "skills/wf/mozi-mode/playbooks/bug-fix.md").write_text(
             "# 修复\n\n适用于：演示。\n\n不适用：无 → 其他。\n完成判据：演示。\n证据：输出。\n", encoding="utf-8"
         )
         (self.root / "manifest.json").write_text(
@@ -577,7 +584,7 @@ class ProfileGuardTest(unittest.TestCase):
                 argparse.Namespace(target=str(self.target), dry_run=False, force=False, profile="all")
             )
         self.assertEqual(code, 0)
-        self.assertTrue((self.target / "skills/demo-mode/SKILL.md").is_file())
+        self.assertTrue((self.target / "skills/mode/demo-mode/SKILL.md").is_file())
 
 
 class ManifestTest(unittest.TestCase):
@@ -719,13 +726,13 @@ class RepoManifestTest(unittest.TestCase):
 
     def test_real_manifest_profiles_are_consistent(self) -> None:
         manifest = mozi_cli.load_manifest()
-        names = mozi_cli.discover_skills()
-        self.assertEqual(mozi_cli.profile_problems(manifest, names), [])
+        sources = mozi_cli.skill_sources()
+        self.assertEqual(mozi_cli.profile_problems(manifest, sources), [])
         self.assertEqual(sorted(manifest.profiles), ["all", "core", "skynet", "unity"])
         self.assertEqual(manifest.profiles["core"], ["mozi-mode"])
         for profile in ("unity", "skynet"):
             self.assertIn("mozi-mode", manifest.profiles[profile])
-        self.assertEqual(set(manifest.profiles["all"]), set(names))
+        self.assertEqual(set(manifest.profiles["all"]), set(sources))
 
     def test_real_manifest_declares_runtime_directories(self) -> None:
         """`.mozi/` 下的工作目录必须由清单声明：交接与产物落在目标项目的目录里。"""
@@ -750,12 +757,12 @@ class RepoManifestTest(unittest.TestCase):
             version="4.0.0",
             profiles={"core": ["mozi-mode"], "unity": ["unity-mode"], "all": ["mozi-mode", "unity-mode", "skynet-mode"]},
         )
-        problems = mozi_cli.profile_problems(manifest, mozi_cli.discover_skills())
+        problems = mozi_cli.profile_problems(manifest, mozi_cli.skill_sources())
         self.assertIn("profile unity 的 unity-mode 依赖 mozi-mode，但 profile 未包含它（会留下 sibling 死链）", problems)
 
     def test_profile_missing_all_coverage_is_reported(self) -> None:
         manifest = mozi_cli.Manifest(managed=[], seeded=[], retired=[], profiles={"all": ["mozi-mode"]})
-        problems = mozi_cli.profile_problems(manifest, mozi_cli.discover_skills())
+        problems = mozi_cli.profile_problems(manifest, mozi_cli.skill_sources())
         self.assertTrue(any("profile all 未包含技能：unity-mode" in item for item in problems), problems)
 
 
@@ -802,9 +809,9 @@ class DoctorTest(unittest.TestCase):
 
     def test_dead_link_fails(self) -> None:
         self.publish()
-        link = self.target / "skills/mozi-mode"
+        link = self.target / "skills/mozi/mozi-mode"
         link.unlink()
-        link.symlink_to(Path(self._tmp.name) / "gone/skills/mozi-mode")
+        link.symlink_to(Path(self._tmp.name) / "gone/skills/mozi/mozi-mode")
         result = self.doctor()
         self.assertEqual(result.returncode, 1)
         self.assertIn("是失效链接", result.stdout)
@@ -812,16 +819,19 @@ class DoctorTest(unittest.TestCase):
     def test_missing_skill_link_fails(self) -> None:
         """删掉共享的 mozi-mode 后剩下的集合不对应任何 profile。"""
         self.publish()
-        (self.target / "skills/mozi-mode").unlink()
+        (self.target / "skills/mozi/mozi-mode").unlink()
         result = self.doctor()
         self.assertEqual(result.returncode, 1)
         self.assertIn("profile: custom", result.stdout)
-        self.assertIn("FAIL 技能链接: skills/mozi-mode 缺失", result.stdout)
+        self.assertIn("FAIL 技能链接: skills/mozi/mozi-mode 缺失", result.stdout)
 
     def test_subset_matching_a_profile_is_not_drift(self) -> None:
-        """删掉 unity-mode 后剩下的正好是 skynet profile：这是合法的接入状态，不是漂移。"""
+        """删掉 skynet 之外的技能后剩下的正好是 skynet profile：这是合法的接入状态，不是漂移。"""
         self.publish()
-        (self.target / "skills/unity-mode").unlink()
+        manifest = mozi_cli.load_manifest()
+        sources = mozi_cli.skill_sources()
+        for name in set(manifest.profiles["all"]) - set(manifest.profiles["skynet"]):
+            (self.target / "skills" / sources[name]).unlink()
         result = self.doctor()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("目标 profile: skynet", result.stdout)
@@ -838,14 +848,14 @@ class DoctorTest(unittest.TestCase):
     def test_sibling_dead_link_fails(self) -> None:
         """目标上有 unity-mode 但没有 mozi-mode：触发表全是死链。"""
         self.publish()
-        (self.target / "skills/mozi-mode").unlink()
+        (self.target / "skills/mozi/mozi-mode").unlink()
         result = self.doctor()
         self.assertEqual(result.returncode, 1)
         self.assertIn("sibling 死链", result.stdout)
 
     def test_foreign_skill_link_fails(self) -> None:
         self.publish()
-        entry = self.target / "skills/mozi-mode"
+        entry = self.target / "skills/mozi/mozi-mode"
         entry.unlink()
         elsewhere = Path(self._tmp.name) / "elsewhere"
         elsewhere.mkdir()
@@ -938,8 +948,8 @@ class SurfaceTest(unittest.TestCase):
         self.root = self.base / "checkout"
         self.target = self.base / "target"
         self.knowledge = self.root / "docs/mozi"
-        (self.root / "skills/demo").mkdir(parents=True)
-        (self.root / "skills/demo/SKILL.md").write_text("---\nname: demo\ndescription: 示例。\n---\n\n# demo\n", encoding="utf-8")
+        (self.root / "skills/misc/demo").mkdir(parents=True)
+        (self.root / "skills/misc/demo/SKILL.md").write_text("---\nname: demo\ndescription: 示例。\n---\n\n# demo\n", encoding="utf-8")
         self.knowledge.mkdir(parents=True)
         self._patched = {
             "ROOT": mozi_cli.ROOT,

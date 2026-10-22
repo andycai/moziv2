@@ -27,9 +27,11 @@
 - **清单合同：** `manifest.json` 与 `docs/mozi/` 下的实际文件双向一致（漏声明与漂移各查一个方向），由 `mozi.py status` 判定；技能不进清单。清单分 `managed`（上游所有，比内容）与 `seeded`（目标项目所有，只比存在性）两组；`seeded` 的知识文件集中在 `docs/mozi/local/`，目标项目靠目录判断归属；seeded 条目里的 `seed:cut` 标记块是上游专有内容，`copy` 发布时剪掉；`retired` 列出退役的旧位置，`copy` 会清理目标上的旧副本。`directories` 列出发布后目标上必须存在的目录（`.mozi/artifacts`、`.mozi/handoff`）：`copy` 用 `mkdir -p` 建出，`status`/`doctor` 只比存在性，缺失或被文件占着才算漂移；目录内容归目标项目所有，上游不清理、不比内容。归属边界记在 Agent Note「清单分层」「发布出去的东西里不留仓库侧指令」「知识文件集中在 local/」「发布目录清单」中。
 - **检查权划分：** `docs/mozi/scripts/check.py` 随知识层发布，只判目标上 `docs/mozi/` 那棵树。技能源树与仓库根文档不在它的管辖范围内，只在墨子仓库成立的检查不写进这里。
 - **依赖方向：** 仓库侧检查复用 `check.py` 的 `link_failures`；反向不成立——`check.py` 看不到技能源树，不得为它添加检查项。
-- **技能复用结构：** 工作流 playbook 只在 `skills/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，触发表经 `../mozi-mode/playbooks/<name>.md` 跨技能引用。
-- **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 符号链接解析，单独 link 模式技能时其触发表全是死链。
-- **行数预算：** `SKILL.md` 与 playbook 的行数、`description` 的字符阈值写在 `skills/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
+- **技能复用结构：** 工作流 playbook 只在 `skills/mozi/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，触发表经 `../../mozi/mozi-mode/playbooks/<name>.md` 跨技能引用。
+- **技能分类布局：** 技能一律放在一层分类目录下（`skills/<分类>/<技能>/SKILL.md`）；`link` 在目标 `skills/` 下镜像同样的分类层级，跨技能引用用 `../../<分类>/<技能>/` 才能在源树与目标树解析到同一路径。
+- **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../../mozi/mozi-mode/…` 经 sibling 符号链接解析，单独 link 模式技能时其触发表全是死链。
+- **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本（来源见 Agent Note），不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这两个分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。
+- **行数预算：** `SKILL.md` 与 playbook 的行数、`description` 的字符阈值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。
 - **诊断入口：** `mozi.py doctor` 是发布状态唯一的只读诊断入口：清单、源技能树、目标链接与 sibling 死链、知识层漂移、目标上的 `check.py` 五组检查在同一个命令里聚合；`check.py` 仍是知识层形态的唯一权威，doctor 只调用它、不复制规则。退出码 0 通过 / 1 违规 / 2 用法错误。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status`、`doctor` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用——模式技能没有自己的 playbook，缺了 `mozi-mode` 就是死链；「边界」一节的互相说明不算依赖。

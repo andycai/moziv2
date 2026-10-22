@@ -10,7 +10,9 @@
   python3 mozi.py migrate -t <目标目录> --from <版本> --to <版本> --dry-run
   python3 mozi.py unlink -t <目标目录>
 
-技能是符号链接（源码只有一份，改源头即生效），落在目标的 `skills/` 子目录下；知识是
+技能是符号链接（源码只有一份，改源头即生效），按分类目录发现（skills/<分类>/<技能>/），
+并在目标的 `skills/` 下镜像同样的分类层级，sibling 相对引用（../../<分类>/<技能>/…）才能在
+源树与目标树解析到同一路径；知识是
 真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
 checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 
@@ -70,9 +72,9 @@ NOTE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$")
 SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-# 技能树里对共享 playbook 的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md；
+# 技能树里对共享 playbook 的跨技能引用，如 ../../mozi/mozi-mode/playbooks/bug-fix.md；
 # 这是发布依赖（目标上经 sibling 符号链接解析），「边界」一节的互相说明不算
-SKILL_REF = re.compile(r"\]\(\.\./([a-z0-9][a-z0-9-]*)/playbooks/")
+SKILL_REF = re.compile(r"\]\(\.\./\.\./([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/playbooks/")
 
 STRATEGIES = ("fail", "preserve-local", "overwrite")
 
@@ -87,7 +89,7 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
   python3 mozi.py status -t .agents --format json
   python3 mozi.py link   -t .agents --profile core
   python3 mozi.py copy   -t ../目标项目
-  python3 mozi.py migrate -t ../目标项目 --from 4.0.0 --to 4.1.0 --dry-run
+  python3 mozi.py migrate -t ../目标项目 --from 4.1.0 --to 4.2.0 --dry-run
 
   doctor  只读诊断：清单、源技能树、目标链接与 sibling 死链、知识层漂移、check.py，
           逐条给路径、原因与建议动作；有违规退出 1
@@ -104,8 +106,8 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
 易错开关：
 
   --dry-run    只打印将要做的动作，不落盘（发布命令与 migrate 都接受；migrate 必须带）
-  --profile    技能 bundle：core = mozi-mode，unity/skynet = mozi-mode + 对应模式技能，
-               all = 全部；模式 profile 自动校验共享的 mozi-mode 在其组内
+  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / unity / skynet / all；
+               模式 profile 自动校验共享的 mozi-mode 在其组内，all 必须覆盖全部技能
   --strategy   fail | preserve-local | overwrite；默认 managed 用 fail、seeded 用
                preserve-local。overwrite 会丢掉目标本地改动，确认后才用
   --force      --strategy=overwrite 的兼容别名（会丢掉目标本地的改动）
@@ -132,24 +134,41 @@ class Manifest:
     profiles: dict[str, list[str]] = field(default_factory=dict)
 
 
-def discover_skills() -> list[str]:
-    """列出 skills/ 下可发布的技能条目名（目录须含 SKILL.md，或单个 .md 文件）。"""
+def skill_sources() -> dict[str, Path]:
+    """skills/ 下的可发布技能：{技能名: 相对 SKILLS_DIR 的路径}。
+
+    技能必须放在一层分类目录下：skills/<分类>/<技能>/SKILL.md，或单文件
+    skills/<分类>/<技能>.md。技能名取叶子名；跨分类重名直接报错——profile 与
+    sibling 引用都只用技能名，重名就无法判断指向谁。
+    """
     if not SKILLS_DIR.is_dir():
         raise ValueError(f"找不到技能目录 {SKILLS_DIR}")
-    names: list[str] = []
-    for entry in sorted(SKILLS_DIR.iterdir()):
-        if entry.name.startswith("."):
+    sources: dict[str, Path] = {}
+    for category in sorted(SKILLS_DIR.iterdir()):
+        if not category.is_dir() or category.name.startswith("."):
             continue
-        if entry.is_dir():
-            if (entry / "SKILL.md").is_file():
-                names.append(entry.name)
+        for entry in sorted(category.iterdir()):
+            if entry.name.startswith("."):
+                continue
+            if entry.is_dir():
+                if not (entry / "SKILL.md").is_file():
+                    continue
+                name, rel = entry.name, Path(category.name) / entry.name
+            elif entry.suffix == ".md":
+                name, rel = entry.stem, Path(category.name) / entry.name
             else:
-                print(f"skip: {entry} 缺少 SKILL.md，不当作技能", file=sys.stderr)
-        elif entry.suffix == ".md":
-            names.append(entry.name)
-    if not names:
+                continue
+            if name in sources:
+                raise ValueError(f"技能名重名：{name} 同时在 {sources[name]} 与 {rel}")
+            sources[name] = rel
+    if not sources:
         raise ValueError(f"{SKILLS_DIR} 下没有可发布的技能")
-    return names
+    return sources
+
+
+def discover_skills() -> list[str]:
+    """列出 skills/ 下可发布的技能名（skills/<分类>/<技能>/SKILL.md）。"""
+    return list(skill_sources())
 
 
 def frontmatter(text: str) -> dict[str, str] | None:
@@ -322,43 +341,41 @@ def undeclared_knowledge_files(*groups: list[Path]) -> list[str]:
     return problems
 
 
-def skill_dependencies(name: str) -> list[str]:
-    """技能树里 `../<skill>/...` 形式的跨技能引用：它们是发布后必须同行到达的依赖。"""
-    directory = SKILLS_DIR / name
+def skill_dependencies(rel: Path) -> list[tuple[str, str]]:
+    """技能树里 `../../<分类>/<技能>/playbooks/…` 形式的跨技能引用：发布后必须同行到达的依赖。"""
+    directory = SKILLS_DIR / rel
     if not directory.is_dir():
         return []
-    dependencies: set[str] = set()
+    dependencies: set[tuple[str, str]] = set()
     for path in sorted(directory.rglob("*.md")):
         if SKIP_PARTS.intersection(path.parts):
             continue
         dependencies.update(SKILL_REF.findall(path.read_text(encoding="utf-8")))
-    dependencies.discard(name)
-    return sorted(dependencies)
+    return sorted(pair for pair in dependencies if pair[1] != rel.name)
 
 
-def profile_problems(manifest: Manifest, names: list[str]) -> list[str]:
+def profile_problems(manifest: Manifest, sources: dict[str, Path]) -> list[str]:
     """profile 定义的自洽性：技能存在、共享依赖同组、all 覆盖全部、组不重复。"""
     if not manifest.profiles:
         return ["manifest.json 缺少 profiles 定义：link --profile 与 doctor 需要它"]
     problems: list[str] = []
-    known = set(names)
     if "all" not in manifest.profiles:
         problems.append("manifest.json 缺少 all profile")
     for name in sorted(manifest.profiles):
         skills = manifest.profiles[name]
         for skill in skills:
-            if skill not in known:
+            if skill not in sources:
                 problems.append(f"profile {name} 引用了不存在的技能：{skill}")
         for skill in skills:
-            if skill not in known:
+            if skill not in sources:
                 continue
-            for dependency in skill_dependencies(skill):
-                if dependency in known and dependency not in skills:
+            for _category, dependency in skill_dependencies(sources[skill]):
+                if dependency in sources and dependency not in skills:
                     problems.append(
                         f"profile {name} 的 {skill} 依赖 {dependency}，但 profile 未包含它（会留下 sibling 死链）"
                     )
     if "all" in manifest.profiles:
-        for skill in sorted(known - set(manifest.profiles["all"])):
+        for skill in sorted(set(sources) - set(manifest.profiles["all"])):
             problems.append(f"profile all 未包含技能：{skill}")
     seen: dict[frozenset[str], str] = {}
     for name in sorted(manifest.profiles):
@@ -383,29 +400,34 @@ def profile_skills(manifest: Manifest, name: str) -> list[str]:
     return discover_skills()
 
 
-def infer_profile(manifest: Manifest, target: Path, names: list[str]) -> str:
+def infer_profile(manifest: Manifest, target: Path, sources: dict[str, Path]) -> str:
     """从目标上指向本 checkout 的技能链接推断 profile；推断不出时返回 none/custom。"""
-    linked = {name for name in names if link_state(SKILLS_DIR / name, target / "skills" / name) == "same"}
+    linked = {
+        name
+        for name, rel in sources.items()
+        if link_state(SKILLS_DIR / rel, target / "skills" / rel) == "same"
+    }
     if not linked:
         return "none"
     if not manifest.profiles:
-        return "all" if linked == set(names) else "custom"
+        return "all" if linked == set(sources) else "custom"
     for name in sorted(manifest.profiles):
         if set(manifest.profiles[name]) == linked:
             return name
     return "custom"
 
 
-def dead_sibling_links(target: Path, skills: list[str]) -> list[str]:
-    """目标上已链接的技能，其 `../<skill>/` 依赖必须在目标 skills/ 里也有链接。"""
+def dead_sibling_links(target: Path, sources: dict[str, Path]) -> list[str]:
+    """目标上已链接的技能，其 `../../<分类>/<技能>/` 依赖必须在目标 skills/ 里也有链接。"""
     problems: list[str] = []
-    for name in skills:
-        if not (target / "skills" / name).exists():
+    for name, rel in sorted(sources.items()):
+        if not (target / "skills" / rel).exists():
             continue
-        for dependency in skill_dependencies(name):
-            if not (target / "skills" / dependency).exists():
+        for category, dependency in skill_dependencies(rel):
+            if not (target / "skills" / category / dependency).exists():
                 problems.append(
-                    f"skills/{name} 引用 ../{dependency}/，但目标上没有 skills/{dependency}（sibling 死链）"
+                    f"skills/{rel.as_posix()} 引用 ../../{category}/{dependency}/，"
+                    f"但目标上没有 skills/{category}/{dependency}（sibling 死链）"
                 )
     return problems
 
@@ -489,21 +511,33 @@ def link_state(source: Path, dest: Path) -> str:
     return "missing" if not dest.exists() else "foreign"
 
 
-def broken_links(directory: Path) -> list[str]:
-    """列出 directory 里失效的符号链接名（目标已不存在）；目录不存在时为空。"""
+def linked_entries(directory: Path) -> list[Path]:
+    """directory 下（含一层分类子目录）的符号链接，按相对路径排序返回。"""
     if not directory.is_dir():
         return []
-    return [path.name for path in sorted(directory.iterdir()) if path.is_symlink() and not path.exists()]
+    found: list[Path] = []
+    for entry in sorted(directory.iterdir()):
+        if entry.is_symlink():
+            found.append(Path(entry.name))
+        elif entry.is_dir() and not entry.name.startswith("."):
+            for path in sorted(entry.iterdir()):
+                if path.is_symlink():
+                    found.append(Path(entry.name) / path.name)
+    return found
+
+
+def broken_links(directory: Path) -> list[Path]:
+    """列出 directory 里（含一层分类子目录）失效的符号链接（目标已不存在）。"""
+    return [rel for rel in linked_entries(directory) if not (directory / rel).exists()]
 
 
 def clean_broken_links(directory: Path, dry_run: bool) -> int:
-    """删掉 directory 里失效的符号链接（目标已不存在）；有效链接一律不动，返回清理数。"""
+    """删掉 directory 里（含一层分类子目录）失效的符号链接；有效链接一律不动，返回清理数。"""
     if not directory.is_dir():
         return 0
     cleaned = 0
-    for dest in sorted(directory.iterdir()):
-        if not dest.is_symlink() or dest.exists():
-            continue
+    for rel in broken_links(directory):
+        dest = directory / rel
         print(f"{'would unlink broken' if dry_run else 'unlink broken'}: {dest}")
         if dry_run or remove_entry(dest):
             cleaned += 1
@@ -539,21 +573,22 @@ def report(
     return 0
 
 
-def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
+def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -> dict:
     """收集 status 的完整状态：人类输出与 JSON 共用同一份数据，规则只写一次。"""
-    profile = infer_profile(manifest, target, names)
-    expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(names)
+    profile = infer_profile(manifest, target, sources)
+    expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(sources)
     counts = {"same": 0, "missing": 0, "differs": 0, "foreign": 0, "broken": 0}
     skills: list[dict[str, str]] = []
     for name in expected:
-        state = link_state(SKILLS_DIR / name, target / "skills" / name)
+        rel = sources[name]
+        state = link_state(SKILLS_DIR / rel, target / "skills" / rel)
         counts[state] += 1
-        skills.append({"path": f"skills/{name}", "state": state, "ownership": "linked"})
-    for name in broken_links(target / "skills"):
-        if name in expected:
+        skills.append({"path": f"skills/{rel.as_posix()}", "state": state, "ownership": "linked"})
+    for rel in broken_links(target / "skills"):
+        if rel.name in expected:
             continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
         counts["broken"] += 1
-        skills.append({"path": f"skills/{name}", "state": "broken", "ownership": "linked"})
+        skills.append({"path": f"skills/{rel.as_posix()}", "state": "broken", "ownership": "linked"})
     knowledge: list[dict[str, str]] = []
     for rel in expand_all(manifest.managed):
         state = file_state(ROOT / rel, target / rel)
@@ -570,8 +605,8 @@ def collect_status(target: Path, manifest: Manifest, names: list[str]) -> dict:
     ]
     directory_drift = [row["path"] for row in directories if row["state"] != "present"]
     undeclared = undeclared_knowledge_files(manifest.managed, manifest.seeded)
-    dead = dead_sibling_links(target, expected)
-    manifest_problems = profile_problems(manifest, names) if manifest.profiles else []
+    dead = dead_sibling_links(target, sources)
+    manifest_problems = profile_problems(manifest, sources) if manifest.profiles else []
     actions: list[str] = []
     label = profile if profile in manifest.profiles else "all"
 
@@ -620,9 +655,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     """只读比对：逐条报状态，有漂移时退出码 1。"""
     fmt = getattr(args, "format", "text")
     try:
-        names = discover_skills()
+        sources = skill_sources()
         manifest = load_manifest()
-        payload = collect_status(Path(args.target).expanduser().resolve(), manifest, names)
+        payload = collect_status(Path(args.target).expanduser().resolve(), manifest, sources)
     except ValueError as exc:
         return fail(str(exc))
     if fmt == "json":
@@ -660,25 +695,26 @@ def cmd_link(args: argparse.Namespace) -> int:
     """把技能链到 <目标目录>/skills，使目标目录拥有自己的 skills 根。"""
     profile = getattr(args, "profile", None)
     try:
-        names = discover_skills()
+        sources = skill_sources()
         manifest = load_manifest()
         if profile is not None:
-            problems = profile_problems(manifest, names)
+            problems = profile_problems(manifest, sources)
             if problems:
                 raise ValueError("；".join(problems))
             skills = profile_skills(manifest, profile)
         else:
-            skills = names
+            skills = list(sources)
     except ValueError as exc:
         return fail(str(exc))
     target = Path(args.target).expanduser().resolve() / "skills"
     cleaned = clean_broken_links(target, args.dry_run)
     pruned = 0
     if profile is not None and target.is_dir():
-        for dest in sorted(target.iterdir()):
-            if dest.name in skills or not dest.is_symlink():
-                continue
-            if dest.resolve() != SKILLS_DIR / dest.name:
+        # 只清指向本 checkout、但不属于该 profile 的链接；按分类层级的预期位置逐个看
+        for name in sorted(set(sources) - set(skills)):
+            rel = sources[name]
+            dest = target / rel
+            if not dest.is_symlink() or dest.resolve() != SKILLS_DIR / rel:
                 continue
             print(f"{'would unlink (not in profile)' if args.dry_run else 'unlink (not in profile)'}: {dest}")
             if args.dry_run or remove_entry(dest):
@@ -688,8 +724,9 @@ def cmd_link(args: argparse.Namespace) -> int:
     conflicts: list[str] = []
     actioned = skipped = 0
     for name in skills:
-        source = SKILLS_DIR / name
-        dest = target / name
+        rel = sources[name]
+        source = SKILLS_DIR / rel
+        dest = target / rel
         state = link_state(source, dest)
         if state == "same":
             skipped += 1
@@ -706,6 +743,7 @@ def cmd_link(args: argparse.Namespace) -> int:
             continue
         print(f"{'would link' if args.dry_run else 'link'}: {dest} -> {source}")
         if not args.dry_run:
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest.symlink_to(source)
         actioned += 1
     return report("链接", conflicts, actioned, skipped, args.dry_run, cleaned, pruned=pruned)
@@ -718,8 +756,9 @@ def cmd_unlink(args: argparse.Namespace) -> int:
         print(f"done: 目标没有 skills 目录，无需解除：{target}")
         return 0
     removed = kept = 0
-    for dest in sorted(target.iterdir()):
-        if dest.is_symlink() and dest.resolve() == SKILLS_DIR / dest.name:
+    for rel in linked_entries(target):
+        dest = target / rel
+        if dest.resolve() == SKILLS_DIR / rel:
             print(f"{'would unlink' if args.dry_run else 'unlink'}: {dest}")
             if not args.dry_run and not remove_entry(dest):
                 continue
@@ -900,35 +939,42 @@ def cmd_copy(args: argparse.Namespace) -> int:
     )
 
 
-def source_skill_problems(names: list[str]) -> list[str]:
-    """源仓库技能结构：入口、frontmatter 名字与跨技能引用必须自洽。"""
+def source_skill_problems(sources: dict[str, Path]) -> list[str]:
+    """源仓库技能结构：分类层级、入口、frontmatter 名字与跨技能引用必须自洽。"""
     problems: list[str] = []
     if SKILLS_DIR.is_dir():
-        for entry in sorted(SKILLS_DIR.iterdir()):
-            if entry.is_dir() and not entry.name.startswith(".") and not (entry / "SKILL.md").is_file():
-                problems.append(f"skills/{entry.name} 缺少 SKILL.md，不会被发布")
-    for name in names:
-        entry = SKILLS_DIR / name
-        skill_file = entry if entry.is_file() else entry / "SKILL.md"
+        for category in sorted(SKILLS_DIR.iterdir()):
+            if not category.is_dir() or category.name.startswith("."):
+                continue
+            if (category / "SKILL.md").is_file():
+                problems.append(f"skills/{category.name} 直接放了 SKILL.md：技能必须放在一层分类目录下")
+            elif not any(
+                entry.is_dir() and (entry / "SKILL.md").is_file() or entry.suffix == ".md"
+                for entry in category.iterdir()
+                if not entry.name.startswith(".")
+            ):
+                problems.append(f"skills/{category.name} 下没有任何技能")
+    for name, rel in sorted(sources.items()):
+        skill_md = SKILLS_DIR / rel
+        skill_file = skill_md if skill_md.is_file() else skill_md / "SKILL.md"
         if not skill_file.is_file():
-            problems.append(f"skills/{name} 缺少 SKILL.md")
+            problems.append(f"skills/{rel.as_posix()} 缺少 SKILL.md")
             continue
         try:
-            rel = skill_file.relative_to(ROOT).as_posix()
+            shown = skill_file.relative_to(ROOT).as_posix()
         except ValueError:
-            rel = str(skill_file)
+            shown = str(skill_file)
         fields = frontmatter(skill_file.read_text(encoding="utf-8"))
         if fields is None:
-            problems.append(f"{rel} 缺少 frontmatter")
+            problems.append(f"{shown} 缺少 frontmatter")
         else:
-            expected_name = entry.name if entry.is_dir() else entry.stem
-            if fields.get("name") != expected_name:
-                problems.append(f"{rel} 的 name={fields.get('name')!r} 与技能名不一致")
+            if fields.get("name") != name:
+                problems.append(f"{shown} 的 name={fields.get('name')!r} 与技能名不一致")
             if not fields.get("description"):
-                problems.append(f"{rel} 缺少 description")
-        for dependency in skill_dependencies(name):
-            if not (SKILLS_DIR / dependency).exists():
-                problems.append(f"skills/{name} 引用了不存在的技能：{dependency}")
+                problems.append(f"{shown} 缺少 description")
+        for category, dependency in skill_dependencies(rel):
+            if not (SKILLS_DIR / category / dependency).exists():
+                problems.append(f"skills/{rel.as_posix()} 引用了不存在的技能：{category}/{dependency}")
     return problems
 
 
@@ -965,10 +1011,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         problems.append((area, message, advice))
 
     try:
-        names = discover_skills()
+        sources = skill_sources()
     except ValueError as exc:
-        names = []
-        problem("源技能", str(exc), "补上 skills/<name>/SKILL.md 后再发布")
+        sources = {}
+        problem("源技能", str(exc), "按 skills/<分类>/<技能>/SKILL.md 补上技能后再发布")
     try:
         manifest = load_manifest()
         managed_files = expand_all(manifest.managed)
@@ -985,7 +1031,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         problem("清单", "缺少最低兼容版本 min_compatible", "在 manifest.json 声明最低兼容版本")
     if manifest.profiles:
         infos.append(f"清单: schema {manifest.schema}，version {manifest.version}，profile {'/'.join(sorted(manifest.profiles))}")
-        for message in profile_problems(manifest, names):
+        for message in profile_problems(manifest, sources):
             problem("清单", message, "修好 profile 定义：技能存在、共享依赖同组、all 覆盖全部技能")
     else:
         problem("清单", "缺少 profiles 定义", "在 manifest.json 声明 core/unity/skynet/all")
@@ -1004,36 +1050,41 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for message in undeclared_knowledge_files(manifest.managed, manifest.seeded):
         problem("清单", message, "补进 manifest.json 或删除该文件")
 
-    for message in source_skill_problems(names):
+    for message in source_skill_problems(sources):
         problem("源技能", message, "修好 skills/ 源树后再发布")
     if not any(area == "源技能" for area, _, _ in problems):
-        infos.append(f"源技能: {len(names)} 个技能可发布")
+        infos.append(f"源技能: {len(sources)} 个技能可发布")
 
-    profile = infer_profile(manifest, target, names) if names else "none"
-    expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(names)
+    profile = infer_profile(manifest, target, sources) if sources else "none"
+    expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(sources)
     if profile in manifest.profiles:
         infos.append(f"目标 profile: {profile}")
     elif profile == "custom":
         problem("技能链接", "目标技能集合与任何 profile 不一致（profile: custom）", "用 link --profile 重新对齐")
     for name in expected:
-        state = link_state(SKILLS_DIR / name, target / "skills" / name)
+        rel = sources[name]
+        state = link_state(SKILLS_DIR / rel, target / "skills" / rel)
         if state == "same":
             continue
         if state == "missing":
             problem(
                 "技能链接",
-                f"skills/{name} 缺失",
+                f"skills/{rel.as_posix()} 缺失",
                 f"python3 mozi.py link -t {target} --profile {profile if profile in manifest.profiles else 'all'}",
             )
         elif state == "broken":
-            problem("技能链接", f"skills/{name} 是失效链接", "跑一次 link 清理，或手工删除")
+            problem("技能链接", f"skills/{rel.as_posix()} 是失效链接", "跑一次 link 清理，或手工删除")
         else:
-            problem("技能链接", f"skills/{name} 不是指向本 checkout 的链接（foreign）", "确认归属后加 --force 重新链接")
-    for name in broken_links(target / "skills"):
-        if name in expected:
+            problem(
+                "技能链接",
+                f"skills/{rel.as_posix()} 不是指向本 checkout 的链接（foreign）",
+                "确认归属后加 --force 重新链接",
+            )
+    for rel in broken_links(target / "skills"):
+        if rel.name in expected:
             continue
-        problem("技能链接", f"skills/{name} 是失效链接", "跑一次 link 清理，或手工删除")
-    for message in dead_sibling_links(target, expected):
+        problem("技能链接", f"skills/{rel.as_posix()} 是失效链接", "跑一次 link 清理，或手工删除")
+    for message in dead_sibling_links(target, sources):
         problem("技能链接", message, "把依赖技能一起链接（用 --profile）")
 
     for rel in managed_files:
@@ -1154,11 +1205,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if minimum is not None and source < minimum:
         manual.append(f"--from {args.from_version} 低于最低兼容版本 {manifest.min_compatible}：需要人工迁移")
     try:
-        names = discover_skills()
-        profile = infer_profile(manifest, target, names)
+        sources = skill_sources()
+        profile = infer_profile(manifest, target, sources)
         if profile == "custom":
             manual.append("目标技能链接与任何 profile 不一致：需人工确认后用 link --profile 对齐")
-        for message in dead_sibling_links(target, names):
+        for message in dead_sibling_links(target, sources):
             manual.append(message)
     except ValueError as exc:
         manual.append(str(exc))

@@ -33,13 +33,17 @@ SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
 # 预算数值的发布位置：技能随 link 发布，目标项目看不到仓库侧测试，
 # 「见常量」在那里等于没给数值。数值写进这份文档，由下面的检查核对它与常量一致。
-BUDGET_DOC = "skills/mozi-mode/playbooks/authoring-a-skill.md"
+BUDGET_DOC = "skills/mozi/mozi-mode/playbooks/authoring-a-skill.md"
+
+# vendored 分类：上游仓库技能的原样副本，不改写上游内容，因此不适用本仓库的
+# 行数与 description 预算、发布泄漏检查；frontmatter 名一致与相对链接完整性仍然全树检查
+VENDORED_CATEGORIES = {"unity", "office"}
 
 # 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
 PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
 
-# 复用共享工作流的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md
-CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
+# 复用共享工作流的跨技能引用，如 ../../mozi/mozi-mode/playbooks/bug-fix.md
+CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./\.\./([a-z0-9-]+)/([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
 
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
@@ -86,44 +90,50 @@ def read_frontmatter(text: str) -> dict[str, str] | None:
 
 
 def skill_problems(root: Path) -> list[str]:
-    """skills/ 源树的 frontmatter 与行数预算；没有源树时无可判对象。"""
+    """skills/ 源树的 frontmatter 与行数预算；vendored 分类豁免预算，只查入口形态。"""
     skills_dir = root / "skills"
     if not skills_dir.is_dir():
         return []
     problems: list[str] = []
-    for entry in sorted(skills_dir.iterdir()):
-        if not entry.is_dir() or entry.name.startswith("."):
+    for category in sorted(skills_dir.iterdir()):
+        if not category.is_dir() or category.name.startswith("."):
             continue
-        skill_file = entry / "SKILL.md"
-        if not skill_file.is_file():
-            continue
-        rel = relative(skill_file, root)
-        text = skill_file.read_text(encoding="utf-8")
-        fields = read_frontmatter(text)
-        if fields is None:
-            problems.append(f"{rel} 缺少 frontmatter")
-        else:
-            name = fields.get("name", "")
-            if name != entry.name:
-                problems.append(f"{rel} 的 name={name!r} 与目录名不一致")
-            description = fields.get("description", "").strip()
-            if not description:
-                problems.append(f"{rel} 缺少 description")
-            elif len(description) > DESCRIPTION_MAX_CHARS:
-                problems.append(f"{rel} 的 description {len(description)} 字，超过 {DESCRIPTION_MAX_CHARS}")
-            flag = fields.get("disable-model-invocation")
-            if flag is not None and flag not in ("true", "false"):
-                problems.append(f"{rel} 的 disable-model-invocation 必须是 true/false")
-        lines = len(text.splitlines())
-        if lines > SKILL_MAX_LINES:
-            problems.append(f"{rel} {lines} 行，超过 {SKILL_MAX_LINES}")
-        playbooks = entry / "playbooks"
-        if not playbooks.is_dir():
-            continue
-        for book in sorted(playbooks.glob("*.md")):
-            book_lines = len(book.read_text(encoding="utf-8").splitlines())
-            if book_lines > PLAYBOOK_MAX_LINES:
-                problems.append(f"{relative(book, root)} {book_lines} 行，超过 {PLAYBOOK_MAX_LINES}")
+        vendored = category.name in VENDORED_CATEGORIES
+        for entry in sorted(category.iterdir()):
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            skill_file = entry / "SKILL.md"
+            if not skill_file.is_file():
+                continue
+            rel = relative(skill_file, root)
+            text = skill_file.read_text(encoding="utf-8")
+            fields = read_frontmatter(text)
+            if fields is None:
+                problems.append(f"{rel} 缺少 frontmatter")
+            else:
+                name = fields.get("name", "")
+                if name != entry.name:
+                    problems.append(f"{rel} 的 name={name!r} 与目录名不一致")
+                description = fields.get("description", "").strip()
+                if not description:
+                    problems.append(f"{rel} 缺少 description")
+                elif not vendored and len(description) > DESCRIPTION_MAX_CHARS:
+                    problems.append(f"{rel} 的 description {len(description)} 字，超过 {DESCRIPTION_MAX_CHARS}")
+                flag = fields.get("disable-model-invocation")
+                if flag is not None and flag not in ("true", "false"):
+                    problems.append(f"{rel} 的 disable-model-invocation 必须是 true/false")
+            if vendored:
+                continue  # vendored 副本不改写上游内容：行数预算只查自研分类
+            lines = len(text.splitlines())
+            if lines > SKILL_MAX_LINES:
+                problems.append(f"{rel} {lines} 行，超过 {SKILL_MAX_LINES}")
+            playbooks = entry / "playbooks"
+            if not playbooks.is_dir():
+                continue
+            for book in sorted(playbooks.glob("*.md")):
+                book_lines = len(book.read_text(encoding="utf-8").splitlines())
+                if book_lines > PLAYBOOK_MAX_LINES:
+                    problems.append(f"{relative(book, root)} {book_lines} 行，超过 {PLAYBOOK_MAX_LINES}")
     return problems
 
 
@@ -177,7 +187,7 @@ def playbook_index_problems(root: Path) -> list[str]:
     if not skills_dir.is_dir():
         return []
     problems: list[str] = []
-    for skill in sorted(skills_dir.glob("*/SKILL.md")):
+    for skill in sorted(skills_dir.glob("*/*/SKILL.md")):
         indexed = set(PLAYBOOK_LINK.findall(skill.read_text(encoding="utf-8")))
         playbooks = skill.parent / "playbooks"
         on_disk = {path.name for path in playbooks.glob("*.md")} if playbooks.is_dir() else set()
@@ -204,10 +214,11 @@ def cross_skill_playbook_problems(root: Path) -> list[str]:
         for line_no, line, in_code in check_cli.iter_markdown_lines(text):
             if in_code:
                 continue
-            for skill, name in CROSS_SKILL_PLAYBOOK.findall(line):
-                if not (skills_dir / skill / "playbooks" / name).is_file():
+            for category, skill, name in CROSS_SKILL_PLAYBOOK.findall(line):
+                if not (skills_dir / category / skill / "playbooks" / name).is_file():
                     problems.append(
-                        f"{relative(path, root)}:{line_no} 跨技能 playbook 引用不存在：{skill}/playbooks/{name}"
+                        f"{relative(path, root)}:{line_no} 跨技能 playbook 引用不存在："
+                        f"{category}/{skill}/playbooks/{name}"
                     )
     return problems
 
@@ -252,6 +263,8 @@ def publish_leak_problems(root: Path) -> list[str]:
     for path in sorted(skills_dir.rglob("*.md")):
         if SKIP_DIRS.intersection(path.parts):
             continue
+        if path.relative_to(skills_dir).parts[0] in VENDORED_CATEGORIES:
+            continue  # vendored 副本里的这些字面量指上游项目自己的路径，不是泄漏
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for literal in REPO_ONLY_IN_SKILLS:
                 if literal in line:
@@ -338,7 +351,7 @@ def playbook_contract_problems(root: Path) -> list[str]:
     if not skills_dir.is_dir():
         return []
     problems: list[str] = []
-    for book in sorted(skills_dir.glob("*/playbooks/*.md")):
+    for book in sorted(skills_dir.glob("*/*/playbooks/*.md")):
         if SKIP_DIRS.intersection(book.parts):
             continue
         text = book.read_text(encoding="utf-8")
@@ -358,7 +371,7 @@ def routing_case_problems(root: Path) -> list[str]:
     新增 playbook 时忘记加用例就失败——维护成本刻意可见，不让测试去猜语义。
     目标项目里没有技能源树时无可判对象。
     """
-    playbooks = root / "skills/mozi-mode/playbooks"
+    playbooks = root / "skills/mozi/mozi-mode/playbooks"
     if not playbooks.is_dir():
         return []
     on_disk = {path.stem for path in playbooks.glob("*.md")}
@@ -386,7 +399,7 @@ def routing_case_problems(root: Path) -> list[str]:
         requests[request] = line_no
         covered.add(expected)
     problems += [
-        f"playbook 没有路由用例：skills/mozi-mode/playbooks/{name}.md" for name in sorted(on_disk - covered)
+        f"playbook 没有路由用例：skills/mozi/mozi-mode/playbooks/{name}.md" for name in sorted(on_disk - covered)
     ]
     return problems
 
@@ -437,7 +450,7 @@ def write(path: Path, text: str) -> None:
 def build(root: Path) -> None:
     """造一棵最小的合法发布树。"""
     write(root / "docs/mozi/MEMORY.md", "# MEMORY\n\n直接回应。\n")
-    write(root / "skills/demo/SKILL.md", SKILL_OK)
+    write(root / "skills/misc/demo/SKILL.md", SKILL_OK)
     write(root / "README.md", "# 演示\n\n见 [`MEMORY.md`](docs/mozi/MEMORY.md)。\n")
 
 
@@ -458,21 +471,21 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_playbook_without_contract_fails(self) -> None:
         """playbook 只有标题：路由可疑时读者不知道不该走这里，也不知道何时算做完。"""
-        write(self.root / "skills/demo/playbooks/bare.md", "# 裸 playbook\n\n适用于：演示。\n")
+        write(self.root / "skills/misc/demo/playbooks/bare.md", "# 裸 playbook\n\n适用于：演示。\n")
         problems = playbook_contract_problems(self.root)
-        self.assertIn("skills/demo/playbooks/bare.md 缺少以「不适用：」开头的契约行", problems)
-        self.assertIn("skills/demo/playbooks/bare.md 缺少以「完成判据：」开头的契约行", problems)
-        self.assertIn("skills/demo/playbooks/bare.md 缺少以「证据：」开头的契约行", problems)
+        self.assertIn("skills/misc/demo/playbooks/bare.md 缺少以「不适用：」开头的契约行", problems)
+        self.assertIn("skills/misc/demo/playbooks/bare.md 缺少以「完成判据：」开头的契约行", problems)
+        self.assertIn("skills/misc/demo/playbooks/bare.md 缺少以「证据：」开头的契约行", problems)
 
     def test_playbook_with_contract_passes(self) -> None:
-        write(self.root / "skills/demo/playbooks/real.md", PLAYBOOK_OK)
+        write(self.root / "skills/misc/demo/playbooks/real.md", PLAYBOOK_OK)
         self.assertEqual(playbook_contract_problems(self.root), [])
 
     def test_development_playbooks_require_closed_loop(self) -> None:
         """功能与修复不能只写实现后验证，必须留下先红、独立审查和复验门。"""
-        feature = (REPO / "skills/mozi-mode/playbooks/feature.md").read_text(encoding="utf-8")
-        bug_fix = (REPO / "skills/mozi-mode/playbooks/bug-fix.md").read_text(encoding="utf-8")
-        refactor = (REPO / "skills/mozi-mode/playbooks/refactor.md").read_text(encoding="utf-8")
+        feature = (REPO / "skills/mozi/mozi-mode/playbooks/feature.md").read_text(encoding="utf-8")
+        bug_fix = (REPO / "skills/mozi/mozi-mode/playbooks/bug-fix.md").read_text(encoding="utf-8")
+        refactor = (REPO / "skills/mozi/mozi-mode/playbooks/refactor.md").read_text(encoding="utf-8")
         for name, text in (("feature", feature), ("bug-fix", bug_fix)):
             with self.subTest(playbook=name):
                 lines = text.splitlines()
@@ -483,37 +496,37 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertTrue(any("重跑" in line for line in refactor.splitlines()))
 
     def test_skill_declares_tdd_and_review_gate(self) -> None:
-        text = (REPO / "skills/mozi-mode/SKILL.md").read_text(encoding="utf-8")
+        text = (REPO / "skills/mozi/mozi-mode/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("默认走 TDD", text)
         self.assertIn("无独立审查者时", text)
 
     def test_playbook_missing_applicability_fails(self) -> None:
         write(
-            self.root / "skills/demo/playbooks/no-scope.md",
+            self.root / "skills/misc/demo/playbooks/no-scope.md",
             "# 无范围\n\n不适用：无 → 其他。\n完成判据：演示。\n证据：输出。\n",
         )
         self.assertIn(
-            "skills/demo/playbooks/no-scope.md 缺少「适用于：」一行",
+            "skills/misc/demo/playbooks/no-scope.md 缺少「适用于：」一行",
             playbook_contract_problems(self.root),
         )
 
     def test_playbook_without_routing_case_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "")
-        self.assert_reports("playbook 没有路由用例：skills/mozi-mode/playbooks/bug-fix.md")
+        self.assert_reports("playbook 没有路由用例：skills/mozi/mozi-mode/playbooks/bug-fix.md")
 
     def test_routing_case_to_missing_playbook_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "修 bug\tghost\n")
         self.assert_reports("指向不存在的 playbook：ghost.md")
 
     def test_duplicate_routing_request_fails(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "修 bug\tbug-fix\n修 bug\tbug-fix\n")
         self.assert_reports("请求重复")
 
     def test_covered_playbook_passes(self) -> None:
-        write(self.root / "skills/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         write(self.root / "tests/routing_cases.tsv", "# 说明\n修 bug\tbug-fix\n")
         self.assertEqual(release_surface_problems(self.root), [])
 
@@ -521,29 +534,29 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_skill_name_mismatch_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", "---\nname: other\ndescription: 示例技能。\n---\n\n# demo\n")
+        write(self.root / "skills/misc/demo/SKILL.md", "---\nname: other\ndescription: 示例技能。\n---\n\n# demo\n")
         self.assert_reports("与目录名不一致")
 
     def test_skill_missing_frontmatter_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", "# demo\n")
+        write(self.root / "skills/misc/demo/SKILL.md", "# demo\n")
         self.assert_reports("缺少 frontmatter")
 
     def test_skill_description_budget_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", f"---\nname: demo\ndescription: {'字' * 201}\n---\n\n# demo\n")
+        write(self.root / "skills/misc/demo/SKILL.md", f"---\nname: demo\ndescription: {'字' * 201}\n---\n\n# demo\n")
         self.assert_reports("超过 200")
 
     def test_playbook_line_budget_fails(self) -> None:
-        write(self.root / "skills/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
+        write(self.root / "skills/misc/demo/playbooks/long.md", "\n".join(f"第 {i} 行" for i in range(41)) + "\n")
         self.assert_reports("超过 40")
 
     def test_undeclared_runtime_directory_fails(self) -> None:
         """文档让接手人往 `.mozi/handoff/` 写文件，清单没声明这个目录就建不出来。"""
-        write(self.root / "skills/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
+        write(self.root / "skills/misc/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
         write(self.root / "manifest.json", json.dumps({"managed": [], "seeded": [], "directories": []}))
         self.assert_reports("提到的 .mozi/handoff/ 没有在 manifest.json 的 directories 里声明")
 
     def test_declared_runtime_directory_passes(self) -> None:
-        write(self.root / "skills/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
+        write(self.root / "skills/misc/demo/playbooks/handoff.md", "# 交接\n\n落成文件到 `.mozi/handoff/` 下。\n")
         write(
             self.root / "manifest.json",
             json.dumps({"managed": [], "seeded": [], "directories": [".mozi/handoff"]}),
@@ -552,7 +565,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_skill_pointing_at_repo_tests_fails(self) -> None:
         """技能里写 `tests/`：目标项目没有这个目录，指令跑不动。"""
-        write(self.root / "skills/demo/playbooks/check.md", "# 自检\n\n跑 `tests/test_release_surface.py` 里的检查。\n")
+        write(self.root / "skills/misc/demo/playbooks/check.md", "# 自检\n\n跑 `tests/test_release_surface.py` 里的检查。\n")
         self.assert_reports("技能指向只在墨子仓库成立的 tests/")
 
     def test_seeded_knowledge_outside_local_fails(self) -> None:
@@ -598,42 +611,42 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assert_reports("断链 README.md")
 
     def test_orphan_playbook_fails(self) -> None:
-        write(self.root / "skills/demo/SKILL.md", SKILL_OK)
-        write(self.root / "skills/demo/playbooks/extra.md", PLAYBOOK_OK)
-        self.assert_reports("在 SKILL.md 里没有入口：skills/demo/playbooks/extra.md")
+        write(self.root / "skills/misc/demo/SKILL.md", SKILL_OK)
+        write(self.root / "skills/misc/demo/playbooks/extra.md", PLAYBOOK_OK)
+        self.assert_reports("在 SKILL.md 里没有入口：skills/misc/demo/playbooks/extra.md")
 
     def test_playbook_link_to_missing_file_fails(self) -> None:
         write(
-            self.root / "skills/demo/SKILL.md",
+            self.root / "skills/misc/demo/SKILL.md",
             SKILL_OK + "\n| 任务 | [gone](./playbooks/gone.md) |\n",
         )
         self.assert_reports("链接到不存在的 playbook：gone.md")
 
     def test_indexed_playbook_passes(self) -> None:
         write(
-            self.root / "skills/demo/SKILL.md",
+            self.root / "skills/misc/demo/SKILL.md",
             SKILL_OK + "\n| 任务 | [real](./playbooks/real.md) |\n",
         )
-        write(self.root / "skills/demo/playbooks/real.md", PLAYBOOK_OK)
+        write(self.root / "skills/misc/demo/playbooks/real.md", PLAYBOOK_OK)
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_cross_skill_playbook_to_missing_target_fails(self) -> None:
         write(
-            self.root / "skills/mode/SKILL.md",
-            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [gone](../demo/playbooks/gone.md) |\n",
+            self.root / "skills/misc/mode/SKILL.md",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [gone](../../lib/demo/playbooks/gone.md) |\n",
         )
-        self.assert_reports("跨技能 playbook 引用不存在：demo/playbooks/gone.md")
+        self.assert_reports("跨技能 playbook 引用不存在：lib/demo/playbooks/gone.md")
 
     def test_cross_skill_playbook_to_existing_target_passes(self) -> None:
         write(
-            self.root / "skills/demo/SKILL.md",
+            self.root / "skills/lib/demo/SKILL.md",
             SKILL_OK + "\n| 任务 | [修复](./playbooks/bug-fix.md) |\n",
         )
         write(
-            self.root / "skills/mode/SKILL.md",
-            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../demo/playbooks/bug-fix.md) |\n",
+            self.root / "skills/misc/mode/SKILL.md",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../../lib/demo/playbooks/bug-fix.md) |\n",
         )
-        write(self.root / "skills/demo/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/lib/demo/playbooks/bug-fix.md", PLAYBOOK_OK)
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_link_to_note_record_fails(self) -> None:
