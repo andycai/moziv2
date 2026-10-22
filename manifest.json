@@ -23,7 +23,11 @@
       "skynet-mode",
       "unity-cli",
       "unity-pipeline",
-      "ui-ugui"
+      "ui-ugui",
+      "pdf",
+      "docx",
+      "xlsx",
+      "pptx"
     ]
   },
   "managed": [
