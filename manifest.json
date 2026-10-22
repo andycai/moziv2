@@ -36,7 +36,9 @@
     "docs/mozi/local/USER.md",
     "docs/mozi/local/ARCHITECTURE.md",
     "docs/mozi/local/MEMORY.md",
-    "docs/mozi/local/LESSONS.md"
+    "docs/mozi/local/LESSONS.md",
+    "docs/mozi/local/UNITY-GUIDE.md",
+    "docs/mozi/local/SKYNET-GUIDE.md"
   ],
   "retired": [
     "docs/mozi/ARCHITECTURE.md",

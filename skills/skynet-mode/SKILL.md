@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # skynet-mode
 
-工作流不自带：修 bug、加功能、复审、提交等一律走 [mozi-mode](../mozi-mode/SKILL.md) 的 playbook。先读 mozi-mode 的 SKILL.md（触发表、子 agent、收尾纪律都在那里），再用本文件的触发表把任务路由到对应 playbook，把 playbook 步骤原文复制进待办清单。
+工作流不自带：修 bug、加功能、复审、提交等一律走 [mozi-mode](../mozi-mode/SKILL.md) 的 playbook。先读 mozi-mode 的 SKILL.md（触发表、子 agent、收尾纪律都在那里），再用本文件的触发表把任务路由到对应 playbook，把 playbook 步骤原文复制进待办清单。若存在 `docs/mozi/local/SKYNET-GUIDE.md`，先读它：skynet 服务端的工具选择、操作边界与验证要求以它为准。
 
 ## 触发表
 
