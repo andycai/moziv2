@@ -42,8 +42,8 @@ VENDORED_CATEGORIES = {"unity", "office"}
 # 触发表里的 playbook 链接，与 SKILL.md 的相对路径一致
 PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
 
-# 复用共享工作流的跨技能引用，如 ../../mozi/mozi-mode/playbooks/bug-fix.md
-CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./\.\./([a-z0-9-]+)/([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
+# 复用共享工作流的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md（同分类 sibling）
+CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
 
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
@@ -211,10 +211,11 @@ def cross_skill_playbook_problems(root: Path) -> list[str]:
         if SKIP_DIRS.intersection(path.parts):
             continue
         text = path.read_text(encoding="utf-8")
+        category = path.relative_to(skills_dir).parts[0]
         for line_no, line, in_code in check_cli.iter_markdown_lines(text):
             if in_code:
                 continue
-            for category, skill, name in CROSS_SKILL_PLAYBOOK.findall(line):
+            for skill, name in CROSS_SKILL_PLAYBOOK.findall(line):
                 if not (skills_dir / category / skill / "playbooks" / name).is_file():
                     problems.append(
                         f"{relative(path, root)}:{line_no} 跨技能 playbook 引用不存在："
@@ -684,20 +685,20 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_cross_skill_playbook_to_missing_target_fails(self) -> None:
         write(
             self.root / "skills/misc/mode/SKILL.md",
-            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [gone](../../lib/demo/playbooks/gone.md) |\n",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [gone](../demo/playbooks/gone.md) |\n",
         )
-        self.assert_reports("跨技能 playbook 引用不存在：lib/demo/playbooks/gone.md")
+        self.assert_reports("跨技能 playbook 引用不存在：misc/demo/playbooks/gone.md")
 
     def test_cross_skill_playbook_to_existing_target_passes(self) -> None:
         write(
-            self.root / "skills/lib/demo/SKILL.md",
+            self.root / "skills/misc/demo/SKILL.md",
             SKILL_OK + "\n| 任务 | [修复](./playbooks/bug-fix.md) |\n",
         )
         write(
             self.root / "skills/misc/mode/SKILL.md",
-            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../../lib/demo/playbooks/bug-fix.md) |\n",
+            "---\nname: mode\ndescription: 示例模式技能。\n---\n\n# mode\n\n| 任务 | [修复](../demo/playbooks/bug-fix.md) |\n",
         )
-        write(self.root / "skills/lib/demo/playbooks/bug-fix.md", PLAYBOOK_OK)
+        write(self.root / "skills/misc/demo/playbooks/bug-fix.md", PLAYBOOK_OK)
         self.assertEqual(release_surface_problems(self.root), [])
 
     def test_link_to_note_record_fails(self) -> None:

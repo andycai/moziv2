@@ -154,13 +154,13 @@ class PublishTest(unittest.TestCase):
     def test_status_reports_broken_link(self) -> None:
         """目标上指向别处的已失效链接：status 报 broken，不再静默当成缺失之外的东西。"""
         self.publish()
-        broken = self.target / "skills/game/unity-mode"
+        broken = self.target / "skills/mozi/unity-mode"
         broken.unlink()
         broken.symlink_to(Path(self._tmp.name) / "no-such-checkout/skills/unity-mode")
         status = run("status", "-t", str(self.target))
         self.assertEqual(status.returncode, 1)
         self.assertIn("broken", status.stdout)
-        self.assertIn("skills/game/unity-mode", status.stdout)
+        self.assertIn("skills/mozi/unity-mode", status.stdout)
 
     def test_status_json_is_machine_readable(self) -> None:
         self.publish()
@@ -513,10 +513,10 @@ class ProfileGuardTest(unittest.TestCase):
         (self.root / "skills/wf/mozi-mode/SKILL.md").write_text(
             "---\nname: mozi-mode\ndescription: 工作流库。\n---\n\n# mozi-mode\n", encoding="utf-8"
         )
-        (self.root / "skills/mode/demo-mode").mkdir(parents=True)
-        (self.root / "skills/mode/demo-mode/SKILL.md").write_text(
+        (self.root / "skills/wf/demo-mode").mkdir(parents=True)
+        (self.root / "skills/wf/demo-mode/SKILL.md").write_text(
             "---\nname: demo-mode\ndescription: 模式技能。\n---\n\n# demo-mode\n\n"
-            "| 修复 | [bug-fix](../../wf/mozi-mode/playbooks/bug-fix.md) |\n",
+            "| 修复 | [bug-fix](../mozi-mode/playbooks/bug-fix.md) |\n",
             encoding="utf-8",
         )
         (self.root / "skills/wf/mozi-mode/playbooks").mkdir()
@@ -584,7 +584,7 @@ class ProfileGuardTest(unittest.TestCase):
                 argparse.Namespace(target=str(self.target), dry_run=False, force=False, profile="all")
             )
         self.assertEqual(code, 0)
-        self.assertTrue((self.target / "skills/mode/demo-mode/SKILL.md").is_file())
+        self.assertTrue((self.target / "skills/wf/demo-mode/SKILL.md").is_file())
 
 
 class ManifestTest(unittest.TestCase):

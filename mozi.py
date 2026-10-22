@@ -72,9 +72,10 @@ NOTE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$")
 SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-# 技能树里对共享 playbook 的跨技能引用，如 ../../mozi/mozi-mode/playbooks/bug-fix.md；
-# 这是发布依赖（目标上经 sibling 符号链接解析），「边界」一节的互相说明不算
-SKILL_REF = re.compile(r"\]\(\.\./\.\./([a-z0-9][a-z0-9-]*)/([a-z0-9][a-z0-9-]*)/playbooks/")
+# 技能树里对共享 playbook 的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md；
+# 同分类 sibling 引用（../<技能>/playbooks/…）。这是发布依赖（目标上经 sibling
+# 符号链接解析），「边界」一节的互相说明不算
+SKILL_REF = re.compile(r"\]\(\.\./([a-z0-9][a-z0-9-]*)/playbooks/")
 
 STRATEGIES = ("fail", "preserve-local", "overwrite")
 
@@ -342,16 +343,17 @@ def undeclared_knowledge_files(*groups: list[Path]) -> list[str]:
 
 
 def skill_dependencies(rel: Path) -> list[tuple[str, str]]:
-    """技能树里 `../../<分类>/<技能>/playbooks/…` 形式的跨技能引用：发布后必须同行到达的依赖。"""
+    """技能树里 `../<技能>/playbooks/…` 形式的同分类跨技能引用：发布后必须同行到达的依赖。"""
     directory = SKILLS_DIR / rel
     if not directory.is_dir():
         return []
-    dependencies: set[tuple[str, str]] = set()
+    category = rel.parent.name
+    dependencies: set[str] = set()
     for path in sorted(directory.rglob("*.md")):
         if SKIP_PARTS.intersection(path.parts):
             continue
         dependencies.update(SKILL_REF.findall(path.read_text(encoding="utf-8")))
-    return sorted(pair for pair in dependencies if pair[1] != rel.name)
+    return sorted((category, name) for name in dependencies if name != rel.name)
 
 
 def profile_problems(manifest: Manifest, sources: dict[str, Path]) -> list[str]:
