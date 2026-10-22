@@ -8,7 +8,10 @@
     ],
     "unity": [
       "mozi-mode",
-      "unity-mode"
+      "unity-mode",
+      "unity-cli",
+      "unity-pipeline",
+      "ui-ugui"
     ],
     "skynet": [
       "mozi-mode",
@@ -17,7 +20,10 @@
     "all": [
       "mozi-mode",
       "unity-mode",
-      "skynet-mode"
+      "skynet-mode",
+      "unity-cli",
+      "unity-pipeline",
+      "ui-ugui"
     ]
   },
   "managed": [
