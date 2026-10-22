@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "version": "4.2.1",
+  "version": "4.2.2",
   "min_compatible": "3.0.0",
   "profiles": {
     "core": [

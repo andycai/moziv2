@@ -11,8 +11,8 @@
   python3 mozi.py unlink -t <目标目录>
 
 技能是符号链接（源码只有一份，改源头即生效），按分类目录发现（skills/<分类>/<技能>/），
-并在目标的 `skills/` 下镜像同样的分类层级，sibling 相对引用（../../<分类>/<技能>/…）才能在
-源树与目标树解析到同一路径；知识是
+发布到目标时平铺为 `skills/<技能>` 链接、各自指向具体技能目录（不镜像分类层级）；同分类
+sibling 引用（../<技能>/…）在源树与目标树解析到同一路径。知识是
 真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
 checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 
@@ -407,7 +407,7 @@ def infer_profile(manifest: Manifest, target: Path, sources: dict[str, Path]) ->
     linked = {
         name
         for name, rel in sources.items()
-        if link_state(SKILLS_DIR / rel, target / "skills" / rel) == "same"
+        if link_state(SKILLS_DIR / rel, target / "skills" / rel.name) == "same"
     }
     if not linked:
         return "none"
@@ -420,16 +420,16 @@ def infer_profile(manifest: Manifest, target: Path, sources: dict[str, Path]) ->
 
 
 def dead_sibling_links(target: Path, sources: dict[str, Path]) -> list[str]:
-    """目标上已链接的技能，其 `../../<分类>/<技能>/` 依赖必须在目标 skills/ 里也有链接。"""
+    """目标上已链接的技能，其 `../<技能>/playbooks/` 依赖在目标 skills/ 平铺链接里必须同在。"""
     problems: list[str] = []
     for name, rel in sorted(sources.items()):
-        if not (target / "skills" / rel).exists():
+        if not (target / "skills" / rel.name).exists():
             continue
-        for category, dependency in skill_dependencies(rel):
-            if not (target / "skills" / category / dependency).exists():
+        for _category, dependency in skill_dependencies(rel):
+            if not (target / "skills" / dependency).exists():
                 problems.append(
-                    f"skills/{rel.as_posix()} 引用 ../../{category}/{dependency}/，"
-                    f"但目标上没有 skills/{category}/{dependency}（sibling 死链）"
+                    f"skills/{rel.as_posix()} 引用 ../{dependency}/playbooks/，"
+                    f"但目标上没有 skills/{dependency}（sibling 死链）"
                 )
     return problems
 
@@ -583,9 +583,9 @@ def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -
     skills: list[dict[str, str]] = []
     for name in expected:
         rel = sources[name]
-        state = link_state(SKILLS_DIR / rel, target / "skills" / rel)
+        state = link_state(SKILLS_DIR / rel, target / "skills" / rel.name)
         counts[state] += 1
-        skills.append({"path": f"skills/{rel.as_posix()}", "state": state, "ownership": "linked"})
+        skills.append({"path": f"skills/{rel.name}", "state": state, "ownership": "linked"})
     for rel in broken_links(target / "skills"):
         if rel.name in expected:
             continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
@@ -712,10 +712,10 @@ def cmd_link(args: argparse.Namespace) -> int:
     cleaned = clean_broken_links(target, args.dry_run)
     pruned = 0
     if profile is not None and target.is_dir():
-        # 只清指向本 checkout、但不属于该 profile 的链接；按分类层级的预期位置逐个看
+        # 只清指向本 checkout、但不属于该 profile 的链接；目标上链接平铺，按技能名逐个看
         for name in sorted(set(sources) - set(skills)):
             rel = sources[name]
-            dest = target / rel
+            dest = target / rel.name
             if not dest.is_symlink() or dest.resolve() != SKILLS_DIR / rel:
                 continue
             print(f"{'would unlink (not in profile)' if args.dry_run else 'unlink (not in profile)'}: {dest}")
@@ -728,7 +728,7 @@ def cmd_link(args: argparse.Namespace) -> int:
     for name in skills:
         rel = sources[name]
         source = SKILLS_DIR / rel
-        dest = target / rel
+        dest = target / rel.name
         state = link_state(source, dest)
         if state == "same":
             skipped += 1
@@ -760,7 +760,9 @@ def cmd_unlink(args: argparse.Namespace) -> int:
     removed = kept = 0
     for rel in linked_entries(target):
         dest = target / rel
-        if dest.resolve() == SKILLS_DIR / rel:
+        source = dest.resolve()
+        # 链接平铺为 skills/<名>，源在 skills/<分类>/<名>：按解析结果的归属与名字判断
+        if source.parent.parent == SKILLS_DIR and source.stem == rel.name:
             print(f"{'would unlink' if args.dry_run else 'unlink'}: {dest}")
             if not args.dry_run and not remove_entry(dest):
                 continue
@@ -1065,21 +1067,21 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         problem("技能链接", "目标技能集合与任何 profile 不一致（profile: custom）", "用 link --profile 重新对齐")
     for name in expected:
         rel = sources[name]
-        state = link_state(SKILLS_DIR / rel, target / "skills" / rel)
+        state = link_state(SKILLS_DIR / rel, target / "skills" / rel.name)
         if state == "same":
             continue
         if state == "missing":
             problem(
                 "技能链接",
-                f"skills/{rel.as_posix()} 缺失",
+                f"skills/{rel.name} 缺失",
                 f"python3 mozi.py link -t {target} --profile {profile if profile in manifest.profiles else 'all'}",
             )
         elif state == "broken":
-            problem("技能链接", f"skills/{rel.as_posix()} 是失效链接", "跑一次 link 清理，或手工删除")
+            problem("技能链接", f"skills/{rel.name} 是失效链接", "跑一次 link 清理，或手工删除")
         else:
             problem(
                 "技能链接",
-                f"skills/{rel.as_posix()} 不是指向本 checkout 的链接（foreign）",
+                f"skills/{rel.name} 不是指向本 checkout 的链接（foreign）",
                 "确认归属后加 --force 重新链接",
             )
     for rel in broken_links(target / "skills"):

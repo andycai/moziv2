@@ -48,7 +48,7 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 
 | 路径 | 作用 |
 | --- | --- |
-| `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、game、unity、office），发布时镜像到目标 |
+| `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office），发布为目标 `skills/<技能>` 的平铺链接，指向具体技能目录 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook（模式技能复用其 playbook） |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`、`scripts/`，归上游所有 |

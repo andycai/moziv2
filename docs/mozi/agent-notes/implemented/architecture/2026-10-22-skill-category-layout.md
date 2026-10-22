@@ -10,7 +10,7 @@ skills/ 顶层平铺后技能只增不减，工作流技能（mozi-mode 及其�
 
 ## 决策
 
-技能树加一层分类目录：技能一律放 `skills/<分类>/<技能>/SKILL.md`，本期分类为 `mozi`（工作流库）、`game`（模式技能）、`unity` 与 `office`（外来技能）。发布器按分类发现技能，`link` 在目标 `skills/` 下镜像同样的层级，`status`/`doctor`/`unlink` 按镜像路径比对；跨技能 playbook 引用从 `../<skill>/playbooks/…` 改为 `../../<分类>/<技能>/playbooks/…`，源树与目标树解析到同一路径，sibling 死链检查随镜像路径判定。profile 仍用技能名（叶子名）：`all` 覆盖全部技能（合同强制），unity profile 并入 unity-cli、unity-pipeline、ui-ugui；office 技能进 `all`，并按用户决定（2026-10-22）并入 unity 与 skynet profile——文档处理技能随每个完整工作区 bundle 一起发布。发布版本升到 4.2.0——目标侧链接布局变了，已接入的目标需要重跑 `link`（profile 扩充另计 4.2.1）。
+技能树加一层分类目录：技能一律放 `skills/<分类>/<技能>/SKILL.md`，本期分类为 `mozi`（工作流库与模式技能）、`unity` 与 `office`（外来技能）；`game` 分类当日并入 `mozi`——模式技能的工作流复用本来就指向 mozi-mode，单独成类没有存在价值。发布器按分类发现技能，但目标上不镜像分类层级：`link` 建立的是 `skills/<技能>` → 具体技能目录的平铺链接——harness 的技能发现只扫目标 skills/ 顶层（2026-10-22 会话实测：镜像层级下的链接 `skill://` 解析不到；同日用户复核确认链接应直达具体技能目录），同分类 sibling 引用 `../<技能>/playbooks/…` 经平铺链接在源树与目标树解析到同一路径。`status`/`doctor`/`unlink` 按平铺链接名比对；旧镜像层级留下的失效链接由 `link` 开头的清理兜底。profile 仍用技能名（叶子名）：`all` 覆盖全部技能（合同强制），unity profile 并入 unity-cli、unity-pipeline、ui-ugui；office 技能进 `all`，并按用户决定（2026-10-22）并入 unity 与 skynet profile。发布版本：4.2.0 链接布局初版（镜像层级）、4.2.1 profile 扩充、4.2.2 改平铺链接并归并 game——已接入的目标需要重跑 `link`。
 
 vendored 界线：`skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本，不改写上游内容；`tests/test_release_surface.py` 以 `VENDORED_CATEGORIES` 豁免这两个分类的行数、description 预算与发布泄漏检查（上游文档里的 `tests/` 等字面量指上游项目自己的路径），frontmatter 名一致、入口存在与相对链接完整性仍全树检查。
 
