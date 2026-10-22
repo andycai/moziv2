@@ -7,13 +7,13 @@
 ```bash
 python3 mozi.py doctor -t <目标目录>                          # 只读诊断：清单、技能树、目标链接、知识层、check.py
 python3 mozi.py link   -t <目标目录> --profile core           # 技能 → <目标>/skills/，符号链接
-python3 mozi.py copy   -t <目标目录> --strategy=fail          # 知识层 → 目标，managed 升级、seeded 只写一遍
+python3 mozi.py copy   -t <目标目录>                          # 知识层 → 目标：managed 升版并打印 overwrite:，seeded 存在即跳过
 python3 mozi.py status -t <目标目录> --format json            # 只读比对，可当门禁或喂给脚本
 python3 mozi.py migrate -t <目标目录> --from 4.0.0 --to 4.1.0 --dry-run   # 只读迁移预览
 python3 mozi.py unlink -t <目标目录>                          # 只解除指向本 checkout 的链接
 ```
 
-发布命令都支持 `--dry-run`；`link`、`copy` 支持 `--force`（会丢掉目标本地改写）；`unlink` 只解除指向本 checkout 的符号链接。`link` 建立新链接前会先删掉 `<目标>/skills` 里指向已不存在路径的失效链接，仍有效的链接（包括指向别处的）一律不动。`migrate` 目前只做预览，必须带 `--dry-run`。
+发布命令都支持 `--dry-run`；`link` 支持 `--force`（覆盖目标里与源不一致的条目）；`unlink` 只解除指向本 checkout 的符号链接。`link` 建立新链接前会先删掉 `<目标>/skills` 里指向已不存在路径的失效链接，仍有效的链接（包括指向别处的）一律不动。`migrate` 目前只做预览，必须带 `--dry-run`。
 
 `doctor` 只读，退出码 0/1/2 区分通过、违规、用法错误；每条失败项给出路径、原因与建议动作，输出末尾统一是「结论 / 证据等级 / 证据 / 剩余不确定性」四行。`status --format json` 输出同样的判定，供 CI 消费：技能与知识层逐项状态、归属（linked / managed / seeded）、失效链接、当前 profile、建议动作、总体退出状态。
 
@@ -21,11 +21,11 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 
 `manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（mozi-mode）、`unity`、`skynet`（各自加上 mozi-mode）、`all`。模式技能依赖共享的 `mozi-mode`，profile 定义缺了它就由 `doctor`、`status` 与 `link --profile` 一起报错；带 `--profile` 的 `link` 还会清掉本 checkout 在 profile 外的链接。不指定 profile 时行为与从前一致：全部链接。
 
-`copy --strategy` 决定冲突处理：`fail` 立即失败；`preserve-local` 保留目标内容并报告；`overwrite` 覆盖。默认值刻意不对称——managed 用 `fail`，seeded 用 `preserve-local`——保证不上演「静默丢掉目标项目改动」。`--force` 保留为 `--strategy=overwrite` 的兼容别名。
+`copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail`（冲突即失败）/ `preserve-local`（保留目标内容）/ `overwrite`（覆盖）。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`，不静默替换；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:` 提示——这是唯一能让目标看见模板演进的信号，重装用 `--seeded=overwrite`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的兼容别名，会连 seeded 一起覆盖。
 
 目标项目看到的版本与最低兼容版本（`version` / `min_compatible`）同样来自清单，`migrate` 用它们列出会变更的文件、冲突与需人工处理的项目。
 
-`manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，内容不同即 `differs`；`copy` 默认按 `fail` 报冲突，确认丢弃本地改动时才用 `--strategy=overwrite`。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`，以及 `docs/mozi/local/` 下的 `USER.md`、`MEMORY.md`、`ARCHITECTURE.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入。目标项目看到一个 `local/` 目录就知道「这里归我改」，不用先读文档。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。`retired` 列出已退役的旧位置，`copy` 会把目标上的旧副本删掉，`status` 则把残留报成错误（退出 1）提示去跑一次 `copy`。
+`manifest.json` 把发布物分成两层。`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/` 各层 `AGENTS.md`、`scripts/check.py`）：`status` 比内容，内容不同即 `differs`；`copy` 默认用上游版本覆盖，并把每一处覆盖打印出来。`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`，以及 `docs/mozi/local/` 下的 `USER.md`、`MEMORY.md`、`ARCHITECTURE.md`、`LESSONS.md`）：`status` 只比存在性，`copy` 只在缺失时写入，已存在一律不动。目标项目看到一个 `local/` 目录就知道「这里归我改」，不用先读文档。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉，目标项目拿到的是只剩说明性文字的模板；标记不配对时 `copy` 直接报错，不写入半份。`retired` 列出已退役的旧位置，`copy` 会把目标上的旧副本删掉，`status` 则把残留报成错误（退出 1）提示去跑一次 `copy`。
 
 目标目录按 harness 选：Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。
 

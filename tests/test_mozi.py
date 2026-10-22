@@ -1,10 +1,11 @@
 """mozi.py 的行为测试：跑真实子进程，只把目标目录放在临时目录里。
 
-发布器是唯一有执行逻辑的代码，所以它需要被钉住：幂等（第二次全跳过）、冲突时报错且
-不改写、`--force` 才覆盖、`--dry-run` 不落盘、`link` 先清失效链接且只碰失效的、`unlink`
-只碰自己的链接。升级相关的新契约同样在这里执行：profile 只链接 bundle 内的技能且不留
-sibling 死链、`--strategy` 的三种语义、`status --format json` 可被脚本消费、`migrate`
-只读、`doctor` 聚合失败项且自身不改写目标。
+发布器是唯一有执行逻辑的代码，所以它需要被钉住：幂等（第二次全跳过）、managed 默认覆盖且
+逐条打印 `overwrite:`、seeded 默认跳过且模板已变时打印 `stale:`、`--managed=fail` 拦下覆盖
+且不改写、`--dry-run` 不落盘、`link` 先清失效链接且只碰失效的、`unlink` 只碰自己的链接。
+升级相关的新契约同样在这里执行：profile 只链接 bundle 内的技能且不留 sibling 死链、
+分组策略与 `--strategy` 的语义、`status --format json` 可被脚本消费、`migrate` 只读、
+`doctor` 聚合失败项且自身不改写目标。
 """
 
 from __future__ import annotations
@@ -186,24 +187,37 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(payload["dead_links"], [])
         self.assertEqual(payload["undeclared"], [])
 
-    def test_copy_conflict_keeps_foreign_target(self) -> None:
-        """目标位置被目录或链接占着：managed 升级不擅自删除非普通文件。"""
+    def test_copy_conflict_keeps_foreign_target_when_asked(self) -> None:
+        """`--managed=fail` 把非普通文件占位当冲突，不擅自删除。"""
         occupying = self.target / "docs/mozi/AGENTS.md"
         occupying.mkdir(parents=True)
-        conflict = run("copy", "-t", str(self.target))
+        conflict = run("copy", "-t", str(self.target), "--managed=fail")
         self.assertEqual(conflict.returncode, 1)
-        self.assertIn("--force", conflict.stderr)
+        self.assertIn("--managed=overwrite", conflict.stderr)
         self.assertTrue(occupying.is_dir())
 
+    def test_default_copy_replaces_foreign_target(self) -> None:
+        """默认 managed 覆盖：目录占位被清掉换回上游文件，并打印 overwrite:。"""
+        occupying = self.target / "docs/mozi/AGENTS.md"
+        occupying.mkdir(parents=True)
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("overwrite:", result.stdout)
+        self.assertEqual(
+            occupying.read_bytes(), (REPO / "docs/mozi/AGENTS.md").read_bytes()
+        )
+
     def test_copy_keeps_seeded_local_file(self) -> None:
-        """seeded 只写一次：二次 copy 不碰目标改过的那份。"""
+        """seeded 只写一次：二次 copy 不碰目标改过的那份，但会提示模板已变。"""
         self.assertEqual(run("copy", "-t", str(self.target)).returncode, 0)
         local = self.target / "docs/mozi/local/MEMORY.md"
         local.write_text("目标本地改写\n", encoding="utf-8")
         second = run("copy", "-t", str(self.target))
         self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         seeded = len(json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))["seeded"])
-        self.assertIn(f"seeded 本地保留 {seeded} 项", second.stdout)
+        self.assertIn(f"seeded 跳过 {seeded} 项", second.stdout)
+        self.assertIn("stale:", second.stdout)
+        self.assertIn("上游模板已变 1 项", second.stdout)
         self.assertEqual(local.read_text(encoding="utf-8"), "目标本地改写\n")
 
     def test_copy_force_overwrites_seeded(self) -> None:
@@ -275,7 +289,7 @@ class PublishTest(unittest.TestCase):
 
 
 class StrategyTest(unittest.TestCase):
-    """升级策略：默认不静默丢目标改动，覆盖必须显式。"""
+    """升级策略：managed 归上游（默认覆盖、覆盖出声），seeded 归目标（存在即跳过）。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -292,12 +306,37 @@ class StrategyTest(unittest.TestCase):
         path.write_text("本地改写\n", encoding="utf-8")
         return path
 
-    def test_default_managed_conflict_fails_without_writing(self) -> None:
+    def test_default_managed_conflict_overwrites(self) -> None:
+        """managed 归上游所有：默认就用上游版本覆盖，并把覆盖打印出来。"""
         path = self.edit_managed()
         result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("overwrite:", result.stdout)
+        self.assertIn("覆盖 1 项", result.stdout)
+        self.assertEqual(path.read_bytes(), (REPO / "docs/mozi/AGENTS.md").read_bytes())
+
+    def test_managed_overwrite_leaves_seeded_alone(self) -> None:
+        """回归：managed 冲突不能连 seeded 一起重写（曾用 --strategy=overwrite 冲掉目标教训）。"""
+        managed = self.edit_managed()
+        seeded = self.target / "docs/mozi/local/LESSONS.md"
+        seeded.write_text("# 目标自己的教训\n", encoding="utf-8")
+        result = run("copy", "-t", str(self.target))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(managed.read_bytes(), (REPO / "docs/mozi/AGENTS.md").read_bytes())
+        self.assertEqual(seeded.read_text(encoding="utf-8"), "# 目标自己的教训\n")
+        self.assertIn("stale:", result.stdout)
+
+    def test_managed_fail_keeps_edit_and_names_the_flag(self) -> None:
+        path = self.edit_managed()
+        result = run("copy", "-t", str(self.target), "--managed=fail")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("--strategy=overwrite", result.stderr)
+        self.assertIn("--managed=overwrite", result.stderr)
         self.assertEqual(path.read_text(encoding="utf-8"), "本地改写\n")
+
+    def test_grouped_flag_conflicting_with_strategy_is_usage_error(self) -> None:
+        result = run("copy", "-t", str(self.target), "--managed=overwrite", "--strategy=fail")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--managed=overwrite 与 --strategy=fail 冲突", result.stderr)
 
     def test_preserve_local_keeps_managed_edit(self) -> None:
         path = self.edit_managed()
@@ -373,18 +412,20 @@ class DirectoriesTest(unittest.TestCase):
         occupying = self.target / rel
         occupying.parent.mkdir(parents=True)
         occupying.write_text("占位\n", encoding="utf-8")
-        conflict = run("copy", "-t", str(self.target))
+        conflict = run("copy", "-t", str(self.target), "--managed=fail")
         self.assertEqual(conflict.returncode, 1)
         self.assertIn(str(occupying), conflict.stderr)
         self.assertTrue(occupying.is_file())
 
     def test_overwrite_replaces_file_at_directory_path(self) -> None:
+        """`directories` 跟随 managed 策略：默认覆盖，把占位文件清掉重建目录。"""
         rel = self.manifest.directories[0]
         occupying = self.target / rel
         occupying.parent.mkdir(parents=True)
         occupying.write_text("占位\n", encoding="utf-8")
-        result = run("copy", "-t", str(self.target), "--strategy=overwrite")
+        result = run("copy", "-t", str(self.target), "--managed=overwrite")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("overwrite:", result.stdout)
         self.assertTrue(occupying.is_dir())
 
     def test_status_reports_missing_directory(self) -> None:
@@ -919,13 +960,15 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("preserve: docs/mozi/local/MEMORY.md（归目标项目所有，不覆盖）", result.stdout)
         self.assertEqual(local.read_text(encoding="utf-8"), "目标本地记忆\n")
 
-    def test_local_edit_is_manual(self) -> None:
+    def test_local_edit_is_previewed_as_overwrite(self) -> None:
+        """migrate 与 copy 同一套语义：managed 本地改动会被覆盖，预览里点名但不阻塞。"""
         (self.target / "docs/mozi").mkdir(parents=True)
         (self.target / "docs/mozi/AGENTS.md").write_text("本地改动\n", encoding="utf-8")
         result = run("migrate", "-t", str(self.target), "--from", "3.0.0", "--to", self.manifest.version, "--dry-run")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("docs/mozi/AGENTS.md：目标内容与", result.stdout)
-        self.assertIn("需人工处理", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("overwrite: docs/mozi/AGENTS.md（目标内容与", result.stdout)
+        self.assertIn("需人工处理 0 项", result.stdout)
+        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "本地改动\n")
 
     def test_retired_residue_is_listed(self) -> None:
         old = self.target / "docs/mozi/LESSONS.md"
@@ -1025,7 +1068,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertIn("same 2", out.getvalue())
 
     def test_copy_upgrades_managed_and_keeps_seeded(self) -> None:
-        """默认不静默覆盖：managed 冲突即失败、seeded 保留；显式 overwrite 才升级两者。"""
+        """分组语义：默认 managed 升版、seeded 保留；显式 --seeded=overwrite 才重装模板。"""
         (self.knowledge / "AGENTS.md").write_text("# AGENTS v1\n", encoding="utf-8")
         (self.knowledge / "MEMORY.md").write_text("# MEMORY v1\n", encoding="utf-8")
         self.declare_layers(managed=["docs/mozi/AGENTS.md"], seeded=["docs/mozi/MEMORY.md"])
@@ -1034,21 +1077,27 @@ class SurfaceTest(unittest.TestCase):
             self.assertEqual(mozi_cli.cmd_copy(args), 0)
         (self.knowledge / "AGENTS.md").write_text("# AGENTS v2\n", encoding="utf-8")
         (self.knowledge / "MEMORY.md").write_text("# MEMORY v2\n", encoding="utf-8")
-        # 默认策略：managed 冲突即失败，不静默覆盖目标
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(mozi_cli.cmd_copy(args), 1)
-        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v1\n")
-        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v1\n")
-        preserve = argparse.Namespace(target=str(self.target), dry_run=False, force=False, strategy="preserve-local")
+        target_managed = self.target / "docs/mozi/AGENTS.md"
+        target_seeded = self.target / "docs/mozi/MEMORY.md"
+        # 默认：managed 用上游 v2 覆盖，seeded 仍留着目标那份 v1
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mozi_cli.cmd_copy(args), 0)
+        self.assertEqual(target_managed.read_text(encoding="utf-8"), "# AGENTS v2\n")
+        self.assertEqual(target_seeded.read_text(encoding="utf-8"), "# MEMORY v1\n")
+        # 显式 preserve-local：managed 的本地改动也留下来
+        target_managed.write_text("# 本地改写\n", encoding="utf-8")
+        preserve = argparse.Namespace(
+            target=str(self.target), dry_run=False, force=False, managed="preserve-local"
+        )
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mozi_cli.cmd_copy(preserve), 0)
-        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v1\n")
-        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v1\n")
+        self.assertEqual(target_managed.read_text(encoding="utf-8"), "# 本地改写\n")
+        # --force 等价 --strategy=overwrite：连 seeded 一起重装
         upgrade = argparse.Namespace(target=str(self.target), dry_run=False, force=True)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mozi_cli.cmd_copy(upgrade), 0)
-        self.assertEqual((self.target / "docs/mozi/AGENTS.md").read_text(encoding="utf-8"), "# AGENTS v2\n")
-        self.assertEqual((self.target / "docs/mozi/MEMORY.md").read_text(encoding="utf-8"), "# MEMORY v2\n")
+        self.assertEqual(target_managed.read_text(encoding="utf-8"), "# AGENTS v2\n")
+        self.assertEqual(target_seeded.read_text(encoding="utf-8"), "# MEMORY v2\n")
 
     def test_status_ignores_seeded_drift_but_not_managed(self) -> None:
         (self.knowledge / "AGENTS.md").write_text("# AGENTS\n", encoding="utf-8")

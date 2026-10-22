@@ -14,6 +14,7 @@
 
 <!-- seed:cut -->
 - [2026-10-21｜缺陷] **删知识文件没同步清单：** 270f2df 删掉 SOUL/USER 后 manifest 仍列两项，`status` 退出 2、4 个测试红着进了 HEAD -> 改清单或知识层后先跑 `check.py` 与 `unittest` 再提交 ｜ 执行者: test
+- [2026-10-22｜缺陷] **全局开关掩盖分组语义：** `copy --strategy=overwrite` 一次设定两组，用它解 managed 冲突时连 seeded 一起覆盖，冲掉了 nexttask 的 3 条 `local/LESSONS.md` -> 按归属只动需要动的那一组（`--managed` / `--seeded`） ｜ 执行者: test
 <!-- /seed:cut -->
 
 ## 什么时候写

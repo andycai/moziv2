@@ -6,7 +6,7 @@
   python3 mozi.py doctor -t <目标目录>
   python3 mozi.py status -t <目标目录> [--format json]
   python3 mozi.py link   -t <目标目录> [--profile core|unity|skynet|all]
-  python3 mozi.py copy   -t <目标目录> [--strategy fail|preserve-local|overwrite]
+  python3 mozi.py copy   -t <目标目录> [--managed|--seeded fail|preserve-local|overwrite]
   python3 mozi.py migrate -t <目标目录> --from <版本> --to <版本> --dry-run
   python3 mozi.py unlink -t <目标目录>
 
@@ -18,8 +18,8 @@ checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执
 
 manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
 目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`copy` 直接
-升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，覆盖
-必须显式选择策略。seeded 条目拷贝时还会剪掉上游专有片段（`<!-- seed:cut -->` 与
+升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，
+重装必须显式 `--seeded=overwrite`。seeded 条目拷贝时还会剪掉上游专有片段（`<!-- seed:cut -->` 与
 `<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目。旧形态 `files`（或 v1 的
 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。`retired` 是曾经发布过、现已搬到
 别处的目标路径：`copy` 先删掉目标上的这些旧副本再发布，`status` 只把残留报成错误（退出 1），
@@ -32,17 +32,21 @@ manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数
 profile 定义由 `doctor`、`status` 与 `link --profile` 共同校验：引用的技能必须存在，模式技能
 依赖的 `mozi-mode` 必须同组发布，`all` 必须覆盖全部技能。
 
-升级策略（`copy --strategy`）：`fail` 发现冲突即失败；`preserve-local` 保留目标内容并报告
-上游已变；`overwrite` 覆盖。默认值避免静默丢改动：managed 用 `fail`，seeded 用
-`preserve-local`。`--force` 保留为 `--strategy=overwrite` 的别名。
+升级策略（`copy --managed` 与 `copy --seeded`）：`fail` 发现冲突即失败；`preserve-local`
+保留目标内容并报告上游已变；`overwrite` 覆盖。默认值按归属分开：managed 归上游所有，默认
+`overwrite`，覆盖时逐条打印 `overwrite:` 行，不静默替换；seeded 归目标项目所有，存在即跳过，
+默认 `preserve-local`，模板已变时打印 `stale:` 行提示（这是唯一的上游模板变更信号）。
+`--strategy` 是同时设定两组的简写；分组开关与 `--strategy` 同时给出且取值不同时报用法错误，
+不让其中一个静默胜出。`--force` 保留为 `--strategy=overwrite` 的兼容别名。
 
 `status --format json` 输出机器可读状态；`doctor` 是只读诊断入口，聚合清单、源技能树、目标
 链接、知识层与 `check.py` 的失败项，每条给路径、原因与建议动作。`migrate` 目前只做预览
 （必须带 `--dry-run`），列出会自动变更的文件、冲突与需要人工处理的项目。
 
-四条发布命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；不一致时
-报冲突并以退出码 1 结束，加 `--force` 才覆盖（会丢掉目标本地的改动）。`status` 只读，
-从不改写，存在漂移时同样以 1 结束，可直接当门禁用。
+四条发布命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；managed
+不一致时用上游版本覆盖并逐条打印，seeded 已存在时一律跳过。想拦下覆盖用 `--managed=fail`，
+想重装 seeded 模板用 `--seeded=overwrite`。`status` 只读，从不改写，存在漂移时同样以 1
+结束，可直接当门禁用。
 
 `link` 建立新链接之前先清掉 `<目标目录>/skills` 里失效的符号链接（指向已不存在的路径，
 例如旧 checkout 已搬家或被删的技能），这样陈旧链接不会挡路；仍然有效的链接不论指向哪里
@@ -109,9 +113,12 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
   --dry-run    只打印将要做的动作，不落盘（发布命令与 migrate 都接受；migrate 必须带）
   --profile    技能 bundle，定义在 manifest.json 的 profiles：core / unity / skynet / all；
                模式 profile 自动校验共享的 mozi-mode 在其组内，all 必须覆盖全部技能
-  --strategy   fail | preserve-local | overwrite；默认 managed 用 fail、seeded 用
-               preserve-local。overwrite 会丢掉目标本地改动，确认后才用
-  --force      --strategy=overwrite 的兼容别名（会丢掉目标本地的改动）
+  --managed    fail | preserve-local | overwrite；默认 overwrite。managed 归上游所有，
+               覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
+  --seeded     fail | preserve-local | overwrite；默认 preserve-local。seeded 归目标项目
+               所有，存在即跳过；上游模板已变时打印 stale: 行，重装用 --seeded=overwrite
+  --strategy   同时设定 --managed 与 --seeded 的简写；与分组开关取值不同时报用法错误
+  --force      --strategy=overwrite 的兼容别名（会连 seeded 一起覆盖）
   --format     status 的输出格式：text（默认）或 json
 """
 
@@ -558,17 +565,24 @@ def report(
     removed: int = 0,
     pruned: int = 0,
     created: int = 0,
+    replaced: int = 0,
+    stale: int = 0,
+    hint: str = "",
 ) -> int:
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
-        print("error: 加 --force（等价 --strategy=overwrite）覆盖（会丢掉目标本地的改动）", file=sys.stderr)
+        advice = f"加 {hint} 覆盖" if hint else "确认丢弃目标本地内容后加 --managed=overwrite 或 --seeded=overwrite"
+        print(f"error: {advice}（会丢掉目标本地的改动）", file=sys.stderr)
         return 1
     prefix = "would " if dry_run else ""
     tail = f"，清理失效链接 {cleaned} 项" if cleaned else ""
     tail += f"，清理 profile 外链接 {pruned} 项" if pruned else ""
-    tail += f"，seeded 本地保留 {kept} 项" if kept else ""
+    if kept:
+        tail += f"，seeded 跳过 {kept} 项"
+        tail += f"（其中上游模板已变 {stale} 项）" if stale else ""
     tail += f"，managed 本地保留 {kept_managed} 项" if kept_managed else ""
+    tail += f"，覆盖 {replaced} 项" if replaced else ""
     tail += f"，清理退役位置 {removed} 项" if removed else ""
     tail += f"，创建目录 {created} 项" if created else ""
     print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
@@ -624,7 +638,7 @@ def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -
     if copy_drift:
         detail = f"（{listing(copy_drift)}）"
         actions.append(
-            f"python3 mozi.py copy -t {target}{detail}：先手工合并本地改动；确认丢弃时加 --strategy=overwrite"
+            f"python3 mozi.py copy -t {target}{detail}：managed 会被上游版本覆盖，要保留本地改动先手工合并或加 --managed=preserve-local"
         )
     if undeclared:
         actions.append("把漏声明的知识文件补进 manifest.json，或删除该文件")
@@ -826,11 +840,15 @@ def ensure_directory(dest: Path, dry_run: bool) -> bool:
     return True
 
 
-def copy_entry(source: Path, dest: Path, dry_run: bool, text: str | None = None) -> bool:
+def copy_entry(
+    source: Path, dest: Path, dry_run: bool, text: str | None = None, replacing: bool = False
+) -> bool:
     """把一份源文件写到目标；写失败时回报而不是让异常冒出去。
 
     `text` 给出时写入这段文本而不是源文件的字节：seeded 条目要先剪掉上游专有片段。
+    `replacing` 表示目标已有旧内容：打印 `overwrite:` 而不是 `copy:`，让覆盖在输出里可见。
     """
+    verb = "overwrite" if replacing else "copy"
     if not dry_run:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -844,36 +862,47 @@ def copy_entry(source: Path, dest: Path, dry_run: bool, text: str | None = None)
         except OSError as exc:
             print(f"error: 无法写入 {dest}：{exc}", file=sys.stderr)
             return False
-    print(f"{'would copy' if dry_run else 'copy'}: {source} -> {dest}")
+    print(f"{'would ' + verb if dry_run else verb}: {source} -> {dest}")
     return True
 
 
-def resolve_strategy(args: argparse.Namespace) -> str | None:
-    """把 --strategy 与兼容别名 --force 归一到同一个值；两者冲突时报用法错误。"""
+def resolve_policies(args: argparse.Namespace) -> tuple[str, str]:
+    """把分组开关、`--strategy` 与兼容别名 `--force` 归一成 (managed, seeded) 两个策略。
+
+    分组开关优先；`--strategy` 同时设定两组；`--force` 等价 `--strategy=overwrite`。
+    同时给出且取值不同时报用法错误：让其中一个静默胜出，就是拿全局开关掩盖分组语义。
+    """
     strategy = getattr(args, "strategy", None)
     force = getattr(args, "force", False)
     if strategy and force and strategy != "overwrite":
         raise ValueError("--force 与 --strategy 不能同时使用：--force 等价于 --strategy=overwrite")
-    return strategy or ("overwrite" if force else None)
+    shared = strategy or ("overwrite" if force else None)
+    policies: list[str] = []
+    for name, default in (("managed", "overwrite"), ("seeded", "preserve-local")):
+        explicit = getattr(args, name, None)
+        if explicit and shared and explicit != shared:
+            raise ValueError(
+                f"--{name}={explicit} 与 --strategy={shared} 冲突：二选一，别让全局开关掩盖分组语义"
+            )
+        policies.append(explicit or shared or default)
+    return policies[0], policies[1]
 
 
 def cmd_copy(args: argparse.Namespace) -> int:
     try:
-        strategy = resolve_strategy(args)
+        managed_policy, seeded_policy = resolve_policies(args)
         manifest = load_manifest()
         managed_files = expand_all(manifest.managed)
         seeded_files = expand_all(manifest.seeded)
         seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
     except ValueError as exc:
         return fail(str(exc))
-    # 默认值避免静默丢改动：managed 冲突即失败，seeded 保留目标本地内容
-    managed_policy = strategy or "fail"
-    seeded_policy = strategy or "preserve-local"
     target = Path(args.target).expanduser().resolve()
     # 先清退役位置：旧副本会与新位置并存，而 status 只比清单里的路径，看不见残留
     removed = clean_retired(target, manifest.retired, args.dry_run)
     conflicts: list[str] = []
     actioned = skipped = kept = kept_managed = created = 0
+    replaced = stale = 0
     # 目录先建：后面的 seeded/managed 条目与交接文件都要落在这些目录里
     for rel in manifest.directories:
         dest = target / rel
@@ -886,9 +915,12 @@ def cmd_copy(args: argparse.Namespace) -> int:
                 conflicts.append(str(dest))
                 continue
             if managed_policy == "preserve-local":
-                print(f"keep: {dest}（目标位置不是目录，按 --strategy=preserve-local 保留）")
+                print(f"keep: {dest}（目标位置不是目录，按 --managed=preserve-local 保留）")
                 kept_managed += 1
                 continue
+            replaced += 1
+            verb = "would overwrite" if args.dry_run else "overwrite"
+            print(f"{verb}: {dest}（非目录占位，按 --managed=overwrite 清掉重建）")
             if not args.dry_run and not remove_entry(dest):
                 continue
         created += ensure_directory(dest, args.dry_run)
@@ -898,38 +930,51 @@ def cmd_copy(args: argparse.Namespace) -> int:
         if state == "same":
             skipped += 1
             continue
-        if state in ("differs", "foreign"):
+        existing = state in ("differs", "foreign")
+        if existing:
             if managed_policy == "fail":
                 conflicts.append(str(dest))
                 continue
             if managed_policy == "preserve-local":
-                print(f"keep: {dest}（目标内容与当前发布不同，按 --strategy=preserve-local 保留）")
+                print(f"keep: {dest}（目标内容与当前发布不同，按 --managed=preserve-local 保留）")
                 kept_managed += 1
                 continue
-        actioned += copy_entry(source, dest, args.dry_run)
+        ok = copy_entry(source, dest, args.dry_run, replacing=existing)
+        actioned += ok
+        replaced += 1 if ok and existing else 0
     for rel in seeded_files:
         source, dest = ROOT / rel, target / rel
         state = seeded_state(dest)
         if state == "missing":
             actioned += copy_entry(source, dest, args.dry_run, seeds[rel])
             continue
-        same_text = state == "same" and dest.read_text(encoding="utf-8") == seeds[rel]
+        existing = state == "same"
+        drift = existing and dest.read_text(encoding="utf-8", errors="ignore") != seeds[rel]
         if seeded_policy == "overwrite":
-            actioned += copy_entry(source, dest, args.dry_run, seeds[rel])
+            ok = copy_entry(source, dest, args.dry_run, seeds[rel], replacing=existing)
+            actioned += ok
+            replaced += 1 if ok and existing else 0
         elif seeded_policy == "fail":
-            if same_text:
+            if existing and not drift:
                 skipped += 1
             else:
                 conflicts.append(str(dest))
         else:
-            if not same_text:
-                reason = (
-                    "本地内容与当前模板不同，归目标项目所有"
-                    if state == "same"
-                    else "目标位置不是普通文件（foreign），按 preserve-local 保留"
+            # seeded 存在即跳过：内容归目标项目所有。上游模板已变时留一行提示，
+            # 因为发布器不重写目标副本，这是唯一能让目标看见模板演进的信号。
+            if drift:
+                print(
+                    f"stale: {dest}（保留目标副本；上游模板已变，需要时用 --seeded=overwrite 重装）"
                 )
-                print(f"keep: {dest}（{reason}）")
+                stale += 1
+            elif not existing:
+                print(f"keep: {dest}（目标位置不是普通文件，按 --seeded=preserve-local 保留）")
             kept += 1
+    hint = " 或 ".join(
+        f"--{name}=overwrite"
+        for name, policy in (("managed", managed_policy), ("seeded", seeded_policy))
+        if policy == "fail"
+    )
     return report(
         "拷贝",
         conflicts,
@@ -940,6 +985,9 @@ def cmd_copy(args: argparse.Namespace) -> int:
         kept_managed=kept_managed,
         removed=removed,
         created=created,
+        replaced=replaced,
+        stale=stale,
+        hint=hint,
     )
 
 
@@ -1101,7 +1149,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             problem(
                 "知识层",
                 f"{rel.as_posix()} 与源不一致（本地改动或旧版本）",
-                "手工合并后跑 copy；确认丢弃本地改动时用 --strategy=overwrite",
+                "跑 copy 会用上游版本覆盖；要保留本地改动先手工合并，或加 --managed=preserve-local",
             )
         else:
             problem("知识层", f"{rel.as_posix()} 被非普通文件占用（foreign）", "移走占用后跑 copy")
@@ -1183,7 +1231,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             print(f"create: {rel.as_posix()}")
             changes += 1
         elif state == "differs":
-            manual.append(f"{rel.as_posix()}：目标内容与 {manifest.version} 不同，升级会冲突（本地改动需先合并）")
+            print(f"overwrite: {rel.as_posix()}（目标内容与 {manifest.version} 不同，升级会覆盖；本地改动需先合并）")
+            changes += 1
         else:
             manual.append(f"{rel.as_posix()}：目标位置被非普通文件占用（foreign），需人工移走")
     for rel in seeded_files:
@@ -1246,8 +1295,10 @@ def main() -> int:
     link.add_argument("--profile", help="技能 bundle：core / unity / skynet / all（默认全部）")
     link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
     copy = add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径")
-    copy.add_argument("--strategy", choices=STRATEGIES, help="冲突策略（默认 managed=fail，seeded=preserve-local）")
-    copy.add_argument("--force", action="store_true", help="--strategy=overwrite 的兼容别名")
+    copy.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
+    copy.add_argument("--seeded", choices=STRATEGIES, help="seeded 冲突策略（默认 preserve-local）")
+    copy.add_argument("--strategy", choices=STRATEGIES, help="同时设定 --managed 与 --seeded 的简写")
+    copy.add_argument("--force", action="store_true", help="--strategy=overwrite 的兼容别名（会连 seeded 一起覆盖）")
     migrate = add("migrate", "只读预览迁移：变更文件、冲突与需人工处理的项目")
     migrate.add_argument("--from", dest="from_version", required=True, help="迁移前版本（x.y.z）")
     migrate.add_argument("--to", dest="to_version", required=True, help="迁移后版本（必须是当前发布版本）")
