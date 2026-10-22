@@ -405,7 +405,7 @@ def routing_case_problems(root: Path) -> list[str]:
     return problems
 
 
-# 提交闸门：任务收尾只交提交计划，用户确认后才 add/commit。文案在上游技能里，这里钉住不回退。
+# 提交闸门：本地提交是草稿，push 到共享分支前必须确认。文案在上游技能里，这里钉住不回退。
 COMMIT_GATE_SKILL = "skills/mozi/mozi-mode/SKILL.md"
 COMMIT_GATE_ENTRY = "docs/mozi/AGENTS.md"
 AUTONOMY_HEADING = "## 自主度"
@@ -426,11 +426,12 @@ def markdown_section(text: str, heading: str) -> list[str] | None:
     return body
 
 
-def commit_gate_problems(root: Path) -> list[str]:
-    """提交必须等用户确认：自主度不把提交列入「直接做」，且有一条显式的确认闸门。
+def commit_push_gate_problems(root: Path) -> list[str]:
+    """本地提交是廉价草稿：自主度把提交列入「直接做」，显式闸门只钉 push。
 
-    这两处一松，agent 就会在收尾时自行 add/commit——用户既看不到提交计划，也没机会改
-    拆分方式。技能之外的入口（`docs/mozi/AGENTS.md` 的最低纪律）同样要写明先确认。
+    去掉「提交等确认」后，agent 收尾时自行 add/commit，用户既看不到提交计划，也没机会
+    改拆分方式——所以 push 到共享分支前必须确认（不可逆）。技能之外的入口
+    （`docs/mozi/AGENTS.md` 的最低纪律）同样要写明先确认 push。
     """
     problems: list[str] = []
     skill = root / COMMIT_GATE_SKILL
@@ -440,18 +441,15 @@ def commit_gate_problems(root: Path) -> list[str]:
             problems.append(f"{COMMIT_GATE_SKILL} 缺少「{AUTONOMY_HEADING[3:]}」一节")
         else:
             bullets = [line.strip() for line in section if line.strip().startswith("- ")]
-            problems += [
-                f"{COMMIT_GATE_SKILL} 自主度把提交列入「直接做」：{bullet}"
-                for bullet in bullets
-                if DIRECT_ACTION in bullet and "提交" in bullet
-            ]
-            if not any("提交" in bullet and "确认" in bullet for bullet in bullets):
-                problems.append(f"{COMMIT_GATE_SKILL} 自主度缺少「提交等确认」的闸门")
+            if not any("push" in bullet and "确认" in bullet for bullet in bullets):
+                problems.append(f"{COMMIT_GATE_SKILL} 自主度缺少「push 等确认」的闸门")
+            if not any("本地提交" in bullet and "草稿" in bullet for bullet in bullets):
+                problems.append(f"{COMMIT_GATE_SKILL} 自主度缺少「本地提交是草稿」的定位")
     entry = root / COMMIT_GATE_ENTRY
     if entry.is_file():
         discipline = "\n".join(markdown_section(entry.read_text(encoding="utf-8"), DISCIPLINE_HEADING) or [])
-        if "提交" not in discipline or "确认" not in discipline:
-            problems.append(f"{COMMIT_GATE_ENTRY} 的任务纪律缺少「提交前等任务发起人确认」")
+        if "push" not in discipline or "确认" not in discipline:
+            problems.append(f"{COMMIT_GATE_ENTRY} 的任务纪律缺少「push 前等任务发起人确认」")
     return problems
 
 
@@ -466,7 +464,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + playbook_index_problems(root)
         + playbook_contract_problems(root)
         + routing_case_problems(root)
-        + commit_gate_problems(root)
+        + commit_push_gate_problems(root)
         + cross_skill_playbook_problems(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
@@ -718,31 +716,32 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertEqual(release_surface_problems(self.root), [])
 
 
-    def test_autonomy_allowing_commit_fails(self) -> None:
-        """自主度把提交列进「直接做」：agent 会在收尾时自行提交，用户看不到计划。"""
+    def test_autonomy_missing_push_gate_fails(self) -> None:
+        """自主度缺「push 等确认」：agent 会直接 push 到共享分支，不可逆。"""
         write(
             self.root / COMMIT_GATE_SKILL,
-            SKILL_OK + f"\n{AUTONOMY_HEADING}\n\n- 可逆操作直接做，不逐项请示：改代码、本地提交。\n",
+            SKILL_OK + f"\n{AUTONOMY_HEADING}\n\n- 可逆操作直接做，不逐项请示：改代码、跑测试、本地提交。\n",
         )
-        problems = commit_gate_problems(self.root)
-        self.assertIn(f"{COMMIT_GATE_SKILL} 自主度把提交列入「直接做」", "\n".join(problems))
-        self.assertIn(f"{COMMIT_GATE_SKILL} 自主度缺少「提交等确认」的闸门", problems)
+        problems = commit_push_gate_problems(self.root)
+        self.assertIn(f"{COMMIT_GATE_SKILL} 自主度缺少「push 等确认」的闸门", problems)
+        self.assertIn(f"{COMMIT_GATE_SKILL} 自主度缺少「本地提交是草稿」的定位", problems)
 
-    def test_autonomy_with_commit_gate_passes(self) -> None:
+    def test_autonomy_with_push_gate_passes(self) -> None:
+        """本地提交直接做 + push 等确认：两层同时成立才算通过。"""
         write(
             self.root / COMMIT_GATE_SKILL,
             SKILL_OK
-            + f"\n{AUTONOMY_HEADING}\n\n- 可逆操作直接做，不逐项请示：改代码、跑测试。\n- 提交等确认：收尾只交计划。\n",
+            + f"\n{AUTONOMY_HEADING}\n\n- 可逆操作直接做，不逐项请示：改代码、跑测试、本地提交（未推送）。提交是廉价草稿。\n- 不可逆操作先停下确认：push 到共享分支、force-push。\n",
         )
-        write(self.root / COMMIT_GATE_ENTRY, f"# AGENTS\n\n{DISCIPLINE_HEADING}\n\n1. 按片切好，用户确认后再提交。\n")
-        self.assertEqual(commit_gate_problems(self.root), [])
+        write(self.root / COMMIT_GATE_ENTRY, f"# AGENTS\n\n{DISCIPLINE_HEADING}\n\n1. 本地逐片提交；push 前先经任务发起人确认。\n")
+        self.assertEqual(commit_push_gate_problems(self.root), [])
 
-    def test_minimal_discipline_without_commit_gate_fails(self) -> None:
-        """最低纪律没写提交闸门：不装技能的 harness 就会交完活直接提交。"""
-        write(self.root / COMMIT_GATE_ENTRY, f"# AGENTS\n\n{DISCIPLINE_HEADING}\n\n1. 小步切片。\n")
+    def test_minimal_discipline_without_push_gate_fails(self) -> None:
+        """最低纪律没写 push 闸门：不装技能的 harness 就会把草稿历史直接推送。"""
+        write(self.root / COMMIT_GATE_ENTRY, f"# AGENTS\n\n{DISCIPLINE_HEADING}\n\n1. 本地逐片提交。\n")
         self.assertEqual(
-            commit_gate_problems(self.root),
-            [f"{COMMIT_GATE_ENTRY} 的任务纪律缺少「提交前等任务发起人确认」"],
+            commit_push_gate_problems(self.root),
+            [f"{COMMIT_GATE_ENTRY} 的任务纪律缺少「push 前等任务发起人确认」"],
         )
 
     def test_this_repository_passes(self) -> None:
