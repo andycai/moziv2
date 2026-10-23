@@ -81,11 +81,13 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 
 退出码：`0` 就绪或成功；`1` 拒绝（前置或安全条件不满足，`ok: false` 且带 `reason`）；`2` 用法错误（缺参数或参数取值非法为 `bad-argument`，切片 ID 不合规为 `bad-slice-id`）。参数错误也走 JSON 出口，`stdout` 恒为一个对象。
 
-`check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 列出全部发现。`create` 同样拒绝脏的主工作目录——基线必须无歧义。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `dirty-worktree` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
+所有 verb 的锚点是**主工作树**：`--repo` 指向同一仓库的链接 worktree 时以 `not-main-worktree` 拒绝。否则脏主目录检查、`<仓库>.worktrees` 命名与清理判定会各自长出一套基准，隔离纪律被绕过。
 
-拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-argument`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-verified`、`branch-not-merged`。
+`check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 按契约顺序列出全部发现（无 HEAD 时也照实报告 `dirty`）。`create` 同样拒绝脏的主工作目录——基线必须无歧义；树外位置会按真实落点校验，`<仓库>.worktrees` 若是指向仓库的符号链接则以 `location-not-ignored` 拒绝，不把 worktree 写进工作树。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `dirty-worktree` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
 
-固定命名：分支 `mozi-<切片ID>`；树外路径 `<仓库父目录>/<仓库目录名>.worktrees/<切片ID>`；树内路径 `<仓库根>/.worktrees/<切片ID>`，且要求 `.worktrees/` 已被 Git 忽略（用子路径探测，因为目录尚不存在），否则以 `location-not-ignored` 拒绝。切片 ID 只允许 `[a-z0-9][a-z0-9-]*`。`remove` 的判定顺序：未知 worktree、主工作目录、脏目录、未带 `--verified`、`--delete-branch` 时分支未合入当前 HEAD。游离 HEAD 的 worktree 没有可对账的分支名，`--delete-branch` 只删目录、不猜分支，遗留分支由父级对账处置。
+拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-argument`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-main-worktree`、`not-verified`、`not-slice-branch`、`branch-not-merged`。
+
+固定命名：分支 `mozi-<切片ID>`；树外路径 `<仓库父目录>/<仓库目录名>.worktrees/<切片ID>`；树内路径 `<仓库根>/.worktrees/<切片ID>`，且要求 `.worktrees/` 已被 Git 忽略（用子路径探测，因为目录尚不存在），否则以 `location-not-ignored` 拒绝。切片 ID 只允许 `[a-z0-9][a-z0-9-]*`。`remove` 的判定顺序：未知 worktree、主工作目录、脏目录、未带 `--verified`、`--delete-branch` 时的分支归属与合并判定。分支名必须等于 `mozi-<切片目录名>`，否则以 `not-slice-branch` 拒绝——别人的 `feature-x` 不能被顺手删掉。worktree 处于游离 HEAD 时，`--delete-branch` 要求 HEAD 至少被一个分支包含，否则以 `branch-not-merged` 拒绝：否则删目录就让这些提交只剩 reflog 可达。
 
 ## 曾考虑的替代方案
 
