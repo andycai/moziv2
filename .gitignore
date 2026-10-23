@@ -6,6 +6,9 @@ sessions/
 .codegraph/
 node_modules/
 
+# 运行时产物：.mozi/ 由清单 directories 建出，内容归项目所有；未忽略时它算未跟踪脏改动
+/.mozi/
+
 # Worktrees directory
 .worktrees/
 /data/
