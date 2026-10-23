@@ -508,11 +508,85 @@ def release_surface_problems(root: Path) -> list[str]:
         + commit_push_gate_problems(root)
         + brief_contract_problems(root)
         + parallel_doc_problems(root)
+        + gates_doc_problems(root)
         + cross_skill_playbook_problems(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
     )
+
+
+GATES_DOC = "skills/mozi/mozi-mode/GATES.md"
+GATE_SCRIPT = "skills/mozi/mozi-mode/scripts/gate.py"
+# 交付合同的最小骨架：四段角色、分级、receipt 绑定字段、预算、门禁出口与独立性措辞。
+# 少一样，读者就会退回「作者自测 + 口头 review」或把声明读成已核实的独立执行。
+GATES_GATES = (
+    "A",
+    "B",
+    "C",
+    "D",
+    "grade",
+    "grade_reason",
+    "downgrade_by",
+    "exemption",
+    "judgement",
+    "candidate",
+    "scope",
+    "dispatch",
+    "run_id",
+    "worktree",
+    "dispatched_at",
+    "fix_rounds",
+    "redispatch",
+    "env_retries",
+    "已按豁免交付",
+    "声明级",
+    "TIMEBOX",
+    "gate.py",
+    "changed-during-check",
+)
+# 四段必须真的分布在不同小节，而不是挤在一句话里：角色、分级、预算、门禁命令各自可判定
+GATES_SECTIONS = ("## 四段合同", "## 分级与豁免", "## receipt 形态", "## 候选与失效", "## 预算与停止", "## 门禁命令与退出码", "## 交付报告与落盘")
+# 交付类入口必须引用同一份合同，不各写一套：playbook 40 行预算会逼出重复或漏写
+GATES_REFERENCES = (
+    "skills/mozi/mozi-mode/playbooks/feature.md",
+    "skills/mozi/mozi-mode/playbooks/bug-fix.md",
+    "skills/mozi/mozi-mode/playbooks/refactor.md",
+    "skills/mozi/mozi-mode/playbooks/hillclimb.md",
+    "skills/mozi/mozi-mode/playbooks/authoring-a-skill.md",
+    "skills/mozi/mozi-mode/playbooks/correct.md",
+    "skills/mozi/mozi-mode/PARALLEL.md",
+)
+GATES_LINK = re.compile(r"\]\((?:(\.\./)|\./)?GATES\.md\)")
+
+
+def gates_doc_problems(root: Path) -> list[str]:
+    """交付规程存在时，它必须自足、被入口链接，且门禁脚本随技能一起存在。
+
+    交付合同是新增的一层：写进四份 playbook 会撞 40 行预算，写进 SKILL 会撞 150 行，
+    所以集中在一份按需规程里。代价是没人链接它就是孤儿、脚本丢了规程就全是空话。
+    """
+    doc = root / GATES_DOC
+    if not doc.is_file():
+        return []
+    text = doc.read_text(encoding="utf-8")
+    problems = [
+        f"{GATES_DOC} 缺「{item}」：交付合同必须自带角色、分级、绑定字段、预算与门禁出口"
+        for item in (*GATES_GATES, *GATES_SECTIONS)
+        if item not in text
+    ]
+    if not (root / GATE_SCRIPT).is_file():
+        problems.append(f"{GATE_SCRIPT} 不存在：规程里的门禁命令跑不起来")
+    skill = root / WORKFLOW_SKILL
+    if skill.is_file() and not GATES_LINK.search(skill.read_text(encoding="utf-8")):
+        problems.append(f"{WORKFLOW_SKILL} 没有链接 ./GATES.md：规程是孤儿，没人会读到")
+    for rel in GATES_REFERENCES:
+        target = root / rel
+        if not target.is_file():
+            continue
+        if not GATES_LINK.search(target.read_text(encoding="utf-8")):
+            problems.append(f"{rel} 没有引用 GATES.md：交付入口各写一套，合同会分叉")
+    return problems
 
 
 def lessons_contract_problems(root: Path) -> list[str]:
@@ -649,6 +723,16 @@ def parallel_doc_problems(root: Path) -> list[str]:
             problems.append(f"{relative(book, root)} 缺「依赖检查 + 两道准入」一行：切完片不会判断能否派发")
     return problems
 
+
+GATES_OK = (
+    "# 交付证据门禁\n\n## 四段合同\n\nA B C D。\n\n## 分级与豁免\n\n"
+    "`grade`、`grade_reason`、`downgrade_by`、`exemption`；`grade != full` 写「已按豁免交付」。\n\n"
+    "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`。\n\n"
+    "## 候选与失效\n\n`changed-during-check`。\n\n## 预算与停止\n\n"
+    "`fix_rounds` `redispatch` `env_retries`；派发带 `TIMEBOX`。\n\n"
+    "## 门禁命令与退出码\n\n`gate.py`。\n\n"
+    "## 交付报告与落盘\n\n独立性标「声明级」，不得写成已核实。\n"
+)
 
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -968,6 +1052,53 @@ class ReleaseSurfaceTest(unittest.TestCase):
             "---\nname: demo\ndescription: 示例技能，慎重地使用子 agent。\n---\n\n# demo\n\n见 [PARALLEL](./PARALLEL.md)。\n",
         )
         self.assertIn("仍写「慎重」", "\n".join(parallel_doc_problems(self.root)))
+
+    def test_gates_doc_missing_budget_fields_fails(self) -> None:
+        """规程里漏掉预算或独立性措辞：读者会把「部分重试」与声明级独立性当成完整证据。"""
+        trimmed = GATES_OK.replace("env_retries", "").replace("声明级", "")
+        write(self.root / GATES_DOC, trimmed)
+        write(self.root / GATE_SCRIPT, "# stub\n")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        problems = "\n".join(gates_doc_problems(self.root))
+        self.assertIn(f"{GATES_DOC} 缺「env_retries」", problems)
+        self.assertIn(f"{GATES_DOC} 缺「声明级」", problems)
+
+    def test_gates_doc_orphan_fails(self) -> None:
+        """规程没人链接：文件在、入口没有，四段合同永远不会被读到。"""
+        write(self.root / GATES_DOC, GATES_OK)
+        write(self.root / GATE_SCRIPT, "# stub\n")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK)
+        self.assertIn(f"{WORKFLOW_SKILL} 没有链接 ./GATES.md：", "\n".join(gates_doc_problems(self.root)))
+
+    def test_gates_doc_without_script_fails(self) -> None:
+        """规程里的命令写到不存在的脚本：交付时照着跑会直接失败。"""
+        write(self.root / GATES_DOC, GATES_OK)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        self.assertIn(f"{GATE_SCRIPT} 不存在", "\n".join(gates_doc_problems(self.root)))
+
+    def test_delivery_playbook_without_gates_link_fails(self) -> None:
+        """交付入口自写一套：bug-fix 只写「派非作者 review」，B/C 分工又分叉了。"""
+        write(self.root / GATES_DOC, GATES_OK)
+        write(self.root / GATE_SCRIPT, "# stub\n")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
+        self.assertIn(
+            "skills/mozi/mozi-mode/playbooks/bug-fix.md 没有引用 GATES.md",
+            "\n".join(gates_doc_problems(self.root)),
+        )
+
+    def test_gates_doc_linked_with_contract_passes(self) -> None:
+        write(self.root / GATES_DOC, GATES_OK)
+        write(self.root / GATE_SCRIPT, "# stub\n")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        write(
+            self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md",
+            PLAYBOOK_OK + "5. 交付按 [GATES](../GATES.md) 派发 B/C 并跑门禁。\n",
+        )
+        for rel in GATES_REFERENCES:
+            if rel.endswith(".md") and not (self.root / rel).is_file():
+                write(self.root / rel, PLAYBOOK_OK + "5. 按 [GATES](../GATES.md) 交付。\n")
+        self.assertEqual(gates_doc_problems(self.root), [])
 
     def test_this_repository_passes(self) -> None:
         """真实仓库的发布面必须干净：清单漂移与技能越界在这里失败。"""

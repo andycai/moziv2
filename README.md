@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：三个技能（一个工作流库 + 两个模式）、十三个 playbook、四份知识文件、一套决策记录规范。执行者有五个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、`tests/`（前三者的行为）、技能里的行数预算。
+给编码 agent 的轻量工作流加一层可执行的知识体系：三个技能（一个工作流库 + 两个模式）、十三个 playbook、四份知识文件、一套决策记录规范。执行者有六个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、技能里的 `scripts/gate.py`（交付证据一致性）、`tests/`（前四者的行为）、技能里的行数预算。
 
 ## 六条命令
 
@@ -49,7 +49,7 @@ python3 -m unittest discover -s tests  # 自检器与发布器的行为
 | 路径 | 作用 |
 | --- | --- |
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office），发布为目标 `skills/<技能>` 的平铺链接，指向具体技能目录 |
-| `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook（模式技能复用其 playbook） |
+| `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook、`GATES.md`（交付证据合同）与 `scripts/`（worktree、gate） |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`、`scripts/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |

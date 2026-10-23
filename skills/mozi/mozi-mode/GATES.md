@@ -1,0 +1,96 @@
+# 交付证据门禁
+
+按需加载：交付行为或结构变更（feature、bug-fix、refactor、hillclimb、技能与文档交付）时读这一份。判据、receipt 字段与失败信号都在这里，playbook 只引用、不复述。
+
+## 四段合同
+
+固定顺序：作者自测 `A` → 冻结候选 → 独立验收 `B` → 独立审查 `C` → 机械证据门禁 `D`。
+
+| 段 | 谁做 | 交付物 |
+| --- | --- | --- |
+| A 自测 | 作者（实现 worker 或父级） | 先红后绿的同一命令复验、逐条判据结果、基线与交回 SHA、变更范围 |
+| B 验收 | 父级派发的非作者 agent，新鲜上下文 | 每条判据 `PASS / FAIL / BLOCKED` + 命令或操作与输出，另加一项自选边界/反向检查 |
+| C 审查 | 另一个非作者 agent，不看 B 的结论 | 完整读变更与调用链，finding 带位置、根因、影响、严重度、建议与处置 |
+| D 门禁 | 只读脚本 `./scripts/gate.py` | `PASS` 或失败原因；`grade != full` 时输出「已按豁免交付」 |
+
+- `A` 保留 TDD：失败证据先于修复，确认因预期原因失败，再用同一检查复验。refactor 换成同一组前后等价性证据；hillclimb 换成相同条件的基准与数字，不强套红测试。
+- `B` 拿到原始需求、确认过的判据、排除项、基线与候选 SHA、源码与验证入口、环境与资源安排。作者命令是入口，不是测试清单；只重跑作者命令不算独立验收。客户端/服务端继续以 unity-mode、skynet-mode 的领域验证为准，编译过不等于行为验收通过。
+- `C` 不先收作者的「正确性」结论，也不收 B 的 `PASS`。允许空评审，但必须写覆盖范围、缺口与残余风险。`P0/P1` 必须修复，或用可核对证据证明误报；`P2/P3` 不强制修改，但每处 finding 都要有处置：`改`、`讨论`、`仅记录`、`舍弃`。
+- 独立性来自角色、上下文与执行边界，**不按模型家族区分**作者、验收者与审查者；同模型可用，不新增模型相关配置或通过条件。
+- 拓扑一层：实现 worker、B、C 都是父级的直接子 agent。父级可以自己当作者，但不能用自检冒充 B/C，也不能为过门自行降低门槛。
+
+## 分级与豁免
+
+验证深度按风险缩放，但 receipt 必须显式记录，不靠父级自判：
+
+| `grade` | 需要的记录 | 何时用 |
+| --- | --- | --- |
+| `full` | A+B+C+D | 高风险、安全、协议、数据、持久化、并发，以及用户明确要求完整闭环 |
+| `acceptance` | A+B+D | 普通行为修改，缺口只需独立验收 |
+| `review` | A+C+D | 结构复杂、行为面窄，只需独立审查 |
+| `minimal` | A+D | 低风险、无行为变化 |
+
+`grade != full` 必须同时写 `downgrade_by`（授权人）与 `exemption{authorized_by, reason, gaps}`，授权人要与 `downgrade_by` 一致；D 只输出「已按豁免交付」，不打印完整 `PASS`。`skip: <理由>` 不等于门禁通过。没有槽位、不能派生或不能实跑时记能力缺口，不退回父级自测冒充独立通过。
+
+## receipt 形态
+
+`./scripts/gate.py check --repo <仓库> --receipt <路径或 ->` 读一个 JSON 对象。顶层字段：
+
+```text
+schema(1) task parent_session grade grade_reason downgrade_by exemption
+judgement{path,hash} base{sha} candidate{sha,scope} criteria[{id,text}]
+records{A,B,C} sources[] dispatch{B,C} findings[] budget
+```
+
+- `judgement.hash` 是判据载体内容的 SHA256，`judgement.path` 是仓库内相对路径。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+- `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
+- `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
+- 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code`（或 `observation`）、`evidence`。只有一个 `PASS` 字符串不算证据。
+- `sources[]` 保存各切片的 A（`stage: slice`），候选可以不同，判据版本必须与顶层一致；最终候选另有一份覆盖组合的复验记录。
+- `dispatch.B/C` 三字段必填：`run_id`、绝对路径 `worktree`、ISO 8601 `dispatched_at`；三者互不相同且都不是父级会话。
+- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。
+- `budget`：`fix_rounds`、`redispatch{B,C}`、`env_retries`。
+
+## 候选与失效
+
+```text
+worker 停止写入 -> 父级核对范围与提交 -> 串行集成 -> 最终组合复验
+  -> 冻结候选 SHA -> B/C -> D -> 可交付
+```
+
+「只读」指不改交付源码；构建、测试会写缓存、日志与数据库，必须分配独立输出或串行资源。B/C 针对明确提交检出，验证开始前确认 SHA、工作区状态与必要配置，不能在持续变化的工作区验证。
+
+代码、测试、依赖、配置、生成物、判据或候选基线改变：旧证据留作历史，不授权新候选，默认重跑 A/B/C/D。rebase、冲突处理、`amend` 一律按新候选全量复验；只有提交信息变化且文件树、基线语义、构建输入都未变时才可重新绑定并重跑 D，不能把任意 `amend` 当豁免。只改证据排版、未动候选与受检内容时只重跑 D。文档是交付目标时同样按判据验证，`.md` 后缀不自动免检。
+
+## 预算与停止
+
+| 情况 | 额度 | 达到后 |
+| --- | --- | --- |
+| B/C 证明真实代码问题 | 初始 C0 后最多两个自动修复轮 C1、C2 | 仍阻塞就停止自动修复，标交付受阻，报告问题与恢复点 |
+| B/C 缺 SHA、方法或输出格式错误 | 每个角色最多重派一次 | 记录缺口，不能当通过 |
+| 工具、网络或环境暂时失败 | 同一失败最多重试一次 | 记录环境阻塞，停止盲重试 |
+| 判据不清、不可判定或与需求冲突 | 不重试代码 | 回 clarify，确认前不按新解释改代码 |
+
+换 agent、换阶段、换 SHA 都不重置计数。所有派发补 `TIMEBOX`：执行前定明确上限，到期返回部分结果与缺口。连续修复基于同一前提失败时，先直接验证共同前提，无新证据不继续同类修复。继续执行需要用户明确授权新预算，带上已有次数、失败原因和新计划。
+
+## 门禁命令与退出码
+
+```bash
+python3 <技能目录>/scripts/gate.py check --repo <仓库> --receipt <路径或 ->
+```
+
+stdout 恒为一个 JSON 对象：成功时 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false`、`reason`、`message`。退出码 `0` 通过、`1` 证据不成立、`2` 用法错误。
+
+拒绝原因分为：`bad-receipt`/`schema-unsupported`/`missing-field`/`bad-grade`/`bad-exemption`/`missing-exemption`（形态与分级）、`bad-criteria`/`criteria-hash-mismatch`（判据版本）、`bad-base`/`bad-candidate`/`stale-candidate`/`bad-scope`/`dirty-scope`/`scope-mismatch`（候选与范围）、`missing-evidence`/`bad-result`/`criterion-missing`/`criterion-failed`/`criterion-blocked`（证据）、`role-conflict`/`dispatch-conflict`（角色与派发）、`finding-undisposed`/`finding-blocking`（处置）、`budget-exceeded`（预算）、`changed-during-check`（检查期间变化）。
+
+门禁不改源码、不合并、不清理、不派生 agent，也不执行 receipt 里的任何字符串。它判声明与记录的一致性，**不证明记录未伪造、不证明 agent 思考独立**：没有宿主 trace 时，独立性就是声明级，报告里不得写成已核实。
+
+## 交付报告与落盘
+
+完成声明固定包含：自测、验收、审查、门禁结果、候选 SHA、finding 处置、剩余缺口、降级或豁免。只有适用门禁通过才可称已完成。
+
+- receipt 默认走会话内结构化内容、stdout 或标准输入；父级可以组装输入，不得改写原始结果来伪造 `PASS`。
+- 需要跨会话留证时写入 `.mozi/artifacts/`，落盘前确认 `.mozi/` 已在 `.gitignore`；未忽略时它算未跟踪脏改动，基线检查与 worktree 清理都会拒绝。
+- 单片派发 brief、执行清单与 worker report 仍默认不落盘；不要建立第二份需求合同。
+- `worktree.py remove --verified` 的 `--verified` 仍是调用方声明；接上门禁前它不等于可信验收。
+- push 到共享分支仍要用户确认，门禁绿灯不构成推送授权。

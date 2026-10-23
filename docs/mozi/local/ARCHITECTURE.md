@@ -36,5 +36,6 @@
 - **诊断入口：** `mozi.py doctor` 是发布状态唯一的只读诊断入口：清单、源技能树、目标链接与 sibling 死链、知识层漂移、目标上的 `check.py` 五组检查在同一个命令里聚合；`check.py` 仍是知识层形态的唯一权威，doctor 只调用它、不复制规则。退出码 0 通过 / 1 违规 / 2 用法错误。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status`、`doctor` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用——模式技能没有自己的 playbook，缺了 `mozi-mode` 就是死链；「边界」一节的互相说明不算依赖。
 - **升级默认值：** `copy` 的策略按归属分两个开关（`--managed`、`--seeded`），默认值就是归属本身：managed 归上游，默认 `overwrite`；seeded 归目标，默认 `preserve-local`（存在即跳过）。覆盖不静默：managed 覆盖逐条打印 `overwrite:`，seeded 模板已变时打印 `stale:`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的别名。
+- **交付门禁边界：** `skills/mozi/mozi-mode/scripts/gate.py` 只判交付 receipt 的字段、候选与判据一致性、finding 处置与预算；发布状态归 `mozi.py status/doctor`，知识形态归 `docs/mozi/scripts/check.py`，三者互不接管。它不执行 receipt 里的字符串，独立性固定输出为「声明级」——字段只能证明记录一致，不能证明执行真实。
 - **版本元数据：** 清单的 `schema`、`version`、`min_compatible` 是目标项目判断当前接入版本与迁移门槛的唯一来源，不另建台账；`migrate` 只读预览，必须带 `--dry-run`。
 <!-- /seed:cut -->
