@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[交付前增加独立验收、独立审查与机械证据门禁](../../proposed/process/2026-10-24-independent-acceptance-gates.md) — 部分取代：验收阶段的非作者审查改为父级派发两个非作者 agent，`remove --verified` 的验收含义改由证据门禁判定；两道准入、worktree 隔离与串行集成仍有效
+
 ## 问题
 
 原有 playbook 分别描述实现、验证和复审，但没有规定它们的顺序，也没有说明审查发现问题后如何回到验证。结果是测试可能在修复后才补，复审也可能停留在只读报告，未形成可复核的交付门。
