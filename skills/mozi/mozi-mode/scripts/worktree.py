@@ -6,6 +6,9 @@
 
 命令不派生 agent，也不写任何报告文件：它只回答「能不能并行」「worktree 在哪」
 「这片干净且已合入吗」。stdout 恒为一个 JSON 对象，退出码 0 就绪/成功、1 拒绝、2 用法错误。
+
+锚点是**主工作树**，不是「任意工作树根」：从链接 worktree 也能 `rev-parse --show-toplevel`，
+若以它为基准，脏主目录检查、`<仓库>.worktrees` 命名与清理判定都会各自长出一套。
 """
 
 from __future__ import annotations
@@ -41,30 +44,57 @@ class Usage(Exception):
         self.message = message
 
 
-def git(repo: Path, *args: str) -> str:
+def git_try(repo: Path, *args: str) -> tuple[bool, str, str]:
     result = subprocess.run(
         ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
     )
-    if result.returncode != 0:
-        raise Refused("not-a-git-repository", f"git {' '.join(args)} 失败：{result.stderr.strip()}")
-    return result.stdout.strip()
+    return result.returncode == 0, result.stdout.strip(), result.stderr.strip()
+
+
+def git(repo: Path, *args: str) -> str:
+    ok, out, err = git_try(repo, *args)
+    if not ok:
+        raise Refused("not-a-git-repository", f"git {' '.join(args)} 失败：{err or out}")
+    return out
 
 
 def git_ok(repo: Path, *args: str) -> tuple[bool, str]:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
-    )
-    return result.returncode == 0, result.stdout.strip()
+    ok, out, _ = git_try(repo, *args)
+    return ok, out
 
 
 def repo_root(path: Path) -> Path:
-    """真实仓库根：用 Git 判断，不只看 `.git` 目录是否存在。"""
+    """任意工作树的根：用 Git 判断，不只看 `.git` 目录是否存在。"""
     if not path.exists():
         raise Refused("not-a-git-repository", f"{path} 不存在")
     ok, out = git_ok(path, "rev-parse", "--show-toplevel")
     if not ok or not out:
         raise Refused("not-a-git-repository", f"{path} 不是 Git 仓库的工作树")
     return Path(out).resolve()
+
+
+def main_worktree(repo: Path) -> Path:
+    """主工作树：`git worktree list` 的第一条记录，不是「调用者所在的工作树」。"""
+    for entry in worktree_entries(repo):
+        path = entry.get("worktree", "")
+        if path:
+            return Path(path).resolve()
+    raise Refused("not-a-git-repository", f"{repo} 没有可识别的主工作树")
+
+
+def anchored_root(path: Path) -> Path:
+    """所有 verb 的唯一锚点：`--repo` 必须指向主工作树。
+
+    用链接 worktree 当 `--repo` 会让脏主目录检查与树外命名各自漂移，等于绕过隔离纪律。
+    """
+    found = repo_root(path)
+    main = main_worktree(found)
+    if found != main:
+        raise Refused(
+            "not-main-worktree",
+            f"{found} 是链接 worktree，不是主工作树 {main}：并行基线只能从主工作树建立",
+        )
+    return main
 
 
 def head_sha(repo: Path) -> str:
@@ -82,7 +112,8 @@ def current_branch(repo: Path) -> str:
 
 
 def is_dirty(repo: Path) -> bool:
-    return bool(git(repo, "status", "--porcelain"))
+    ok, out = git_ok(repo, "status", "--porcelain")
+    return not ok or bool(out)
 
 
 def check_worktree_support(repo: Path) -> None:
@@ -95,7 +126,10 @@ def worktree_entries(repo: Path) -> list[dict[str, str]]:
     """解析 `git worktree list --porcelain`：每个 worktree 一条记录。"""
     entries: list[dict[str, str]] = []
     current: dict[str, str] = {}
-    for line in git(repo, "worktree", "list", "--porcelain").splitlines():
+    ok, out = git_ok(repo, "worktree", "list", "--porcelain")
+    if not ok:
+        raise Refused("worktree-unsupported", "这个 Git 版本没有可用的 `git worktree`")
+    for line in out.splitlines():
         if not line.strip():
             if current:
                 entries.append(current)
@@ -135,6 +169,12 @@ def ignored(repo: Path, path: Path) -> bool:
     return ok
 
 
+def lands_inside(repo: Path, path: Path) -> bool:
+    """按真实落点判断：`<仓库>.worktrees` 若是指向仓库的符号链接，outside 会落进工作树。"""
+    resolved = path.parent.resolve() if not path.exists() else path.resolve()
+    return resolved == repo or repo in resolved.parents
+
+
 def require_slice(args: argparse.Namespace) -> str:
     if not SLICE_ID.match(args.slice):
         raise Usage("bad-slice-id", f"切片 ID {args.slice!r} 必须匹配 [a-z0-9][a-z0-9-]*")
@@ -142,23 +182,25 @@ def require_slice(args: argparse.Namespace) -> str:
 
 
 def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
-    repo = repo_root(Path(args.repo))
+    repo = anchored_root(Path(args.repo))
     problems: list[str] = []
     head = ""
     branch = ""
-    dirty = False
     try:
         head = head_sha(repo)
         branch = current_branch(repo)
-        dirty = is_dirty(repo)
-        if dirty:
-            problems.append("dirty-worktree")
+    except Refused as exc:
+        problems.append(exc.reason)
+    dirty = is_dirty(repo)
+    if dirty:
+        problems.append("dirty-worktree")
+    try:
         check_worktree_support(repo)
     except Refused as exc:
-        if exc.reason == "not-a-git-repository":
-            raise
         problems.append(exc.reason)
-    payload = {
+    order = ("no-head", "dirty-worktree", "worktree-unsupported")
+    problems.sort(key=lambda item: order.index(item) if item in order else len(order))
+    payload: dict[str, Any] = {
         "ok": not problems,
         "verb": "check",
         "repo_root": str(repo),
@@ -175,7 +217,7 @@ def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
     slice_id = require_slice(args)
-    repo = repo_root(Path(args.repo))
+    repo = anchored_root(Path(args.repo))
     head_sha(repo)
     check_worktree_support(repo)
     if is_dirty(repo):
@@ -197,15 +239,20 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
         path = default_location(repo, slice_id)
         if path.exists():
             raise Refused("path-exists", f"{path} 已存在，不覆盖既有目录")
+        if lands_inside(repo, path):
+            raise Refused(
+                "location-not-ignored",
+                f"{path} 的真实落点在仓库工作树内（符号链接）：改用树内位置并先忽略，或修正链接",
+            )
     path.parent.mkdir(parents=True, exist_ok=True)
-    ok, out = git_ok(repo, "worktree", "add", "-b", branch, str(path), base)
+    ok, out, err = git_try(repo, "worktree", "add", "-b", branch, str(path), base)
     if not ok:
-        raise Refused("worktree-unsupported", f"git worktree add 失败：{out.strip()}")
+        raise Refused("worktree-unsupported", f"git worktree add 失败：{err or out}")
     return {
         "ok": True,
         "verb": "create",
         "slice": slice_id,
-        "path": str(path),
+        "path": str(path.resolve()),
         "branch": branch,
         "base": base,
         "location": args.location,
@@ -221,7 +268,7 @@ def find_worktree(repo: Path, target: Path) -> dict[str, str] | None:
 
 
 def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
-    repo = repo_root(Path(args.repo))
+    repo = anchored_root(Path(args.repo))
     target = Path(args.path)
     entry = find_worktree(repo, target)
     if entry is None:
@@ -244,8 +291,14 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def detach_has_reachable_ref(repo: Path, head: str) -> bool:
+    """游离 HEAD 的提交是否有分支可达：没有就等于删目录即丢提交。"""
+    ok, out = git_ok(repo, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads/")
+    return ok and bool(out)
+
+
 def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
-    repo = repo_root(Path(args.repo))
+    repo = anchored_root(Path(args.repo))
     target = Path(args.path)
     entry = find_worktree(repo, target)
     if entry is None:
@@ -258,18 +311,30 @@ def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
     if not args.verified:
         raise Refused("not-verified", "父级尚未验收：确认范围检查、集成复验与审查都已通过后再加 --verified")
     branch = entry.get("branch", "").removeprefix("refs/heads/")
-    if args.delete_branch and branch:
-        merged, _ = git_ok(repo, "merge-base", "--is-ancestor", branch, "HEAD")
-        if not merged:
-            raise Refused("branch-not-merged", f"分支 {branch} 未合入当前 HEAD：先串行集成再删除")
-    ok, out = git_ok(repo, "worktree", "remove", str(target))
+    head = git(target, "rev-parse", "HEAD")
+    if args.delete_branch:
+        if branch:
+            if branch != f"{BRANCH_PREFIX}{target.name}":
+                raise Refused(
+                    "not-slice-branch",
+                    f"分支 {branch} 与切片路径 {target.name} 不对应：只删除本工具建立的分支",
+                )
+            merged, _ = git_ok(repo, "merge-base", "--is-ancestor", branch, "HEAD")
+            if not merged:
+                raise Refused("branch-not-merged", f"分支 {branch} 未合入当前 HEAD：先串行集成再删除")
+        elif not detach_has_reachable_ref(repo, head):
+            raise Refused(
+                "branch-not-merged",
+                f"{target} 处于游离 HEAD 且提交 {head[:7]} 没有分支可达：先建分支保留成果",
+            )
+    ok, out, err = git_try(repo, "worktree", "remove", str(target))
     if not ok:
-        raise Refused("dirty-worktree", f"git worktree remove 失败：{out.strip()}")
+        raise Refused("dirty-worktree", f"git worktree remove 失败：{err or out}")
     branch_deleted = False
     if args.delete_branch and branch:
-        ok, out = git_ok(repo, "branch", "-d", branch)
+        ok, out, err = git_try(repo, "branch", "-d", branch)
         if not ok:
-            raise Refused("branch-not-merged", f"安全删除分支 {branch} 失败：{out.strip()}")
+            raise Refused("branch-not-merged", f"安全删除分支 {branch} 失败：{err or out}")
         branch_deleted = True
     return {
         "ok": True,

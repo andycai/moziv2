@@ -105,6 +105,34 @@ class CheckTest(WorktreeCase):
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "no-head")
 
+    def test_no_head_still_reports_dirty_state(self) -> None:
+        """无 HEAD 时也不能对 `dirty` 撒谎：字段比拒绝原因更常被脚本读取。"""
+        empty = self.root / "empty-dirty"
+        empty.mkdir()
+        git(empty, "init", "-q")
+        (empty / "junk.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(empty))
+        self.assertEqual(code, 1)
+        self.assertTrue(payload["dirty"])
+        self.assertEqual(payload["problems"], ["no-head", "dirty-worktree"])
+        self.assertEqual(payload["reason"], "no-head")
+
+    def test_linked_worktree_cannot_be_the_baseline(self) -> None:
+        """从链接 worktree 出发会各长一套树外根，脏主目录也能被绕过。"""
+        linked = self.root / "linked"
+        git(self.repo, "worktree", "add", "-q", str(linked), "-b", "side", "HEAD")
+        (self.repo / "README.md").write_text("# dirty main\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        code, payload = run("check", "--repo", str(linked))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        code, payload = run("create", "--repo", str(linked), "--slice", "byp", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        self.assertFalse((self.root / "linked.worktrees").exists())
+
     def test_dirty_worktree_is_refused(self) -> None:
         (self.repo / "README.md").write_text("# changed\n", encoding="utf-8")
         code, payload = run("check", "--repo", str(self.repo))
@@ -174,6 +202,15 @@ class CreateTest(WorktreeCase):
         self.assertEqual(payload["reason"], "bad-base")
         self.assertFalse((self.root / "proj.worktrees" / "p5").exists())
 
+    def test_outside_location_following_symlink_into_repo_is_refused(self) -> None:
+        """`<仓库>.worktrees` 指向仓库本身时，outside 会写进工作树却仍自称 outside。"""
+        (self.root / "proj.worktrees").symlink_to(self.repo)
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "leak", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertFalse((self.repo / "leak").exists())
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
     def test_bad_slice_id_is_usage_error(self) -> None:
         code, payload = run("create", "--repo", str(self.repo), "--slice", "P6_Upper", "--base", self.head)
         self.assertEqual(code, 2)
@@ -200,6 +237,13 @@ class CreateTest(WorktreeCase):
         code, payload = run("bogus")
         self.assertEqual(code, 2)
         self.assertEqual(payload["reason"], "bad-argument")
+
+    def test_refusal_order_is_base_before_branch(self) -> None:
+        """两个条件同时成立时按契约顺序取第一个：`bad-base` 先于 `branch-exists`。"""
+        git(self.repo, "branch", "mozi-ord", self.head)
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "ord", "--base", "deadbeef")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "bad-base")
 
     def test_dirty_main_worktree_is_refused(self) -> None:
         """基线必须无歧义：主工作目录带着未提交改动时不开工。"""
@@ -263,6 +307,34 @@ class RemoveTest(WorktreeCase):
         self.assertEqual(code, 0, payload)
         self.path = Path(payload["path"])
 
+    def test_no_head_still_reports_dirty_state(self) -> None:
+        """无 HEAD 时也不能对 `dirty` 撒谎：字段比拒绝原因更常被脚本读取。"""
+        empty = self.root / "empty-dirty"
+        empty.mkdir()
+        git(empty, "init", "-q")
+        (empty / "junk.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(empty))
+        self.assertEqual(code, 1)
+        self.assertTrue(payload["dirty"])
+        self.assertEqual(payload["problems"], ["no-head", "dirty-worktree"])
+        self.assertEqual(payload["reason"], "no-head")
+
+    def test_linked_worktree_cannot_be_the_baseline(self) -> None:
+        """从链接 worktree 出发会各长一套树外根，脏主目录也能被绕过。"""
+        linked = self.root / "linked"
+        git(self.repo, "worktree", "add", "-q", str(linked), "-b", "side", "HEAD")
+        (self.repo / "README.md").write_text("# dirty main\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        code, payload = run("check", "--repo", str(linked))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        code, payload = run("create", "--repo", str(linked), "--slice", "byp", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        self.assertFalse((self.root / "linked.worktrees").exists())
+
     def test_dirty_worktree_is_refused(self) -> None:
         (self.path / "scratch.txt").write_text("x\n", encoding="utf-8")
         code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.path), "--verified")
@@ -310,6 +382,32 @@ class RemoveTest(WorktreeCase):
         self.assertTrue(payload["branch_deleted"])
         self.assertFalse(self.path.exists())
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+
+    def test_branch_not_named_after_slice_is_refused(self) -> None:
+        """只删除本工具建立的分支：别人的 `feature-x` 不能被顺手删掉。"""
+        other = self.root / "w2"
+        git(self.repo, "worktree", "add", "-q", str(other), "-b", "feature-x", "HEAD")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(other), "--verified", "--delete-branch"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-slice-branch")
+        self.assertTrue(other.is_dir())
+        self.assertNotEqual(git(self.repo, "branch", "--list", "feature-x"), "")
+
+    def test_detached_commit_without_reachable_branch_is_refused(self) -> None:
+        """游离 HEAD 又提交过：删目录会让提交只剩 reflog 可达，必须拒绝。"""
+        git(self.path, "checkout", "-q", "--detach")
+        (self.path / "lost.txt").write_text("work\n", encoding="utf-8")
+        git(self.path, "add", "lost.txt")
+        git(self.path, "commit", "-qm", "detached work")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(self.path), "--verified", "--delete-branch"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "branch-not-merged")
+        self.assertTrue(self.path.is_dir())
+        self.assertNotEqual(git(self.path, "rev-parse", "HEAD"), self.head)
 
     def test_detached_head_keeps_its_branch(self) -> None:
         """游离 HEAD 的 worktree 没有可对账分支：只删目录，不猜分支。"""
