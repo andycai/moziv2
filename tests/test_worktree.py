@@ -1,0 +1,305 @@
+"""隔离辅助命令的契约测试：verb、参数、退出码、JSON 字段与安全拒绝。
+
+契约的唯一权威是 `docs/mozi/agent-notes/proposed/process/2026-10-23-parallel-slice-dispatch.md`
+的「辅助命令契约」一节；这里逐条把它变成断言，改契约先让对应断言红。
+
+全部用例在 `tempfile` 下自建 `git init` 仓库，不依赖本机任何既有路径或仓库状态。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+WORKTREE = REPO / "skills/mozi/mozi-mode/scripts/worktree.py"
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "mozi-test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "mozi-test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+}
+
+
+def git(cwd: Path, *args: str) -> str:
+    env = {**os.environ, **GIT_ENV}
+    result = subprocess.run(
+        ["git", *args], cwd=cwd, capture_output=True, text=True, check=False, env=env
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} 失败：{result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def run(*args: str) -> tuple[int, dict[str, Any]]:
+    """跑辅助命令，返回 (退出码, 解析后的 JSON)。stdout 必须是单个 JSON 对象。"""
+    env = {**os.environ, **GIT_ENV}
+    result = subprocess.run(
+        [sys.executable, str(WORKTREE), *args], capture_output=True, text=True, check=False, env=env
+    )
+    stdout = result.stdout.strip()
+    if not stdout:
+        raise AssertionError(f"stdout 为空（退出码 {result.returncode}）：{result.stderr.strip()}")
+    payload = json.loads(stdout)
+    if not isinstance(payload, dict):
+        raise AssertionError(f"stdout 必须是单个 JSON 对象，实际为 {type(payload).__name__}")
+    return result.returncode, payload
+
+
+class WorktreeCase(unittest.TestCase):
+    """每个用例一套独立仓库：主目录 + 已提交的一个基线提交。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "proj"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        (self.repo / "README.md").write_text("# demo\n", encoding="utf-8")
+        git(self.repo, "add", "README.md")
+        git(self.repo, "commit", "-qm", "init")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+
+class CheckTest(WorktreeCase):
+    def test_ready_repository_reports_head_and_no_problems(self) -> None:
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 0, payload)
+        self.assertTrue({"ok", "verb", "repo_root", "head", "branch", "dirty", "problems"} <= set(payload))
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["verb"], "check")
+        self.assertEqual(Path(payload["repo_root"]).resolve(), self.repo.resolve())
+        self.assertEqual(payload["head"], self.head)
+        self.assertEqual(payload["branch"], "main")
+        self.assertFalse(payload["dirty"])
+        self.assertEqual(payload["problems"], [])
+
+    def test_non_repository_is_refused(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        code, payload = run("check", "--repo", str(plain))
+        self.assertEqual(code, 1)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["reason"], "not-a-git-repository")
+        self.assertIn("message", payload)
+
+    def test_repository_without_head_is_refused(self) -> None:
+        """只有工作树、没有提交时不能作为基线：`git init` 之后立刻派发就是这种形态。"""
+        empty = self.root / "empty"
+        empty.mkdir()
+        git(empty, "init", "-q")
+        code, payload = run("check", "--repo", str(empty))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "no-head")
+
+    def test_dirty_worktree_is_refused(self) -> None:
+        (self.repo / "README.md").write_text("# changed\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        self.assertTrue(payload["dirty"])
+        self.assertEqual(payload["problems"], ["dirty-worktree"])
+
+
+class CreateTest(WorktreeCase):
+    def test_default_location_is_outside_the_repository(self) -> None:
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p1", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["verb"], "create")
+        self.assertEqual(payload["branch"], "mozi-p1")
+        self.assertEqual(payload["base"], self.head)
+        self.assertEqual(payload["location"], "outside")
+        expected = self.root / "proj.worktrees" / "p1"
+        self.assertEqual(Path(payload["path"]).resolve(), expected.resolve())
+        self.assertTrue(expected.is_dir())
+        self.assertEqual(git(expected, "rev-parse", "HEAD"), self.head)
+        self.assertEqual(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "mozi-p1")
+        self.assertIn(str(expected.resolve()), git(self.repo, "worktree", "list", "--porcelain"))
+
+    def test_inside_location_requires_an_ignored_directory(self) -> None:
+        """树内位置会进 `git status`：没有忽略规则就拒绝，不静默污染仓库。"""
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "p2", "--base", self.head, "--location", "inside"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+
+    def test_inside_location_after_ignore_rule(self) -> None:
+        (self.repo / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ignore")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "p2", "--base", base, "--location", "inside"
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["location"], "inside")
+        self.assertEqual(Path(payload["path"]).resolve(), (self.repo / ".worktrees" / "p2").resolve())
+        self.assertTrue((self.repo / ".worktrees" / "p2").is_dir())
+
+    def test_existing_path_is_refused(self) -> None:
+        target = self.root / "proj.worktrees" / "p3"
+        target.mkdir(parents=True)
+        (target / "keep.txt").write_text("don't touch\n", encoding="utf-8")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p3", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "path-exists")
+        self.assertEqual((target / "keep.txt").read_text(encoding="utf-8"), "don't touch\n")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-p3"), "")
+
+    def test_existing_branch_is_refused(self) -> None:
+        git(self.repo, "branch", "mozi-p4", self.head)
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p4", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "branch-exists")
+        self.assertFalse((self.root / "proj.worktrees" / "p4").exists())
+
+    def test_bad_base_is_refused(self) -> None:
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p5", "--base", "deadbeef")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "bad-base")
+        self.assertFalse((self.root / "proj.worktrees" / "p5").exists())
+
+    def test_bad_slice_id_is_usage_error(self) -> None:
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "P6_Upper", "--base", self.head)
+        self.assertEqual(code, 2)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["reason"], "bad-slice-id")
+
+    def test_dirty_main_worktree_is_refused(self) -> None:
+        """基线必须无歧义：主工作目录带着未提交改动时不开工。"""
+        (self.repo / "README.md").write_text("# uncommitted\n", encoding="utf-8")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p7", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        self.assertFalse((self.root / "proj.worktrees" / "p7").exists())
+
+    def test_non_repository_is_refused(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        code, payload = run("create", "--repo", str(plain), "--slice", "p8", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-a-git-repository")
+
+
+class StatusTest(WorktreeCase):
+    def setUp(self) -> None:
+        super().setUp()
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "s1", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.path = Path(payload["path"])
+
+    def test_clean_worktree_reports_branch_and_zero_commits(self) -> None:
+        code, payload = run("status", "--repo", str(self.repo), "--path", str(self.path), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["verb"], "status")
+        self.assertEqual(payload["branch"], "mozi-s1")
+        self.assertEqual(payload["base"], self.head)
+        self.assertEqual(payload["head"], self.head)
+        self.assertEqual(payload["commits"], 0)
+        self.assertFalse(payload["dirty"])
+
+    def test_commits_and_dirty_state_are_reported(self) -> None:
+        (self.path / "work.txt").write_text("done\n", encoding="utf-8")
+        git(self.path, "add", "work.txt")
+        git(self.path, "commit", "-qm", "slice work")
+        head = git(self.path, "rev-parse", "HEAD")
+        code, payload = run("status", "--repo", str(self.repo), "--path", str(self.path), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["head"], head)
+        self.assertEqual(payload["commits"], 1)
+        self.assertFalse(payload["dirty"])
+        (self.path / "scratch.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("status", "--repo", str(self.repo), "--path", str(self.path), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertTrue(payload["dirty"])
+
+    def test_unknown_path_is_refused(self) -> None:
+        code, payload = run("status", "--repo", str(self.repo), "--path", str(self.root / "ghost"), "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "unknown-worktree")
+
+
+class RemoveTest(WorktreeCase):
+    def setUp(self) -> None:
+        super().setUp()
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "r1", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.path = Path(payload["path"])
+
+    def test_dirty_worktree_is_refused(self) -> None:
+        (self.path / "scratch.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.path), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        self.assertTrue(self.path.is_dir())
+
+    def test_unverified_worktree_is_refused(self) -> None:
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.path))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-verified")
+        self.assertTrue(self.path.is_dir())
+
+    def test_unmerged_branch_is_refused_when_deleting(self) -> None:
+        (self.path / "work.txt").write_text("done\n", encoding="utf-8")
+        git(self.path, "add", "work.txt")
+        git(self.path, "commit", "-qm", "slice work")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(self.path), "--verified", "--delete-branch"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "branch-not-merged")
+        self.assertTrue(self.path.is_dir())
+        self.assertNotEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+
+    def test_clean_verified_worktree_is_removed_without_force(self) -> None:
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.path), "--verified")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["verb"], "remove")
+        self.assertFalse(self.path.exists())
+        self.assertNotIn(str(self.path.resolve()), git(self.repo, "worktree", "list", "--porcelain"))
+        self.assertNotEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+        self.assertFalse(payload["branch_deleted"])
+
+    def test_verified_merge_allows_branch_deletion(self) -> None:
+        """合成后分支已合入目标：`--delete-branch` 用安全删除，不用 `-D`。"""
+        (self.path / "work.txt").write_text("done\n", encoding="utf-8")
+        git(self.path, "add", "work.txt")
+        git(self.path, "commit", "-qm", "slice work")
+        git(self.repo, "merge", "--no-ff", "-m", "merge mozi-r1", "mozi-r1")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(self.path), "--verified", "--delete-branch"
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertTrue(payload["branch_deleted"])
+        self.assertFalse(self.path.exists())
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+
+    def test_main_worktree_is_refused(self) -> None:
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.repo), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "main-worktree")
+        self.assertTrue(self.repo.is_dir())
+
+    def test_unknown_path_is_refused(self) -> None:
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.root / "ghost"), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "unknown-worktree")
+
+
+if __name__ == "__main__":
+    unittest.main()

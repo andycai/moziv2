@@ -465,6 +465,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + playbook_contract_problems(root)
         + routing_case_problems(root)
         + commit_push_gate_problems(root)
+        + brief_contract_problems(root)
         + cross_skill_playbook_problems(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
@@ -490,6 +491,49 @@ def lessons_contract_problems(root: Path) -> list[str]:
         )
         if value not in text
     ]
+
+
+CLARIFY_PLAYBOOK = "skills/mozi/mozi-mode/playbooks/clarify.md"
+
+# clarify 的主任务简报是需求合同：目标、完成判据、这次不做、切片清单，四样外加三条件落盘。
+# 并行执行信息（worktree、基线、单片 brief）属于执行阶段，挤进这份简报就变成第二份权威。
+BRIEF_FIELDS = (
+    "目标（一句话）",
+    "完成判据（3-5 条可判定条件）",
+    "这次不做（exclude）",
+    "切片清单（每片一句话 + 判据）",
+)
+BRIEF_BRIEF_PATH = "`.mozi/artifacts/<主题>/<yyyy-mm-dd>-<主题>-<子主题>-brief.md`"
+BRIEF_THRESHOLD = "预计超过 3 个切片 / 会跨会话 / 需求里有互相冲突的约束"
+# 单片派发 brief 的字段：写在技能根目录的并行规程里，不进 clarify 的简报合同
+DISPATCH_FIELDS = ("SCOPE：", "FORBIDDEN：", "REPORT：")
+
+
+def brief_contract_problems(root: Path) -> list[str]:
+    """clarify 的主任务简报合同不得随并行派发扩张。
+
+    派发需要 worktree 路径、基线 SHA 与禁令，都是执行阶段才确定的事实；把它们写进需求
+    合同，主简报就同时承担「要什么」和「此刻在哪做」，与「不产出重链」直接冲突。
+    这里钉住四样字段、三条件落盘与「不写设计/计划」，并禁止派发字段渗入。
+    """
+    doc = root / CLARIFY_PLAYBOOK
+    if not doc.is_file():
+        return []
+    text = doc.read_text(encoding="utf-8")
+    problems = [f"{CLARIFY_PLAYBOOK} 缺主简报字段「{field}」" for field in BRIEF_FIELDS if field not in text]
+    for literal, meaning in (
+        (BRIEF_THRESHOLD, "三条件落盘阈值"),
+        (BRIEF_BRIEF_PATH, "任务简报落盘路径"),
+        ("不写 FRD/设计/计划", "一页纸上限"),
+    ):
+        if literal not in text:
+            problems.append(f"{CLARIFY_PLAYBOOK} 缺{meaning}「{literal}」")
+    problems += [
+        f"{CLARIFY_PLAYBOOK} 出现单片派发字段 {field}：执行信息归并行规程，主简报保持需求合同"
+        for field in DISPATCH_FIELDS
+        if field in text
+    ]
+    return problems
 
 
 def write(path: Path, text: str) -> None:
@@ -743,6 +787,24 @@ class ReleaseSurfaceTest(unittest.TestCase):
             commit_push_gate_problems(self.root),
             [f"{COMMIT_GATE_ENTRY} 的任务纪律缺少「push 前等任务发起人确认」"],
         )
+
+    def test_clarify_brief_missing_field_fails(self) -> None:
+        """主简报少一样字段：执行阶段就没有可逐条对勾的需求合同。"""
+        write(self.root / CLARIFY_PLAYBOOK, "# 澄清\n\n落盘到 `.mozi/artifacts/<主题>/<yyyy-mm-dd>-<主题>-<子主题>-brief.md`。\n")
+        problems = brief_contract_problems(self.root)
+        self.assertIn(f"{CLARIFY_PLAYBOOK} 缺主简报字段「目标（一句话）」", problems)
+        self.assertIn(f"{CLARIFY_PLAYBOOK} 缺三条件落盘阈值「{BRIEF_THRESHOLD}」", problems)
+
+    def test_clarify_brief_gains_dispatch_fields_fails(self) -> None:
+        """派发字段渗进 clarify：需求合同变成第二份执行清单。"""
+        body = (
+            "# 澄清\n\n"
+            + "\n".join(f"- {field}" for field in BRIEF_FIELDS)
+            + f"\n\n{BRIEF_THRESHOLD}\n\n{BRIEF_BRIEF_PATH}\n\n一页纸，不写 FRD/设计/计划。\n\n"
+            + "派发时补 SCOPE：worktree 路径。\n"
+        )
+        write(self.root / CLARIFY_PLAYBOOK, body)
+        self.assertIn("执行信息归并行规程", "\n".join(brief_contract_problems(self.root)))
 
     def test_this_repository_passes(self) -> None:
         """真实仓库的发布面必须干净：清单漂移与技能越界在这里失败。"""
