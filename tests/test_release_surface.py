@@ -28,6 +28,8 @@ CHECK = REPO / "docs/mozi/scripts/check.py"
 SKILL_MAX_LINES = 150
 PLAYBOOK_MAX_LINES = 40
 DESCRIPTION_MAX_CHARS = 200
+# 技能根目录的按需规程（PARALLEL.md 这类）：不进 playbooks/、不占触发表，但不能因此免检
+ROOT_DOC_MAX_LINES = 200
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
@@ -45,14 +47,17 @@ PLAYBOOK_LINK = re.compile(r"\]\(\./playbooks/([a-z0-9-]+\.md)\)")
 # 复用共享工作流的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md（同分类 sibling）
 CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\.md)\)")
 
-SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
+SKILL_OK = "---\nname: demo\ndescription: 示例技能，按需使用子 agent。\n---\n\n# demo\n"
 
 # 并行规程的最小合同：两道准入、派发判定字段、四类降级、串行集成
 PARALLEL_OK = (
     "# 并行\n\n## 两道准入\n\n第一道：能否委托。第二道：能否并行写。\n"
     "判定写进 `派发决定` 与 `不派发原因`；集成用 `merge --no-ff`。\n\n"
     "| Git，可建立可靠基线 | 并行 |\n| 无 HEAD、脏改动 | 修改串行 |\n"
-    "| SVN 或无 VCS | 当前未适配该项目的隔离工作副本机制，串行 |\n| 只读调查 | 可并行 |\n"
+    "| SVN 或无 VCS | 当前未适配该项目的隔离工作副本机制，串行 |\n| 只读调查 | 可并行 |\n\n"
+    "```text\nGOAL：结果。\nSCOPE：路径。\nCONTEXT：基线。\nACCEPTANCE：判据。\n"
+    "VERIFY：命令。\nFORBIDDEN：禁令。\nREPORT：回报。\n```\n\n"
+    "未就绪 -> 待验收 -> 已验收；执行态信息一律不落盘。\n"
 )
 
 # playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
@@ -142,6 +147,33 @@ def skill_problems(root: Path) -> list[str]:
                 book_lines = len(book.read_text(encoding="utf-8").splitlines())
                 if book_lines > PLAYBOOK_MAX_LINES:
                     problems.append(f"{relative(book, root)} {book_lines} 行，超过 {PLAYBOOK_MAX_LINES}")
+    return problems
+
+
+def root_doc_problems(root: Path) -> list[str]:
+    """技能根目录的按需规程也要受行数预算约束。
+
+    `playbooks/` 有 40 行预算，是因为它是路由入口；根目录的长规程不占触发表，于是很容易
+    变成「想写多长写多长」的免检通道。给它一个更宽但有限的预算，超出先删再拆。
+    """
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    problems: list[str] = []
+    for category in sorted(skills_dir.iterdir()):
+        if not category.is_dir() or category.name.startswith("."):
+            continue
+        if category.name in VENDORED_CATEGORIES:
+            continue
+        for entry in sorted(category.iterdir()):
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            for doc in sorted(entry.glob("*.md")):
+                if doc.name == "SKILL.md":
+                    continue  # 入口单独按 SKILL_MAX_LINES 判
+                lines = len(doc.read_text(encoding="utf-8").splitlines())
+                if lines > ROOT_DOC_MAX_LINES:
+                    problems.append(f"{relative(doc, root)} {lines} 行，超过 {ROOT_DOC_MAX_LINES}")
     return problems
 
 
@@ -247,6 +279,7 @@ def budget_statement_problems(root: Path) -> list[str]:
         (f"{SKILL_MAX_LINES} 行", "SKILL_MAX_LINES"),
         (f"{PLAYBOOK_MAX_LINES} 行", "PLAYBOOK_MAX_LINES"),
         (f"{DESCRIPTION_MAX_CHARS} 字", "DESCRIPTION_MAX_CHARS"),
+        (f"{ROOT_DOC_MAX_LINES} 行", "ROOT_DOC_MAX_LINES"),
     )
     return [
         f"{BUDGET_DOC} 缺「{literal}」或与常量 {constant} 不一致：技能随 link 发布，目标项目看不到仓库侧测试"
@@ -550,7 +583,27 @@ WORKFLOW_SKILL = "skills/mozi/mozi-mode/SKILL.md"
 
 # 并行规程的合同：没有这两道准入，拆完片仍然只能靠感觉决定派发；
 # 没有四条降级路径，非 Git 项目会被一句「不支持并行」误导或反过来共享目录并发写。
-PARALLEL_GATES = ("## 两道准入", "第一道", "第二道", "派发决定", "不派发原因", "merge --no-ff")
+PARALLEL_GATES = (
+    "## 两道准入",
+    "第一道",
+    "第二道",
+    "派发决定",
+    "不派发原因",
+    "merge --no-ff",
+    # 单片 brief 七项：少一项就派不出可执行的工作单元
+    "GOAL：",
+    "SCOPE：",
+    "CONTEXT：",
+    "ACCEPTANCE：",
+    "VERIFY：",
+    "FORBIDDEN：",
+    "REPORT：",
+    # 状态机与验收：下游只认已验收
+    "未就绪",
+    "待验收",
+    "已验收",
+    "一律不落盘",
+)
 PARALLEL_DEGRADATIONS = (
     "Git，可建立可靠基线",
     "修改串行",
@@ -585,6 +638,8 @@ def parallel_doc_problems(root: Path) -> list[str]:
         description = (read_frontmatter(skill_text) or {}).get("description", "")
         if "慎重" in description:
             problems.append(f"{WORKFLOW_SKILL} 的 description 仍写「慎重」使用子 agent：与拆片后主动派发相反")
+        if "并行" not in description and "子 agent" not in description:
+            problems.append(f"{WORKFLOW_SKILL} 的 description 没有提到并行派发或子 agent：模型看不到这条能力")
     playbooks = root / "skills/mozi/mozi-mode/playbooks"
     for name in DISPATCH_PLAYBOOKS:
         book = playbooks / name
@@ -741,14 +796,14 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """阈值改了而文档没跟上：发布给目标项目的数值就是错的。"""
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤41 行、`description` ≤200 字。\n",
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤41 行、根目录规程 ≤200 行、`description` ≤200 字。\n",
         )
         self.assert_reports("缺「40 行」或与常量 PLAYBOOK_MAX_LINES 不一致")
 
     def test_budget_statement_present_passes(self) -> None:
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、`description` ≤200 字。\n",
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行、`description` ≤200 字。\n",
         )
         self.assertEqual(budget_statement_problems(self.root), [])
 
@@ -864,6 +919,24 @@ class ReleaseSurfaceTest(unittest.TestCase):
         )
         write(self.root / CLARIFY_PLAYBOOK, body)
         self.assertIn("执行信息归并行规程", "\n".join(brief_contract_problems(self.root)))
+
+    def test_root_doc_line_budget_fails(self) -> None:
+        """根目录规程不受 40 行约束，但必须有上限，否则就是免检通道。"""
+        write(self.root / "skills/misc/demo/PARALLEL.md", "\n".join(f"第 {i} 行" for i in range(201)) + "\n")
+        self.assertIn(f"超过 {ROOT_DOC_MAX_LINES}", "\n".join(root_doc_problems(self.root)))
+
+    def test_root_doc_within_budget_passes(self) -> None:
+        write(self.root / "skills/misc/demo/PARALLEL.md", "\n".join(f"第 {i} 行" for i in range(120)) + "\n")
+        self.assertEqual(root_doc_problems(self.root), [])
+
+    def test_parallel_doc_missing_brief_fields_fails(self) -> None:
+        """brief 七项或状态机被删：规程只剩「可以并行」，没有可执行的工作单元与验收。"""
+        trimmed = PARALLEL_OK.replace("GOAL：", "").replace("REPORT：", "").replace("未就绪", "")
+        write(self.root / PARALLEL_DOC, trimmed)
+        problems = "\n".join(parallel_doc_problems(self.root))
+        self.assertIn(f"{PARALLEL_DOC} 缺「GOAL：」", problems)
+        self.assertIn(f"{PARALLEL_DOC} 缺「REPORT：」", problems)
+        self.assertIn(f"{PARALLEL_DOC} 缺「未就绪」", problems)
 
     def test_parallel_doc_missing_degradation_fails(self) -> None:
         """降级表缺一行：非 Git 项目要么被误导，要么退回共享目录并发写。"""
