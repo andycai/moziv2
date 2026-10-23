@@ -27,7 +27,7 @@ Status: implemented
 
 ### 证据与失效
 
-证据绑定任务、判据版本、基线、候选、阶段、执行者声明、方法、环境、结果与缺口，另加交付路径清单与修复/重派预算计数。**判据版本**是判据载体的仓库相对路径加其内容 SHA256，不是自由文本或口头版本号；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+证据绑定任务、判据版本、基线、候选、阶段、执行者声明、方法、环境、结果与缺口，另加交付路径清单与修复/重派预算计数。**判据版本**是判据载体的仓库相对路径加其内容 SHA256，取的是候选提交里的内容而不是工作区（工作区与候选不一致时以 `dirty-criteria` 拒绝），不是自由文本或口头版本号。载体必须一行写一条 `- <id>：<描述>`，与 receipt 的 `criteria` 一一对应；声明一套而载体里没有，属于可被绕过的门，直接拒绝。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 
 固定顺序是：worker 停止写入 → 父级核对范围与提交 → 串行集成 → 最终组合复验 → 冻结候选 SHA → B/C → D → 可交付。B/C 针对明确提交检出，验证开始前确认 SHA、工作区状态与必要配置；构建、测试会写缓存、日志与数据库，必须分配独立输出或串行资源。代码、测试、依赖、配置、生成物、判据或候选基线改变，旧证据保留为历史但默认重跑 A/B/C/D；新增提交或交付范围内的未提交改动使旧结果失效。第一版不做基于 `git patch-id` 或构建等价性的跨 SHA 复用，rebase、冲突处理与 `amend` 一律按新候选全量复验；只修正证据排版且未改变候选与受检内容时才只重跑 D。
 
@@ -70,7 +70,7 @@ finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）
 
 门禁的判定边界：`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选、基线与判据版本必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 必须解决，唯一例外是核实过的误报；预算超限直接拒绝。检查前后 `HEAD`、判据哈希与交付范围状态必须不变，否则以 `changed-during-check` 拒绝。
 
-拒绝原因闭集：`bad-argument`、`not-a-git-repository`、`no-head`、`bad-receipt`、`schema-unsupported`、`missing-field`、`bad-grade`、`bad-exemption`、`missing-exemption`、`bad-criteria`、`criteria-hash-mismatch`、`bad-base`、`bad-candidate`、`stale-candidate`、`bad-scope`、`dirty-scope`、`scope-mismatch`、`bad-record`、`missing-evidence`、`bad-result`、`criterion-missing`、`criterion-failed`、`criterion-blocked`、`role-conflict`、`dispatch-conflict`、`finding-undisposed`、`finding-blocking`、`budget-exceeded`、`changed-during-check`。
+拒绝原因闭集：`bad-argument`、`not-a-git-repository`、`no-head`、`bad-receipt`、`schema-unsupported`、`missing-field`、`bad-grade`、`bad-exemption`、`missing-exemption`、`bad-criteria`、`criteria-hash-mismatch`、`dirty-criteria`、`bad-base`、`bad-candidate`、`bad-source`、`stale-candidate`、`bad-scope`、`dirty-scope`、`scope-mismatch`、`bad-record`、`missing-evidence`、`bad-result`、`criterion-missing`、`criterion-failed`、`criterion-blocked`、`role-conflict`、`dispatch-conflict`、`finding-undisposed`、`finding-blocking`、`budget-exceeded`、`changed-during-check`。`bad-criteria` 覆盖「载体没有条目 / id 重复 / 与 receipt 不对应 / 文本不一致」。
 
 门禁能检查声明与记录的一致性，不能证明记录未伪造或 agent 思考独立。宿主 trace 可作为附加证据；没有时明确「独立性为声明」，不伪装成可信执行证明。没有宿主强制集成时，它是可执行的本地交付检查，不宣称能阻止绕过脚本的操作。
 
@@ -98,7 +98,7 @@ finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）
 
 ## 验证
 
-- `tests/test_gate.py` 覆盖正向（完整门禁、stdin、sources、四种分级、误报核实、P2 仅记录）与反向（缺字段、非法分级、豁免缺失或授权人不一致、旧候选、脏交付范围、范围外改动、判据哈希变化、记录判据版本不一致、绝对 scope、无证据 PASS、非零退出码、缺判据结果、FAIL、完整门禁下的 BLOCKED、角色合并、派发三字段重复或等于父级会话、相对 worktree、非法时间、未解决 P0/P1、无处置、无理由记录、预算超限、非法 JSON、非仓库），并钉住只读与「不执行 receipt 命令字符串」。
+- `tests/test_gate.py` 覆盖正向（完整门禁、stdin、sources、四种分级、误报核实、P2 仅记录）与反向（缺字段、非法分级、豁免缺失或授权人不一致、旧候选、脏交付范围、范围外改动、判据哈希变化、工作区判据放宽、记录判据版本不一致、载体与 receipt 不对应、绝对 scope、无证据 PASS、证据等于结果字面量、非零退出码、缺判据结果、FAIL、完整门禁下的 BLOCKED、角色合并与尾随空格、派发三字段重复或等于父级会话、相对 worktree、非法时间、未解决 P0/P1、P0 误报缺复现、无处置、无理由记录、预算超限、非法 JSON、非仓库、载体不可读仍出 JSON），并钉住只读、不执行 receipt 命令字符串，以及试跑装置本身被执行。
 - 正向与反向用例先于实现变红（2026-10-24 会话内演示：`gate.py` 不存在时 54 个用例全部因找不到脚本失败），实现后全部通过。
 - `GATES.md` 的合同文本由 `tests/test_release_surface.py` 钉住关键字段与输出措辞；行数预算与其他技能根规程一致。
 

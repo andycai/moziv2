@@ -113,7 +113,7 @@ class GateCase(unittest.TestCase):
             "result": result,
             "method": "operation",
             "observation": "点击开关后主题切换，重启后保持",
-            "evidence": "界面观察记录",
+            "evidence": "点击开关后主题切换，重启后仍保持深色",
         }
         base.update(extra)
         return base
@@ -255,12 +255,23 @@ class PassTest(GateCase):
         payload = self.receipt()
         source = self.record(AUTHOR, "final")
         source["stage"] = "slice"
-        source["candidate"] = "a" * 40
-        source["base"] = "b" * 40
+        source["base"] = self.base
+        source["candidate"] = self.base
         source["results"] = [self.result("c1")]
         payload["sources"] = [source]
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 0, parsed)
+
+    def test_source_with_unknown_sha_is_rejected(self) -> None:
+        """来源证据的 SHA 必须真在这个仓库里：`a`×40 是编造，不是切片历史。"""
+        payload = self.receipt()
+        source = self.record(AUTHOR, "final")
+        source["stage"] = "slice"
+        source["base"] = "a" * 40
+        source["candidate"] = "b" * 40
+        source["results"] = [self.result("c1")]
+        payload["sources"] = [source]
+        self.assert_reason(payload, "bad-source")
 
     def test_acceptance_grade_needs_only_a_and_b(self) -> None:
         payload = self.receipt(
@@ -330,6 +341,13 @@ class PassTest(GateCase):
                     "false_positive": True,
                     "reason": "该路径在候选里已删除",
                     "evidence": "git show <candidate>:src/app.py 无该分支；三次复现均不成立",
+                    "reproduction": {
+                        "result": "FAIL",
+                        "method": "command",
+                        "command": "grep -n old_value src/app.py",
+                        "exit_code": 1,
+                        "evidence": "grep: no match in candidate tree (exit 1)",
+                    },
                 }
             ]
         )
@@ -426,7 +444,20 @@ class CandidateFreshnessTest(GateCase):
 
     def test_changed_judgement_rejects_unchanged_evidence(self) -> None:
         payload = self.receipt()
-        (self.repo / JUDGEMENT).write_text("# 判据\n\n- c1：放宽后的判据\n", encoding="utf-8")
+        (self.repo / JUDGEMENT).write_text("# 判据\n\n- c1：放宽后的判据\n- c2：边界安全\n", encoding="utf-8")
+        self.assert_reason(payload, "dirty-criteria")
+
+    def test_committed_judgement_change_is_a_new_candidate(self) -> None:
+        payload = self.receipt()
+        self.commit_file(JUDGEMENT, "# 判据\n\n- c1：放宽后的判据\n- c2：边界安全\n", "docs: relax criteria")
+        self.assert_reason(payload, "stale-candidate")
+
+    def test_bad_judgement_hash_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["judgement"] = {**payload["judgement"], "hash": "f" * 64}
+        for name in ("A", "B"):
+            payload["records"][name]["judgement"] = payload["judgement"]
+        payload["records"]["C"]["judgement"] = payload["judgement"]
         self.assert_reason(payload, "criteria-hash-mismatch")
 
     def test_record_with_different_judgement_version_is_rejected(self) -> None:
@@ -468,7 +499,19 @@ class EvidenceTest(GateCase):
 
     def test_pure_pass_string_is_not_evidence(self) -> None:
         payload = self.receipt()
-        payload["records"]["A"]["results"][0] = {"id": "c1", "result": "PASS", "evidence": "PASS"}
+        payload["records"]["A"]["results"][0] = {
+            "id": "c1",
+            "result": "PASS",
+            "method": "command",
+            "command": "true",
+            "exit_code": 0,
+            "evidence": "PASS",
+        }
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_evidence_equal_to_command_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = payload["records"]["A"]["results"][0]["command"]
         self.assert_reason(payload, "missing-evidence")
 
 
@@ -530,7 +573,7 @@ class FindingTest(GateCase):
             "suggestion": "建议",
             "disposition": "改",
             "resolved": True,
-            "evidence": "复验命令输出",
+            "evidence": "复验命令输出：Ran 208 tests OK",
         }
         payload.update(overrides)
         return payload
@@ -628,6 +671,150 @@ class SafetyTest(GateCase):
         )
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)["reason"], "bad-argument")
+
+
+class CriteriaBindingTest(GateCase):
+    """判据载体与 receipt 必须一一对应：声明一套、载体里没有另一套，就是可被绕过的门。"""
+
+    def test_criterion_missing_from_document_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["criteria"] = payload["criteria"] + [{"id": "c3", "text": "文档里没有的判据"}]
+        self.assert_reason(payload, "bad-criteria")
+
+    def test_criterion_text_must_match_document(self) -> None:
+        payload = self.receipt()
+        payload["criteria"][0]["text"] = "放宽后的判据"
+        self.assert_reason(payload, "bad-criteria")
+
+    def test_document_extra_criterion_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["criteria"] = [{"id": "c1", "text": "行为正确"}]
+        payload["records"]["A"]["results"] = [self.result("c1")]
+        payload["records"]["B"]["results"] = [self.result("c1")]
+        self.assert_reason(payload, "bad-criteria")
+
+    def test_document_without_entries_is_rejected(self) -> None:
+        (self.repo / JUDGEMENT).write_text("# 判据\n\n没有列表项\n", encoding="utf-8")
+        git(self.repo, "add", JUDGEMENT)
+        git(self.repo, "commit", "-qm", "docs: no entries")
+        candidate = git(self.repo, "rev-parse", "HEAD")
+        payload = self.receipt()
+        payload["candidate"]["sha"] = candidate
+        payload["candidate"]["scope"] = ["src", "docs"]
+        for name in ("A", "B"):
+            payload["records"][name]["candidate"] = candidate
+        payload["records"]["C"]["candidate"] = candidate
+        payload["judgement"] = {"path": JUDGEMENT, "hash": sha256(self.repo / JUDGEMENT)}
+        for name in ("A", "B", "C"):
+            payload["records"][name]["judgement"] = payload["judgement"]
+        self.assert_reason(payload, "bad-criteria")
+
+
+class BypassTest(GateCase):
+    """C 审查报告列出的绕法：逐条钉成断言，避免门禁只挡作者想到的那几种。"""
+
+    def test_actor_trailing_space_does_not_create_a_second_role(self) -> None:
+        payload = self.receipt()
+        payload["records"]["C"]["actor"] = VERIFIER + " "
+        self.assert_reason(payload, "role-conflict")
+
+    def test_run_id_trailing_space_is_not_distinct(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["C"]["run_id"] = payload["dispatch"]["B"]["run_id"] + " "
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_p0_dismissal_needs_checkable_reproduction(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P0",
+                    "suggestion": "复现后修复",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "x",
+                    "evidence": "x",
+                }
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_p0_reproduction_without_exit_code_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P0",
+                    "suggestion": "复现后修复",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "候选里已删除该分支",
+                    "evidence": "git show 无该分支",
+                    "reproduction": {
+                        "result": "FAIL",
+                        "method": "command",
+                        "command": "grep -n old src/app.py",
+                        "evidence": "grep: no match in candidate tree",
+                    },
+                }
+            ]
+        )
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_boolean_schema_is_rejected(self) -> None:
+        self.assert_reason(self.receipt(schema=True), "schema-unsupported")
+
+    def test_scope_with_dot_segment_is_normalized(self) -> None:
+        payload = self.receipt()
+        payload["candidate"]["scope"] = ["src/./"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_coverage_cannot_escape_the_repository(self) -> None:
+        payload = self.receipt()
+        payload["records"]["C"]["coverage"] = ["../outside.py"]
+        self.assert_reason(payload, "bad-record")
+
+    def test_coverage_must_be_relative_paths(self) -> None:
+        payload = self.receipt()
+        payload["records"]["C"]["coverage"] = [str(self.repo / "src" / "app.py")]
+        self.assert_reason(payload, "bad-record")
+
+    def test_unreadable_judgement_still_returns_json(self) -> None:
+        path = self.repo / JUDGEMENT
+        payload = self.receipt()
+        path.chmod(0o000)
+        try:
+            code, parsed = self.run_gate(payload)
+        finally:
+            path.chmod(0o644)
+        self.assertEqual(code, 1, parsed)
+        self.assertEqual(parsed["reason"], "bad-criteria")
+        self.assertIn("message", parsed)
+
+
+class DrillTest(GateCase):
+    def test_gate_drill_reports_no_failures(self) -> None:
+        """试跑装置必须被测试执行：只放在 tests/ 里、discover 不收，它就静默失真。"""
+        result = subprocess.run(
+            [sys.executable, str(REPO / "tests/gate_drill.py"), "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, **GIT_ENV},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        summary = json.loads(result.stdout)
+        self.assertEqual(summary["failures"], [], summary["failures"])
+        self.assertGreaterEqual(len(summary["steps"]), 9)
 
 
 if __name__ == "__main__":

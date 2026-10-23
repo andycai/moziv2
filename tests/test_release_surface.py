@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -560,14 +561,41 @@ GATES_REFERENCES = (
 GATES_LINK = re.compile(r"\]\((?:(\.\./)|\./)?GATES\.md\)")
 
 
+def gate_reasons(root: Path) -> list[str] | None:
+    """从 `gate.py` 读拒绝原因闭集：文档与实现靠同一份取值核对，不靠人抄。"""
+    script = root / GATE_SCRIPT
+    if not script.is_file():
+        return None
+    try:
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "REASONS" for target in node.targets
+        ):
+            try:
+                value = ast.literal_eval(node.value)
+            except ValueError:
+                return None
+            if isinstance(value, tuple) and all(isinstance(item, str) for item in value):
+                return list(value)
+    return None
+
+
 def gates_doc_problems(root: Path) -> list[str]:
-    """交付规程存在时，它必须自足、被入口链接，且门禁脚本随技能一起存在。
+    """交付规程存在时，它必须自足、被入口链接，且与门禁实现逐项一致。
 
     交付合同是新增的一层：写进四份 playbook 会撞 40 行预算，写进 SKILL 会撞 150 行，
     所以集中在一份按需规程里。代价是没人链接它就是孤儿、脚本丢了规程就全是空话。
+    只查关键词会让一份小抄通过，所以拒绝原因按 `gate.py` 的 `REASONS` 逐项核对。
     """
     doc = root / GATES_DOC
+    skill = root / WORKFLOW_SKILL
     if not doc.is_file():
+        # 没有这份规程的树（如最小发布树）不判；但入口已经引用它却没文件，就是缺件。
+        if skill.is_file() and GATES_LINK.search(skill.read_text(encoding="utf-8")):
+            return [f"{GATES_DOC} 不存在：{WORKFLOW_SKILL} 已经引用它"]
         return []
     text = doc.read_text(encoding="utf-8")
     problems = [
@@ -575,9 +603,18 @@ def gates_doc_problems(root: Path) -> list[str]:
         for item in (*GATES_GATES, *GATES_SECTIONS)
         if item not in text
     ]
+    for literal, meaning in (("`0`", "退出码 0"), ("`1`", "退出码 1"), ("`2`", "退出码 2")):
+        if literal not in text:
+            problems.append(f"{GATES_DOC} 缺{meaning} 的说明：消费方读不到失败信号")
+    reasons = gate_reasons(root)
+    if reasons is not None:
+        problems += [
+            f"{GATES_DOC} 的拒绝原因清单缺 {reason}：与 gate.py 的 REASONS 不一致"
+            for reason in reasons
+            if reason not in text
+        ]
     if not (root / GATE_SCRIPT).is_file():
         problems.append(f"{GATE_SCRIPT} 不存在：规程里的门禁命令跑不起来")
-    skill = root / WORKFLOW_SKILL
     if skill.is_file() and not GATES_LINK.search(skill.read_text(encoding="utf-8")):
         problems.append(f"{WORKFLOW_SKILL} 没有链接 ./GATES.md：规程是孤儿，没人会读到")
     for rel in GATES_REFERENCES:
@@ -724,13 +761,20 @@ def parallel_doc_problems(root: Path) -> list[str]:
     return problems
 
 
+GATE_MINIMAL = (
+    "REASONS = (\n"
+    "    \"bad-criteria\",\n"
+    "    \"changed-during-check\",\n"
+    ")\n"
+)
+
 GATES_OK = (
     "# 交付证据门禁\n\n## 四段合同\n\nA B C D。\n\n## 分级与豁免\n\n"
     "`grade`、`grade_reason`、`downgrade_by`、`exemption`；`grade != full` 写「已按豁免交付」。\n\n"
     "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`。\n\n"
     "## 候选与失效\n\n`changed-during-check`。\n\n## 预算与停止\n\n"
     "`fix_rounds` `redispatch` `env_retries`；派发带 `TIMEBOX`。\n\n"
-    "## 门禁命令与退出码\n\n`gate.py`。\n\n"
+    "## 门禁命令与退出码\n\n`gate.py`；退出码 `0` 通过、`1` 拒绝、`2` 用法错误。\n\n"
     "## 交付报告与落盘\n\n独立性标「声明级」，不得写成已核实。\n"
 )
 
@@ -1084,6 +1128,17 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md", PLAYBOOK_OK)
         self.assertIn(
             "skills/mozi/mozi-mode/playbooks/bug-fix.md 没有引用 GATES.md",
+            "\n".join(gates_doc_problems(self.root)),
+        )
+
+    def test_gates_keyword_cheatsheet_fails(self) -> None:
+        """关键词小抄：骨架词全在，但拒绝原因与 gate.py 不一致，必须失败。"""
+        cheat = GATES_OK.replace("`changed-during-check`。", "原因若干。")
+        write(self.root / GATES_DOC, cheat)
+        write(self.root / GATE_SCRIPT, GATE_MINIMAL)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        self.assertIn(
+            f"{GATES_DOC} 的拒绝原因清单缺 changed-during-check",
             "\n".join(gates_doc_problems(self.root)),
         )
 

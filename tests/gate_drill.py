@@ -84,7 +84,7 @@ class Drill:
             "method": "command",
             "command": "python3 -m unittest",
             "exit_code": exit_code,
-            "evidence": "Ran 1 test ... OK" if outcome == "PASS" else "失败输出摘要",
+            "evidence": "Ran 1 test in 0.01s ... OK" if outcome == "PASS" else "断言失败：期望 2，实际 1（见完整日志）",
         }
 
     def record(self, actor: str, stage: str, candidate: str | None = None) -> dict[str, Any]:
@@ -185,7 +185,10 @@ def main(argv: list[str] | None = None) -> int:
         "!budget-exceeded",
     )
 
-    # 格式错误重派一次：第二次重派超预算。
+    # 格式错误重派一次：先看到那次被拒的坏 receipt，再由重派后的正确 receipt 通过；第二次重派超预算。
+    malformed = drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 0, "C": 0}, "env_retries": 0})
+    del malformed["records"]["C"]["coverage"]
+    drill.run("格式错误被拒", malformed, "!missing-field")
     redispatch_once = drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 1, "C": 0}, "env_retries": 0})
     drill.run("格式错误重派一次", redispatch_once, "PASS")
     drill.run(
@@ -230,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
             mark = "ok  " if entry["ok"] else "FAIL"
             print(f"{mark} {entry['label']}: exit={entry['exit']} verdict={entry['verdict']} 期望={entry['expected']}")
         print(f"结论：{'通过' if not failures else '有失败'}（{len(drill.log)} 步）")
-        print(f"证据等级：实测")
+        print(f"证据等级：{'实测' if not failures else '推断（有步骤未按期望结束）'}")
         print(f"证据：python3 tests/gate_drill.py；临时仓库 {drill.repo}")
         print("剩余不确定性：真实 subagent 派发不在本脚本内验证；独立性为声明级")
     return 0 if not failures else 1

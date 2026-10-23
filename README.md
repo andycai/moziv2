@@ -37,7 +37,8 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 python3 docs/mozi/scripts/check.py     # 知识层：链接、已移除机制、Agent Note 形态、教训条目
 python3 mozi.py doctor -t <目标目录>    # 发布诊断：清单、技能树、链接（含 sibling 死链）、知识层、check.py
 python3 mozi.py status -t <目标目录>    # 发布面：清单与知识文件双向一致 + 目标漂移 + profile
-python3 -m unittest discover -s tests  # 自检器与发布器的行为
+python3 -m unittest discover -s tests  # 自检器、发布器与证据门禁的行为
+python3 tests/gate_drill.py            # 交付门禁的 C0/C1/C2、豁免与预算行为试跑
 ```
 
 `check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面契约在本仓库侧执行：清单与文件双向一致、profile 定义与 sibling 依赖由 `mozi.py status` / `doctor` 判，技能 frontmatter、行数预算、playbook 契约（不适用 / 完成判据 / 证据）与根文档链接由 `tests/test_release_surface.py` 判。

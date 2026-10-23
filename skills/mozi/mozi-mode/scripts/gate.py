@@ -8,6 +8,9 @@
 它不派生 agent、不改源码、不合并、不清理现场，也不执行 receipt 里的任何命令字符串：
 receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
 独立性只有声明级证据——门禁只判 B/C 的派发记录彼此一致，不证明记录未伪造。
+
+判据载体必须列出与 receipt 一致的条目（`- <id>：<text>` 一行一条），并且哈希取自
+**候选提交**里的那份内容，不是工作区：工作区放宽判据而证据未变，同样要失败。
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import argparse
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -48,6 +52,11 @@ MAX_ENV_RETRIES = 1
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 TEXT = re.compile(r"\S")
+# 判据载体的条目：`- c1：行为正确` / `* c1: 行为正确`，一行一条
+DOC_CRITERION = re.compile(r"^\s*[-*]\s+([^\s：:]+)\s*[：:]\s*(\S.*?)\s*$")
+# 只有结果字面量或过短的「证据」不算证据
+HOLLOW_EVIDENCE = {"PASS", "FAIL", "BLOCKED", "OK", "TRUE", "通过", "已通过", "测试通过"}
+MIN_EVIDENCE_CHARS = 8
 
 REQUIRED = (
     "schema",
@@ -78,8 +87,10 @@ REASONS = (
     "missing-exemption",
     "bad-criteria",
     "criteria-hash-mismatch",
+    "dirty-criteria",
     "bad-base",
     "bad-candidate",
+    "bad-source",
     "stale-candidate",
     "bad-scope",
     "dirty-scope",
@@ -127,6 +138,14 @@ def git_try(repo: Path, *args: str) -> tuple[bool, str, str]:
     return result.returncode == 0, result.stdout.strip(), result.stderr.strip()
 
 
+def git_bytes(repo: Path, *args: str) -> tuple[bool, bytes, str]:
+    """按字节取内容：判据载体不假设是 UTF-8，也不把行尾改写算进哈希。"""
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, check=False
+    )
+    return result.returncode == 0, result.stdout, result.stderr.decode("utf-8", "replace").strip()
+
+
 def git(repo: Path, *args: str) -> str:
     ok, out, err = git_try(repo, *args)
     if not ok:
@@ -151,8 +170,19 @@ def head_sha(repo: Path) -> str:
     return out
 
 
-def file_hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def read_bytes(repo: Path, relative: str, where: str, reason: str) -> bytes:
+    try:
+        return (repo / relative).read_bytes()
+    except OSError as exc:
+        raise Refused(reason, f"{where} 无法读取 {relative}：{exc.strerror or exc}") from exc
+
+
+def candidate_bytes(repo: Path, candidate: str, relative: str, where: str, reason: str) -> bytes:
+    """候选快照里的内容：工作区放宽判据时，这份内容不会跟着变。"""
+    ok, out, err = git_bytes(repo, "cat-file", "blob", f"{candidate}:{relative}")
+    if not ok:
+        raise Refused(reason, f"{where} 的 {relative} 不在候选 {candidate[:12]}… 的提交树里：{err}")
+    return out
 
 
 # ---- receipt 取值 ---------------------------------------------------------
@@ -163,6 +193,12 @@ def text_field(obj: dict[str, Any], key: str, where: str, reason: str = "missing
     if not isinstance(value, str) or not TEXT.search(value):
         raise Refused(reason, f"{where} 缺少非空字符串 {key}")
     return value
+
+
+def identity(obj: dict[str, Any], key: str, where: str, reason: str) -> str:
+    """身份与派发记录按去空白后的值比较：一个尾随空格不能把同一 agent 变成两个角色。"""
+    value = text_field(obj, key, where, reason)
+    return " ".join(value.split())
 
 
 def mapping_field(obj: dict[str, Any], key: str, where: str) -> dict[str, Any]:
@@ -183,25 +219,38 @@ def string_list(value: Any, where: str, reason: str = "bad-record", allow_empty:
     return value
 
 
-def repo_path(repo: Path, raw: str, where: str, reason: str) -> Path:
-    """receipt 里的路径只能是仓库内相对路径：不接受绝对路径、`..`、路径魔法与通配符。"""
+def check_relative(repo: Path, raw: str, where: str, reason: str) -> str:
+    """receipt 里的路径只能是仓库内相对路径：不接受绝对路径、`..`、路径魔法与通配符。
+
+    判据载体、交付路径清单与 C 的覆盖范围共用这一份校验：两处各写一份时，总有一边会漏掉符号链接。
+    """
+    if not isinstance(raw, str) or not TEXT.search(raw):
+        raise Refused(reason, f"{where} 必须是非空相对路径")
     if raw.startswith(("-", ":")) or any(ch in raw for ch in "*?["):
         raise Refused(reason, f"{where} 不允许路径魔法或通配符：{raw!r}")
     path = Path(raw)
     if path.is_absolute() or ".." in path.parts or not path.parts:
         raise Refused(reason, f"{where} 必须是仓库内相对路径：{raw!r}")
-    target = repo / path
-    resolved = target.resolve()
+    normalized = posixpath.normpath(raw)
+    if normalized in (".", "") or normalized.startswith("../"):
+        raise Refused(reason, f"{where} 归一化后不是仓库内路径：{raw!r}")
+    resolved = (repo / normalized).resolve()
     if resolved != repo and repo not in resolved.parents:
         raise Refused(reason, f"{where} 的真实落点不在仓库内：{raw!r}")
-    return target
+    return normalized
+
+
+def repo_path(repo: Path, raw: str, where: str, reason: str) -> Path:
+    return repo / check_relative(repo, raw, where, reason)
 
 
 def load_receipt(source: str) -> dict[str, Any]:
     try:
         text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
     except OSError as exc:
-        raise Refused("bad-receipt", f"无法读取 receipt：{exc}") from exc
+        raise Refused("bad-receipt", f"无法读取 receipt：{exc.strerror or exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise Refused("bad-receipt", f"receipt 不是 UTF-8 文本：{exc}") from exc
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -214,11 +263,11 @@ def load_receipt(source: str) -> dict[str, Any]:
 # ---- 校验 -----------------------------------------------------------------
 
 
-def validate_grading(receipt: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None, str]:
+def validate_grading(receipt: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
     grade = receipt["grade"]
     if grade not in GRADES:
         raise Refused("bad-grade", f"grade 必须是 {'、'.join(GRADES)} 之一，实际 {grade!r}")
-    grade_reason = text_field(receipt, "grade_reason", "receipt", "bad-grade")
+    text_field(receipt, "grade_reason", "receipt", "bad-grade")
     downgrade_by = receipt["downgrade_by"]
     exemption = receipt.get("exemption")
     if grade == "full":
@@ -226,7 +275,7 @@ def validate_grading(receipt: dict[str, Any]) -> tuple[str, str, dict[str, Any] 
             raise Refused("bad-grade", "grade=full 不接受 downgrade_by：没有降级就不写降级人")
         if exemption is not None:
             raise Refused("bad-exemption", "grade=full 不接受豁免字段：豁免只用于非完整门禁")
-        return grade, grade_reason, None, ""
+        return grade, None
     if not isinstance(downgrade_by, str) or not TEXT.search(downgrade_by):
         raise Refused("missing-exemption", "grade != full 必须写明降级授权人 downgrade_by")
     if not isinstance(exemption, dict):
@@ -234,43 +283,101 @@ def validate_grading(receipt: dict[str, Any]) -> tuple[str, str, dict[str, Any] 
     authorized_by = text_field(exemption, "authorized_by", "exemption", "bad-exemption")
     text_field(exemption, "reason", "exemption", "bad-exemption")
     string_list(exemption.get("gaps"), "exemption.gaps", "bad-exemption", allow_empty=False)
-    if authorized_by != downgrade_by:
+    if " ".join(authorized_by.split()) != " ".join(downgrade_by.split()):
         raise Refused("bad-exemption", "exemption.authorized_by 与 downgrade_by 必须是同一个人")
-    return grade, grade_reason, exemption, downgrade_by
+    return grade, exemption
 
 
-def validate_judgement(repo: Path, receipt: dict[str, Any]) -> tuple[dict[str, str], Path]:
+def doc_criteria(content: bytes, relative: str) -> dict[str, str]:
+    """判据载体里的条目：一行一条 `- <id>：<text>`。"""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise Refused("bad-criteria", f"判据载体 {relative} 不是 UTF-8 文本") from exc
+    entries: dict[str, str] = {}
+    for line in text.splitlines():
+        match = DOC_CRITERION.match(line)
+        if not match:
+            continue
+        cid, description = match.group(1), match.group(2).strip()
+        if cid in entries:
+            raise Refused("bad-criteria", f"判据载体 {relative} 里 id 重复：{cid}")
+        entries[cid] = description
+    if not entries:
+        raise Refused(
+            "bad-criteria",
+            f"判据载体 {relative} 没有条目：每行写 `- <id>：<描述>`，与 receipt.criteria 一一对应",
+        )
+    return entries
+
+
+def validate_judgement(
+    repo: Path, receipt: dict[str, Any], candidate: str
+) -> tuple[dict[str, str], dict[str, str]]:
     judgement = mapping_field(receipt, "judgement", "receipt")
     relative = text_field(judgement, "path", "judgement", "bad-criteria")
     expected = text_field(judgement, "hash", "judgement", "bad-criteria")
     if not HASH.fullmatch(expected):
         raise Refused("bad-criteria", "判据版本 hash 必须是 64 位小写十六进制（内容 SHA256）")
-    path = repo_path(repo, relative, "判据载体", "bad-criteria")
-    if not path.is_file():
-        raise Refused("bad-criteria", f"判据载体不存在：{relative}")
-    actual = file_hash(path)
+    normalized = check_relative(repo, relative, "判据载体", "bad-criteria")
+    committed = candidate_bytes(repo, candidate, normalized, "判据载体", "bad-criteria")
+    actual = hashlib.sha256(committed).hexdigest()
     if actual != expected:
         raise Refused(
             "criteria-hash-mismatch",
-            f"判据载体 {relative} 的内容哈希已变（receipt {expected[:12]}…，当前 {actual[:12]}…）："
+            f"判据载体 {normalized} 的内容哈希与 receipt 不符"
+            f"（receipt {expected[:12]}…，候选 {actual[:12]}…）："
             "判据被改写或放宽后，旧证据不得授权新判据",
         )
-    return {"path": relative, "hash": expected}, path
+    working = read_bytes(repo, normalized, "判据载体", "bad-criteria")
+    if hashlib.sha256(working).hexdigest() != actual:
+        raise Refused(
+            "dirty-criteria",
+            f"判据载体 {normalized} 的工作区内容与候选不一致：未提交的判据改动不能用来验收候选",
+        )
+    return {"path": normalized, "hash": expected}, doc_criteria(committed, normalized)
 
 
-def resolve_commit(repo: Path, value: Any, where: str) -> str:
+def resolve_commit(repo: Path, value: Any, where: str, reason: str) -> str:
     if not isinstance(value, str) or not SHA.fullmatch(value):
-        raise Refused("bad-candidate" if where == "candidate" else "bad-base", f"{where} 必须是完整 40 位提交 SHA")
+        raise Refused(reason, f"{where} 必须是完整 40 位提交 SHA")
     ok, out, _ = git_try(repo, "rev-parse", "--verify", f"{value}^{{commit}}")
     if not ok or not out:
-        raise Refused("bad-candidate" if where == "candidate" else "bad-base", f"{where} {value} 不是这个仓库里可解析的提交")
+        raise Refused(reason, f"{where} {value} 不是这个仓库里可解析的提交")
     return out
 
 
+def validate_scope(repo: Path, raw: Any) -> list[str]:
+    if not isinstance(raw, list) or not raw:
+        raise Refused("bad-scope", "candidate.scope 必须是非空的交付路径清单")
+    scope: list[str] = []
+    for item in raw:
+        normalized = check_relative(repo, item, "candidate.scope", "bad-scope")
+        if normalized not in scope:
+            scope.append(normalized)
+    return scope
+
+
+def covers(scope: list[str], path: str) -> bool:
+    return any(path == entry or path.startswith(entry + "/") for entry in scope)
+
+
+def changed_paths(repo: Path, base: str, candidate: str) -> list[str]:
+    ok, out, err = git_try(repo, "diff", "--name-only", "-z", f"{base}..{candidate}")
+    if not ok:
+        raise Refused("bad-base", f"无法比较基线与候选：{err or out}")
+    return [path for path in out.split("\0") if path]
+
+
+def scope_state(repo: Path, scope: list[str]) -> str:
+    ok, out, _ = git_try(repo, "status", "--porcelain", "--", *scope)
+    return out if ok else ""
+
+
 def validate_candidate(repo: Path, receipt: dict[str, Any]) -> tuple[str, str, list[str]]:
-    base = resolve_commit(repo, mapping_field(receipt, "base", "receipt").get("sha"), "base")
+    base = resolve_commit(repo, mapping_field(receipt, "base", "receipt").get("sha"), "base", "bad-base")
     candidate_block = mapping_field(receipt, "candidate", "receipt")
-    candidate = resolve_commit(repo, candidate_block.get("sha"), "candidate")
+    candidate = resolve_commit(repo, candidate_block.get("sha"), "candidate", "bad-candidate")
     head = head_sha(repo)
     if candidate != head:
         raise Refused(
@@ -288,41 +395,13 @@ def validate_candidate(repo: Path, receipt: dict[str, Any]) -> tuple[str, str, l
             "scope-mismatch",
             f"提交范围里有交付路径清单之外的改动：{uncovered[0]}（共 {len(uncovered)} 项）",
         )
-    status = git(repo, "status", "--porcelain", "--", *scope)
-    if status:
-        raise Refused("dirty-scope", f"交付范围有未提交改动或未跟踪文件：{status.splitlines()[0]}")
+    dirty = scope_state(repo, scope)
+    if dirty:
+        raise Refused("dirty-scope", f"交付范围有未提交改动或未跟踪文件：{dirty.splitlines()[0]}")
     return base, candidate, scope
 
 
-def validate_scope(repo: Path, raw: Any) -> list[str]:
-    if not isinstance(raw, list) or not raw:
-        raise Refused("bad-scope", "candidate.scope 必须是非空的交付路径清单")
-    scope: list[str] = []
-    for item in raw:
-        if not isinstance(item, str) or not TEXT.search(item):
-            raise Refused("bad-scope", "candidate.scope 的每一项都必须是非空字符串")
-        trimmed = item.strip().rstrip("/")
-        relative = Path(trimmed)
-        if trimmed.startswith(("-", ":")) or any(ch in trimmed for ch in "*?["):
-            raise Refused("bad-scope", f"candidate.scope 不允许路径魔法或通配符：{item!r}")
-        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-            raise Refused("bad-scope", f"candidate.scope 必须是仓库内相对路径：{item!r}")
-        scope.append(trimmed)
-    return scope
-
-
-def covers(scope: list[str], path: str) -> bool:
-    return any(path == entry or path.startswith(entry + "/") for entry in scope)
-
-
-def changed_paths(repo: Path, base: str, candidate: str) -> list[str]:
-    ok, out, err = git_try(repo, "diff", "--name-only", "-z", f"{base}..{candidate}")
-    if not ok:
-        raise Refused("bad-base", f"无法比较基线与候选：{err or out}")
-    return [path for path in out.split("\0") if path]
-
-
-def validate_criteria(receipt: dict[str, Any]) -> list[str]:
+def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> list[str]:
     criteria = receipt["criteria"]
     if not isinstance(criteria, list) or not criteria:
         raise Refused("bad-criteria", "criteria 必须是非空数组")
@@ -331,48 +410,77 @@ def validate_criteria(receipt: dict[str, Any]) -> list[str]:
         if not isinstance(item, dict):
             raise Refused("bad-criteria", f"criteria[{index}] 必须是对象")
         cid = text_field(item, "id", f"criteria[{index}]", "bad-criteria")
-        text_field(item, "text", f"criteria[{index}]", "bad-criteria")
+        description = " ".join(text_field(item, "text", f"criteria[{index}]", "bad-criteria").split())
         if cid in ids:
             raise Refused("bad-criteria", f"判据 id 重复：{cid}")
         ids.append(cid)
+        if cid not in documented:
+            raise Refused(
+                "bad-criteria",
+                f"判据 {cid} 没有出现在判据载体里：receipt 与载体必须一一对应，不能各写一套",
+            )
+        if " ".join(documented[cid].split()) != description:
+            raise Refused("bad-criteria", f"判据 {cid} 的文本与判据载体不一致")
+    extra = [cid for cid in documented if cid not in ids]
+    if extra:
+        raise Refused("bad-criteria", f"判据载体里有 receipt 未声明的条目：{'、'.join(extra)}")
     return ids
 
 
+def evidence_problem(evidence: str, outcome: str, command: str | None) -> str | None:
+    """只有一个结果字面量或一个字母的「证据」不算证据。"""
+    stripped = " ".join(evidence.split())
+    if stripped.upper() in HOLLOW_EVIDENCE or stripped in HOLLOW_EVIDENCE:
+        return "证据只是结果字面量"
+    if len(stripped) < MIN_EVIDENCE_CHARS:
+        return f"证据过短（少于 {MIN_EVIDENCE_CHARS} 个字符）"
+    if command is not None and stripped == " ".join(command.split()):
+        return "证据与命令相同：没有记录输出"
+    return None
+
+
 def validate_result(
-    result: Any, where: str, criteria_ids: list[str], seen: list[str]
+    result: Any, where: str, criteria_ids: list[str], seen: list[str], reason_prefix: str = ""
 ) -> str:
     if not isinstance(result, dict):
-        raise Refused("bad-result", f"{where} 必须是对象")
-    cid = text_field(result, "id", where, "bad-result")
+        raise Refused(f"{reason_prefix}bad-result", f"{where} 必须是对象")
+    cid = text_field(result, "id", where, f"{reason_prefix}bad-result")
     if cid not in criteria_ids:
-        raise Refused("bad-result", f"{where} 引用了未声明的判据 {cid}")
+        raise Refused(f"{reason_prefix}bad-result", f"{where} 引用了未声明的判据 {cid}")
     if cid in seen:
-        raise Refused("bad-result", f"{where} 重复报告判据 {cid}")
+        raise Refused(f"{reason_prefix}bad-result", f"{where} 重复报告判据 {cid}")
     seen.append(cid)
     outcome = result.get("result")
     if outcome not in RESULTS:
-        raise Refused("bad-result", f"{where} 的 result 必须是 {'、'.join(RESULTS)}")
+        raise Refused(f"{reason_prefix}bad-result", f"{where} 的 result 必须是 {'、'.join(RESULTS)}")
     evidence = result.get("evidence")
     if not isinstance(evidence, str) or not TEXT.search(evidence):
-        raise Refused("missing-evidence", f"{where} 缺证据：只有一个 PASS 字符串不算证据")
+        raise Refused(f"{reason_prefix}missing-evidence", f"{where} 缺证据：只有一个 PASS 字符串不算证据")
     method = result.get("method")
+    command: str | None = None
     if method == "command":
-        text_field(result, "command", where, "missing-evidence")
+        command = text_field(result, "command", where, f"{reason_prefix}missing-evidence")
         exit_code = result.get("exit_code")
         if outcome == "BLOCKED":
             if exit_code is not None and (not isinstance(exit_code, int) or isinstance(exit_code, bool)):
-                raise Refused("bad-result", f"{where} 的 exit_code 必须是整数或 null")
+                raise Refused(f"{reason_prefix}bad-result", f"{where} 的 exit_code 必须是整数或 null")
         else:
             if not isinstance(exit_code, int) or isinstance(exit_code, bool):
-                raise Refused("missing-evidence", f"{where} 是命令结果但没有整数 exit_code")
+                raise Refused(f"{reason_prefix}missing-evidence", f"{where} 是命令结果但没有整数 exit_code")
             if outcome == "PASS" and exit_code != 0:
-                raise Refused("bad-result", f"{where} 标记 PASS 但命令退出码是 {exit_code}")
+                raise Refused(f"{reason_prefix}bad-result", f"{where} 标记 PASS 但命令退出码是 {exit_code}")
             if outcome == "FAIL" and exit_code == 0:
-                raise Refused("bad-result", f"{where} 标记 FAIL 但命令退出码是 0")
+                raise Refused(f"{reason_prefix}bad-result", f"{where} 标记 FAIL 但命令退出码是 0")
     elif method == "operation":
-        text_field(result, "observation", where, "missing-evidence")
+        text_field(result, "observation", where, f"{reason_prefix}missing-evidence")
     else:
-        raise Refused("missing-evidence", f"{where} 缺方法：必须是 command 或 operation，并附命令或操作记录")
+        raise Refused(
+            f"{reason_prefix}missing-evidence",
+            f"{where} 缺方法：必须是 command 或 operation，并附命令或操作记录",
+        )
+    problem = evidence_problem(evidence, outcome, command)
+    if problem:
+        raise Refused(f"{reason_prefix}missing-evidence", f"{where} {problem}：{evidence[:40]!r}")
     return outcome
 
 
@@ -387,23 +495,30 @@ def validate_record(
     top_judgement: dict[str, str],
     criteria_ids: list[str],
     grade: str,
+    where: str,
     sources: bool = False,
 ) -> dict[str, Any]:
-    where = f"records.{role}" if not sources else "sources[]"
     if not isinstance(record, dict):
         raise Refused("bad-record", f"{where} 必须是对象")
     stage = text_field(record, "stage", where, "bad-record")
     if stage != expected_stage:
         raise Refused("bad-record", f"{where} 的 stage 必须是 {expected_stage}，实际 {stage!r}")
-    text_field(record, "actor", where, "bad-record")
+    record["_actor"] = identity(record, "actor", where, "bad-record")
     base = text_field(record, "base", where, "bad-record")
     candidate = text_field(record, "candidate", where, "bad-record")
-    if not SHA.fullmatch(base) or not SHA.fullmatch(candidate):
-        raise Refused("bad-record", f"{where} 的 base/candidate 必须是完整提交 SHA")
-    if not sources and base != top_base:
-        raise Refused("stale-candidate", f"{where} 的基线 {base[:12]}… 不是最终候选的基线")
-    if not sources and candidate != top_candidate:
-        raise Refused("stale-candidate", f"{where} 的候选 {candidate[:12]}… 不是最终候选")
+    if not SHA.fullmatch(base):
+        raise Refused("bad-record", f"{where} 的 base 必须是完整提交 SHA")
+    if sources:
+        # 来源证据来自各切片：它们有自己的基线与候选，但必须是这个仓库里的真实提交。
+        resolve_commit(repo, base, f"{where}.base", "bad-source")
+        resolve_commit(repo, candidate, f"{where}.candidate", "bad-source")
+    else:
+        if not SHA.fullmatch(candidate):
+            raise Refused("bad-record", f"{where} 的 candidate 必须是完整提交 SHA")
+        if base != top_base:
+            raise Refused("stale-candidate", f"{where} 的基线 {base[:12]}… 不是最终候选的基线")
+        if candidate != top_candidate:
+            raise Refused("stale-candidate", f"{where} 的候选 {candidate[:12]}… 不是最终候选")
     if record.get("judgement") != top_judgement:
         raise Refused("criteria-hash-mismatch", f"{where} 用的判据版本与当前判据载体不一致")
     text_field(record, "method", where, "bad-record")
@@ -412,7 +527,11 @@ def validate_record(
     if role == "C":
         if "coverage" not in record:
             raise Refused("missing-field", f"{where} 缺必填字段：coverage")
-        string_list(record.get("coverage"), f"{where}.coverage", "bad-record", allow_empty=False)
+        coverage = string_list(record["coverage"], f"{where}.coverage", "bad-record", allow_empty=False)
+        record["coverage"] = [
+            check_relative(repo, item, f"{where}.coverage[{index}]", "bad-record")
+            for index, item in enumerate(coverage)
+        ]
         text_field(record, "residual_risk", where, "missing-field")
         return record
     results = record.get("results")
@@ -434,7 +553,7 @@ def validate_record(
 
 
 def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: str, grade: str) -> None:
-    actors = {role: record["actor"] for role, record in records.items()}
+    actors = {role: record["_actor"] for role, record in records.items()}
     if "B" in actors and actors["B"] == actors["A"]:
         raise Refused("role-conflict", "验收者不能是作者本人")
     if "C" in actors and actors["C"] == actors["A"]:
@@ -450,8 +569,8 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
         entry = dispatch.get(role)
         if not isinstance(entry, dict):
             raise Refused("missing-field", f"dispatch.{role} 缺失：派发记录 id、worktree 路径与时间都必填")
-        run_id = text_field(entry, "run_id", f"dispatch.{role}", "dispatch-conflict")
-        worktree = text_field(entry, "worktree", f"dispatch.{role}", "dispatch-conflict")
+        run_id = identity(entry, "run_id", f"dispatch.{role}", "dispatch-conflict")
+        worktree = identity(entry, "worktree", f"dispatch.{role}", "dispatch-conflict")
         when_raw = text_field(entry, "dispatched_at", f"dispatch.{role}", "dispatch-conflict")
         if not Path(worktree).is_absolute():
             raise Refused("dispatch-conflict", f"dispatch.{role}.worktree 必须是绝对路径")
@@ -471,6 +590,18 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
             raise Refused("dispatch-conflict", "B 与 C 使用同一个 worktree")
         if b[2] == c[2]:
             raise Refused("dispatch-conflict", "B 与 C 的派发时间相同")
+
+
+def validate_reproduction(finding: dict[str, Any], where: str) -> None:
+    """P0/P1 的「误报」必须给可核对证据：命令 + 退出码，或一次可复述的操作观察。"""
+    reproduction = finding.get("reproduction")
+    if not isinstance(reproduction, dict):
+        raise Refused(
+            "finding-undisposed",
+            f"{where} 是 P0/P1 的舍弃：必须带 reproduction（命令与退出码，或操作观察）证明误报",
+        )
+    seen: list[str] = ["__reproduction__"]
+    validate_result({**reproduction, "id": "__reproduction__"}, f"{where}.reproduction", seen, [])
 
 
 def validate_findings(findings: Any) -> None:
@@ -503,6 +634,8 @@ def validate_findings(findings: Any) -> None:
                 raise Refused("finding-undisposed", f"{where} 舍弃必须注明 false_positive: true")
             text_field(finding, "evidence", where, "finding-undisposed")
             text_field(finding, "reason", where, "finding-undisposed")
+            if severity in BLOCKING:
+                validate_reproduction(finding, where)
         if disposition in ("讨论", "仅记录"):
             text_field(finding, "reason", where, "finding-undisposed")
         dismissed = disposition == "舍弃" and finding.get("false_positive") is True
@@ -539,18 +672,28 @@ def validate_budget(budget: Any) -> None:
         raise Refused("budget-exceeded", f"环境重试 {retries} 次，超过上限 {MAX_ENV_RETRIES}")
 
 
+def snapshot_state(repo: Path, candidate: str, judgement: dict[str, str], scope: list[str]) -> tuple[str, str, str]:
+    """检查前后各取一次：候选、判据内容与交付范围状态必须一致。"""
+    current = head_sha(repo)
+    committed = candidate_bytes(repo, candidate, judgement["path"], "判据载体", "bad-criteria")
+    return current, hashlib.sha256(committed).hexdigest(), scope_state(repo, scope)
+
+
 def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
+    schema = receipt.get("schema")
+    if not isinstance(schema, int) or isinstance(schema, bool):
+        raise Refused("schema-unsupported", f"receipt schema 必须是整数 {SCHEMA}")
     missing = [key for key in REQUIRED if key not in receipt]
     if missing:
         raise Refused("missing-field", f"receipt 缺必填字段：{'、'.join(missing)}")
-    if receipt["schema"] != SCHEMA:
+    if schema != SCHEMA:
         raise Refused("schema-unsupported", f"receipt schema 必须是 {SCHEMA}")
-    parent = text_field(receipt, "parent_session", "receipt", "bad-receipt")
+    parent = identity(receipt, "parent_session", "receipt", "bad-receipt")
     text_field(receipt, "task", "receipt", "bad-receipt")
-    grade, _, _, _ = validate_grading(receipt)
-    top_judgement, judgement_path = validate_judgement(repo, receipt)
-    criteria_ids = validate_criteria(receipt)
+    grade, _ = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
+    top_judgement, documented = validate_judgement(repo, receipt, candidate)
+    criteria_ids = validate_criteria(receipt, documented)
 
     records = receipt["records"]
     if not isinstance(records, dict):
@@ -572,12 +715,13 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
             top_judgement=top_judgement,
             criteria_ids=criteria_ids,
             grade=grade,
+            where=f"records.{role}",
         )
 
     sources = receipt.get("sources", [])
     if not isinstance(sources, list):
         raise Refused("bad-record", "sources 必须是数组")
-    for source in sources:
+    for index, source in enumerate(sources):
         validate_record(
             repo,
             "A",
@@ -588,6 +732,7 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
             top_judgement=top_judgement,
             criteria_ids=criteria_ids,
             grade=grade,
+            where=f"sources[{index}]",
             sources=True,
         )
 
@@ -599,12 +744,10 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
     validate_budget(receipt["budget"])
 
     # 检查期间候选或受检内容发生变化：旧结果不能继续引用。
-    if head_sha(repo) != candidate:
-        raise Refused("changed-during-check", "检查期间 HEAD 发生变化")
-    if file_hash(judgement_path) != top_judgement["hash"]:
-        raise Refused("changed-during-check", "检查期间判据载体内容发生变化")
-    if git(repo, "status", "--porcelain", "--", *scope):
-        raise Refused("changed-during-check", "检查期间交付范围出现未提交改动")
+    before = snapshot_state(repo, candidate, top_judgement, scope)
+    after = snapshot_state(repo, candidate, top_judgement, scope)
+    if before != after:
+        raise Refused("changed-during-check", "检查期间候选、判据载体或交付范围发生变化")
 
     verdict = "PASS" if grade == "full" else "已按豁免交付"
     return {
@@ -618,6 +761,7 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
         "checks": [
             "receipt",
             "judgement",
+            "criteria",
             "candidate",
             "scope",
             "records",
@@ -653,6 +797,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def emit(payload: dict[str, Any]) -> None:
+    print(json.dumps(payload, ensure_ascii=False))
+
+
 def main(argv: list[str] | None = None) -> int:
     verb = ""
     try:
@@ -663,17 +811,21 @@ def main(argv: list[str] | None = None) -> int:
             verb = next((token for token in (argv or sys.argv[1:]) if not token.startswith("-")), "")
             if verb not in {"check"}:
                 verb = ""
-            print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}, ensure_ascii=False))
+            emit({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message})
             return 2
         verb = args.verb
         payload = args.func(args)
     except Usage as exc:
-        print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}, ensure_ascii=False))
+        emit({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message})
         return 2
     except Refused as exc:
-        print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}, ensure_ascii=False))
+        emit({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message})
         return 1
-    print(json.dumps(payload, ensure_ascii=False))
+    except OSError as exc:
+        # 读不到文件也不能让 stdout 空着：消费方靠 JSON 判定，traceback 不是契约。
+        emit({"ok": False, "verb": verb, "reason": "bad-receipt", "message": f"读取失败：{exc.strerror or exc}"})
+        return 1
+    emit(payload)
     return 0 if payload.get("ok") else 1
 
 

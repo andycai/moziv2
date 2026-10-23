@@ -42,13 +42,15 @@ judgement{path,hash} base{sha} candidate{sha,scope} criteria[{id,text}]
 records{A,B,C} sources[] dispatch{B,C} findings[] budget
 ```
 
-- `judgement.hash` 是判据载体内容的 SHA256，`judgement.path` 是仓库内相对路径。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+- `judgement.path` 是仓库内相对路径，`judgement.hash` 是**候选提交里**这份内容的 SHA256（工作区内容必须与候选一致，未提交的判据改动以 `dirty-criteria` 拒绝）。
+- 判据载体必须一行一条 `- <id>：<描述>`，与 `criteria[]` 的 id 集合和文本一一对应：声明一套判据而载体里没有，或载体里有 receipt 没声明的条目，都以 `bad-criteria` 拒绝。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
-- 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code`（或 `observation`）、`evidence`。只有一个 `PASS` 字符串不算证据。
-- `sources[]` 保存各切片的 A（`stage: slice`），候选可以不同，判据版本必须与顶层一致；最终候选另有一份覆盖组合的复验记录。
-- `dispatch.B/C` 三字段必填：`run_id`、绝对路径 `worktree`、ISO 8601 `dispatched_at`；三者互不相同且都不是父级会话。
-- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。
+- 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code`（或 `observation`）、`evidence`。证据至少 8 个字符，且不能只是 `PASS`/`FAIL`/`BLOCKED`/`OK`/`通过` 这类结果字面量，也不能与 `command` 相同。
+- `sources[]` 保存各切片的 A（`stage: slice`），基线与候选必须真在这个仓库里可解析，可以各不相同，判据版本必须与顶层一致；最终候选另有一份覆盖组合的复验记录。单切片交付时 `sources` 可以为空——门禁不判这次交付是否并行，那需要 receipt 之外的证据。
+- `dispatch.B/C` 三字段必填：`run_id`、绝对路径 `worktree`、ISO 8601 `dispatched_at`；三者互不相同且都不是父级会话。比较前统一去空白——尾随空格不能把同一 agent 变成两个角色。门禁只判 `worktree` 是绝对路径，不判目录是否还在（worktree 常已清理）；`dispatched_at` 只判互不相同，B/C 并行时 C 可以早于 B。
+- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 的 `舍弃` 还必须带 `reproduction`：`method` 为 `command` 时给 `command` 与整数 `exit_code`，为 `operation` 时给 `observation`，再加 `evidence`——「已讨论」「写个 x」都不算误报证据。
+- `C.coverage` 是仓库内相对路径清单（门禁只校验形态与是否逃出仓库，不要求存在）；`residual_risk` 必填。
 - `budget`：`fix_rounds`、`redispatch{B,C}`、`env_retries`。
 
 ## 候选与失效
@@ -81,7 +83,9 @@ python3 <技能目录>/scripts/gate.py check --repo <仓库> --receipt <路径�
 
 stdout 恒为一个 JSON 对象：成功时 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false`、`reason`、`message`。退出码 `0` 通过、`1` 证据不成立、`2` 用法错误。
 
-拒绝原因分为：`bad-receipt`/`schema-unsupported`/`missing-field`/`bad-grade`/`bad-exemption`/`missing-exemption`（形态与分级）、`bad-criteria`/`criteria-hash-mismatch`（判据版本）、`bad-base`/`bad-candidate`/`stale-candidate`/`bad-scope`/`dirty-scope`/`scope-mismatch`（候选与范围）、`missing-evidence`/`bad-result`/`criterion-missing`/`criterion-failed`/`criterion-blocked`（证据）、`role-conflict`/`dispatch-conflict`（角色与派发）、`finding-undisposed`/`finding-blocking`（处置）、`budget-exceeded`（预算）、`changed-during-check`（检查期间变化）。
+退出码边界：`0` 通过；`1` 证据不成立**或**仓库不可用（`not-a-git-repository`、`no-head`）；`2` 用法错误（`bad-argument`）。
+
+拒绝原因按组列全（共 31 个）：`not-a-git-repository`/`no-head`/`bad-argument`（仓库与用法）、`bad-receipt`/`schema-unsupported`/`missing-field`/`bad-grade`/`bad-exemption`/`missing-exemption`（形态与分级）、`bad-criteria`/`criteria-hash-mismatch`/`dirty-criteria`（判据载体）、`bad-base`/`bad-candidate`/`bad-source`/`stale-candidate`/`bad-scope`/`dirty-scope`/`scope-mismatch`（候选、来源与范围）、`missing-evidence`/`bad-result`/`criterion-missing`/`criterion-failed`/`criterion-blocked`（证据）、`bad-record`/`role-conflict`/`dispatch-conflict`（记录、角色与派发）、`finding-undisposed`/`finding-blocking`（处置）、`budget-exceeded`（预算）、`changed-during-check`（检查期间变化）。GATES.md 的这份清单由仓库侧测试与 `gate.py` 的 `REASONS` 逐项核对，缺一即失败。
 
 门禁不改源码、不合并、不清理、不派生 agent，也不执行 receipt 里的任何字符串。它判声明与记录的一致性，**不证明记录未伪造、不证明 agent 思考独立**：没有宿主 trace 时，独立性就是声明级，报告里不得写成已核实。
 
