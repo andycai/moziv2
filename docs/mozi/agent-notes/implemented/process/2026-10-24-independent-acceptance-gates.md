@@ -68,7 +68,7 @@ receipt 顶层字段：`schema`（当前为 `1`）、`task`、`parent_session`�
 
 finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`（`改`/`讨论`/`仅记录`/`舍弃`）、`resolved`；`舍弃` 另需 `false_positive: true`、`reason` 与 `evidence`，`讨论`/`仅记录` 另需 `reason`。
 
-门禁的判定边界：`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选、基线与判据版本必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 必须解决，唯一例外是核实过的误报；预算超限直接拒绝。检查前后 `HEAD`、判据哈希与交付范围状态必须不变，否则以 `changed-during-check` 拒绝。
+门禁的判定边界：`grade` 必须是字符串（对象或数组以 `bad-grade` 拒绝，不抛 traceback）；`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选、基线与判据版本必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 只允许「改 + 已解决 + 可核对证据」或「舍弃 + 核实误报 + 复现记录」，「讨论」「仅记录」与阻塞严重度互斥；预算超限直接拒绝。校验一开始就取快照、结束前再取一次，且两次都要求 `HEAD` 仍等于候选：检查期间出现新提交或范围脏改动，以 `changed-during-check` 拒绝。`git diff --name-only --no-renames` 取变更路径，避免 rename 检测只报新路径而藏起范围外的删除。
 
 拒绝原因闭集：`bad-argument`、`not-a-git-repository`、`no-head`、`bad-receipt`、`schema-unsupported`、`missing-field`、`bad-grade`、`bad-exemption`、`missing-exemption`、`bad-criteria`、`criteria-hash-mismatch`、`dirty-criteria`、`bad-base`、`bad-candidate`、`bad-source`、`stale-candidate`、`bad-scope`、`dirty-scope`、`scope-mismatch`、`bad-record`、`missing-evidence`、`bad-result`、`criterion-missing`、`criterion-failed`、`criterion-blocked`、`role-conflict`、`dispatch-conflict`、`finding-undisposed`、`finding-blocking`、`budget-exceeded`、`changed-during-check`。`bad-criteria` 覆盖「载体没有条目 / id 重复 / 与 receipt 不对应 / 文本不一致」。
 

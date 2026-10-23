@@ -607,7 +607,10 @@ def gates_doc_problems(root: Path) -> list[str]:
         if literal not in text:
             problems.append(f"{GATES_DOC} 缺{meaning} 的说明：消费方读不到失败信号")
     reasons = gate_reasons(root)
-    if reasons is not None:
+    if reasons is None:
+        # 读不到就必须说出来：静默跳过会让「文档与实现一致」这条守卫悄悄失效。
+        problems.append(f"{GATE_SCRIPT} 里读不到顶层 REASONS 元组：无法核对交付规程的拒绝原因清单")
+    else:
         problems += [
             f"{GATES_DOC} 的拒绝原因清单缺 {reason}：与 gate.py 的 REASONS 不一致"
             for reason in reasons
@@ -772,7 +775,7 @@ GATES_OK = (
     "# 交付证据门禁\n\n## 四段合同\n\nA B C D。\n\n## 分级与豁免\n\n"
     "`grade`、`grade_reason`、`downgrade_by`、`exemption`；`grade != full` 写「已按豁免交付」。\n\n"
     "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`。\n\n"
-    "## 候选与失效\n\n`changed-during-check`。\n\n## 预算与停止\n\n"
+    "## 候选与失效\n\n`bad-criteria`、`changed-during-check`。\n\n## 预算与停止\n\n"
     "`fix_rounds` `redispatch` `env_retries`；派发带 `TIMEBOX`。\n\n"
     "## 门禁命令与退出码\n\n`gate.py`；退出码 `0` 通过、`1` 拒绝、`2` 用法错误。\n\n"
     "## 交付报告与落盘\n\n独立性标「声明级」，不得写成已核实。\n"
@@ -1144,7 +1147,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_gates_doc_linked_with_contract_passes(self) -> None:
         write(self.root / GATES_DOC, GATES_OK)
-        write(self.root / GATE_SCRIPT, "# stub\n")
+        write(self.root / GATE_SCRIPT, GATE_MINIMAL)
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
         write(
             self.root / "skills/mozi/mozi-mode/playbooks/bug-fix.md",

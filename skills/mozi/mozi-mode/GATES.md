@@ -42,8 +42,12 @@ judgement{path,hash} base{sha} candidate{sha,scope} criteria[{id,text}]
 records{A,B,C} sources[] dispatch{B,C} findings[] budget
 ```
 
-- `judgement.path` 是仓库内相对路径，`judgement.hash` 是**候选提交里**这份内容的 SHA256（工作区内容必须与候选一致，未提交的判据改动以 `dirty-criteria` 拒绝）。
-- 判据载体必须一行一条 `- <id>：<描述>`，与 `criteria[]` 的 id 集合和文本一一对应：声明一套判据而载体里没有，或载体里有 receipt 没声明的条目，都以 `bad-criteria` 拒绝。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+- `judgement.path` 是仓库内相对路径，`judgement.hash` 是**候选提交里**这份内容的 SHA256；工作区有未提交的判据改动时以 `dirty-criteria` 拒绝。取哈希用内容哈希，不是 `git hash-object`（它给的是对象 id，SHA-1 仓库还只有 40 位）：
+
+```bash
+git cat-file blob <候选SHA>:<判决载体路径> | shasum -a 256   # macOS
+```
+- 判据载体可以就是需求文档。门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
 - 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code`（或 `observation`）、`evidence`。证据至少 8 个字符，且不能只是 `PASS`/`FAIL`/`BLOCKED`/`OK`/`通过` 这类结果字面量，也不能与 `command` 相同。

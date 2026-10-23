@@ -797,7 +797,9 @@ class BypassTest(GateCase):
         finally:
             path.chmod(0o644)
         self.assertEqual(code, 1, parsed)
-        self.assertEqual(parsed["reason"], "bad-criteria")
+        # 载体不可读时可能是读不出来（bad-criteria），也可能先被 git status 报成改动（dirty-criteria）：
+        # 契约要的是「有明确原因码的 JSON」，不是某一条具体路径。
+        self.assertIn(parsed["reason"], {"bad-criteria", "dirty-criteria"})
         self.assertIn("message", parsed)
 
 
@@ -815,6 +817,198 @@ class DrillTest(GateCase):
         summary = json.loads(result.stdout)
         self.assertEqual(summary["failures"], [], summary["failures"])
         self.assertGreaterEqual(len(summary["steps"]), 9)
+
+
+class BlockingFindingTest(GateCase):
+    """P0/P1 只允许「改 + 已解决」或「核实误报」：自填 resolved 不能把讨论/仅记录放行。"""
+
+    def finding(self, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": "F1",
+            "location": "src/app.py:1",
+            "cause": "怀疑覆盖旧值",
+            "impact": "可能读到旧值",
+            "severity": "P1",
+            "suggestion": "复现后修复",
+            "disposition": "改",
+            "resolved": True,
+            "evidence": "复验：Ran 208 tests OK（无 FAIL）",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_p1_discussed_with_resolved_true_is_blocking(self) -> None:
+        payload = self.receipt(findings=[self.finding(disposition="讨论", resolved=True, reason="先放着")])
+        self.assert_reason(payload, "finding-blocking")
+
+    def test_p1_recorded_only_is_blocking(self) -> None:
+        payload = self.receipt(findings=[self.finding(disposition="仅记录", resolved=True, reason="记一笔")])
+        self.assert_reason(payload, "finding-blocking")
+
+    def test_p1_fix_with_hollow_evidence_is_rejected(self) -> None:
+        payload = self.receipt(findings=[self.finding(evidence="x")])
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_p0_dismissal_with_hollow_evidence_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[
+                self.finding(
+                    severity="P0",
+                    disposition="舍弃",
+                    resolved=False,
+                    false_positive=True,
+                    reason="候选里已删除该分支",
+                    evidence="x",
+                    reproduction={
+                        "result": "FAIL",
+                        "method": "command",
+                        "command": "grep -n old src/app.py",
+                        "exit_code": 1,
+                        "evidence": "grep: no match in candidate tree",
+                    },
+                )
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_p1_fixed_with_real_evidence_passes(self) -> None:
+        code, parsed = self.run_gate(self.receipt(findings=[self.finding()]))
+        self.assertEqual(code, 0, parsed)
+
+
+class ScopeRenameTest(GateCase):
+    def test_moving_outside_file_into_scope_is_rejected(self) -> None:
+        """rename 检测只报新路径时，范围外的删除会藏在「移进 scope」后面。"""
+        (self.repo / "outside").mkdir()
+        (self.repo / "outside" / "old.py").write_text("OLD = 1\n", encoding="utf-8")
+        git(self.repo, "add", "outside/old.py")
+        git(self.repo, "commit", "-qm", "chore: outside file")
+        moved_base = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "src").mkdir(exist_ok=True)
+        git(self.repo, "mv", "outside/old.py", "src/old.py")
+        git(self.repo, "commit", "-qm", "refactor: move into src")
+        candidate = git(self.repo, "rev-parse", "HEAD")
+        payload = self.receipt()
+        payload["base"]["sha"] = moved_base
+        payload["candidate"] = {"sha": candidate, "scope": ["src"]}
+        for name in ("A", "B", "C"):
+            payload["records"][name]["base"] = moved_base
+            if name != "C":
+                payload["records"][name]["candidate"] = candidate
+            else:
+                payload["records"][name]["candidate"] = candidate
+        self.assert_reason(payload, "scope-mismatch")
+
+
+class CriteriaCarrierTest(GateCase):
+    """判据载体可以就是需求文档：元信息 bullet、编号列表与折行都不该把它判死。"""
+
+    def commit_carrier(self, body: str) -> str:
+        path = self.repo / JUDGEMENT
+        path.write_text(body, encoding="utf-8")
+        git(self.repo, "add", JUDGEMENT)
+        git(self.repo, "commit", "-qm", "docs: carrier")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def rebind(self, candidate: str) -> dict[str, Any]:
+        payload = self.receipt()
+        payload["candidate"] = {"sha": candidate, "scope": ["src", "docs"]}
+        payload["judgement"] = {"path": JUDGEMENT, "hash": sha256(self.repo / JUDGEMENT)}
+        for name in ("A", "B", "C"):
+            payload["records"][name]["candidate"] = candidate
+            payload["records"][name]["judgement"] = payload["judgement"]
+        return payload
+
+    def test_meta_bullets_and_ordered_list_are_accepted(self) -> None:
+        candidate = self.commit_carrier(
+            "# 需求\n\n- 日期：2026-10-24\n- 状态：已确认\n\n## 判据\n\n"
+            "1. c1：行为正确\n2. c2：边界安全\n"
+        )
+        code, parsed = self.run_gate(self.rebind(candidate))
+        self.assertEqual(code, 0, parsed)
+
+    def test_section_scoped_parsing_ignores_examples(self) -> None:
+        candidate = self.commit_carrier(
+            "# 需求\n\n## 判据\n\n- c1：行为正确\n- c2：边界安全\n\n"
+            "## 例子\n\n- c9：这是例子，不是判据\n"
+        )
+        code, parsed = self.run_gate(self.rebind(candidate))
+        self.assertEqual(code, 0, parsed)
+
+    def test_wrapped_criterion_is_accepted(self) -> None:
+        candidate = self.commit_carrier(
+            "# 需求\n\n## 判据\n\n- c1：行为正确\n- c2：边界安全，\n  并且不破坏既有调用方\n"
+        )
+        payload = self.rebind(candidate)
+        payload["criteria"][1]["text"] = "边界安全， 并且不破坏既有调用方"
+        payload["records"]["A"]["results"] = [self.result("c1"), self.operation("c2")]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class MalformedGradeTest(GateCase):
+    def test_object_grade_returns_json(self) -> None:
+        code, parsed = self.run_gate(self.receipt(grade={"name": "full"}))
+        self.assertEqual(code, 1, parsed)
+        self.assertEqual(parsed["reason"], "bad-grade")
+
+    def test_list_grade_returns_json(self) -> None:
+        code, parsed = self.run_gate(self.receipt(grade=["full"]))
+        self.assertEqual(code, 1, parsed)
+        self.assertEqual(parsed["reason"], "bad-grade")
+
+
+class FreshnessWindowTest(GateCase):
+    def test_new_commit_after_validation_is_caught(self) -> None:
+        """检查期间出现新提交：旧 receipt 不能继续给出旧候选的 PASS。
+
+        用 git 包装脚本在第一次 `status` 时插入一个提交，模拟验证窗口里有人写仓库。
+        """
+        shim_dir = self.root / "shim"
+        shim_dir.mkdir()
+        real_git = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout.strip()
+        marker = self.root / "committed-once"
+        shim = shim_dir / "git"
+        shim.write_text(
+            "#!/bin/sh\n"
+            f'case "$*" in *status*) if [ ! -f "{marker}" ]; then \n'
+            f'  touch "{marker}"\n'
+            f'  command git -C "{self.repo}" commit -qm "late commit" --allow-empty\n'
+            "fi ;; esac\n"
+            f'exec "{real_git}/git" "$@"\n',
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+        self.receipt_file.write_text(json.dumps(self.receipt(), ensure_ascii=False), encoding="utf-8")
+        env = {**os.environ, **GIT_ENV, "PATH": f"{shim_dir}:{os.environ['PATH']}"}
+        result = subprocess.run(
+            [sys.executable, str(GATE), "check", "--repo", str(self.repo), "--receipt", str(self.receipt_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        parsed = json.loads(result.stdout)
+        self.assertEqual(result.returncode, 1, parsed)
+        self.assertIn(parsed["reason"], {"changed-during-check", "stale-candidate"})
+
+    def test_clean_worktree_with_eol_filter_is_not_dirty_criteria(self) -> None:
+        """`text eol=crlf` 只是检出过滤器：git status 干净时不能报 dirty-criteria。"""
+        attributes = self.repo / ".gitattributes"
+        attributes.write_text("docs/judgement.md text eol=crlf\n", encoding="utf-8")
+        git(self.repo, "add", ".gitattributes")
+        git(self.repo, "commit", "-qm", "chore: eol attribute")
+        candidate = git(self.repo, "rev-parse", "HEAD")
+        payload = self.receipt()
+        payload["candidate"] = {"sha": candidate, "scope": ["src", ".gitattributes"]}
+        payload["judgement"] = {"path": JUDGEMENT, "hash": sha256(self.repo / JUDGEMENT)}
+        for name in ("A", "B"):
+            payload["records"][name]["candidate"] = candidate
+            payload["records"][name]["judgement"] = payload["judgement"]
+        payload["records"]["C"]["candidate"] = candidate
+        payload["records"]["C"]["judgement"] = payload["judgement"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
 
 
 if __name__ == "__main__":

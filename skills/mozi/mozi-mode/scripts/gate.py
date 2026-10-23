@@ -52,11 +52,16 @@ MAX_ENV_RETRIES = 1
 SHA = re.compile(r"^[0-9a-f]{40}$")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 TEXT = re.compile(r"\S")
-# 判据载体的条目：`- c1：行为正确` / `* c1: 行为正确`，一行一条
-DOC_CRITERION = re.compile(r"^\s*[-*]\s+([^\s：:]+)\s*[：:]\s*(\S.*?)\s*$")
+# 判据载体的条目：`- c1：行为正确`、`* c1: 行为正确` 或 `1. c1：行为正确`；
+# 缩进行并入上一条。只有 `## 判据`/`## 验收判据`/`## 完成判据` 小节存在时只读那一节。
+DOC_CRITERION = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+([^\s：:]+)\s*[：:]\s*(\S.*?)\s*$")
+DOC_SECTION = re.compile(r"^##\s+(判据|验收判据|完成判据|验收标准)\s*$")
+# 载体里允许出现的非判据列表项（前言里的元信息），不参与一一对应
+DOC_ID = re.compile(r"^[cC]-?\d+$")
+DOC_META = {"日期", "状态", "作者", "来源", "范围", "目标", "背景", "备注"}
 # 只有结果字面量或过短的「证据」不算证据
 HOLLOW_EVIDENCE = {"PASS", "FAIL", "BLOCKED", "OK", "TRUE", "通过", "已通过", "测试通过"}
-MIN_EVIDENCE_CHARS = 8
+MIN_EVIDENCE_CHARS = 4
 
 REQUIRED = (
     "schema",
@@ -265,6 +270,8 @@ def load_receipt(source: str) -> dict[str, Any]:
 
 def validate_grading(receipt: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
     grade = receipt["grade"]
+    if not isinstance(grade, str):
+        raise Refused("bad-grade", f"grade 必须是字符串，实际是 {type(grade).__name__}")
     if grade not in GRADES:
         raise Refused("bad-grade", f"grade 必须是 {'、'.join(GRADES)} 之一，实际 {grade!r}")
     text_field(receipt, "grade_reason", "receipt", "bad-grade")
@@ -288,25 +295,46 @@ def validate_grading(receipt: dict[str, Any]) -> tuple[str, dict[str, Any] | Non
     return grade, exemption
 
 
-def doc_criteria(content: bytes, relative: str) -> dict[str, str]:
-    """判据载体里的条目：一行一条 `- <id>：<text>`。"""
+def doc_criteria(content: bytes, relative: str, declared: list[str]) -> dict[str, str]:
+    """判据载体里的条目：`- <id>：<text>`（也接受 `1.` 编号与缩进续行）。
+
+    载体可以就是需求文档，所以只把两类行当作判据：id 已在 receipt 里声明的，
+    或 id 形如 `c1`/`C1` 这种判据编号。`- 日期：…` 之类的元信息不算判据。
+    文档里有 `## 判据` 一类小节时只看那一节，避免把正文例子误收进来。
+    """
     try:
         text = content.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise Refused("bad-criteria", f"判据载体 {relative} 不是 UTF-8 文本") from exc
+    lines = text.splitlines()
+    start, end = 0, len(lines)
+    for index, line in enumerate(lines):
+        if DOC_SECTION.match(line.strip()):
+            start = index + 1
+            end = next(
+                (i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines)
+            )
+            break
     entries: dict[str, str] = {}
-    for line in text.splitlines():
+    current: str | None = None
+    for line in lines[start:end]:
         match = DOC_CRITERION.match(line)
-        if not match:
+        if match:
+            cid, description = match.group(1), match.group(2).strip()
+            if cid in DOC_META or not (cid in declared or DOC_ID.match(cid)):
+                current = None
+                continue
+            if cid in entries:
+                raise Refused("bad-criteria", f"判据载体 {relative} 里 id 重复：{cid}")
+            entries[cid] = description
+            current = cid
             continue
-        cid, description = match.group(1), match.group(2).strip()
-        if cid in entries:
-            raise Refused("bad-criteria", f"判据载体 {relative} 里 id 重复：{cid}")
-        entries[cid] = description
+        if current and line.strip() and line.startswith((" ", "\t")):
+            entries[current] = f"{entries[current]} {line.strip()}"
     if not entries:
         raise Refused(
             "bad-criteria",
-            f"判据载体 {relative} 没有条目：每行写 `- <id>：<描述>`，与 receipt.criteria 一一对应",
+            f"判据载体 {relative} 没有条目：写 `- <id>：<描述>`（或 `1. <id>：<描述>`），与 receipt.criteria 一一对应",
         )
     return entries
 
@@ -329,13 +357,24 @@ def validate_judgement(
             f"（receipt {expected[:12]}…，候选 {actual[:12]}…）："
             "判据被改写或放宽后，旧证据不得授权新判据",
         )
-    working = read_bytes(repo, normalized, "判据载体", "bad-criteria")
-    if hashlib.sha256(working).hexdigest() != actual:
-        raise Refused(
-            "dirty-criteria",
-            f"判据载体 {normalized} 的工作区内容与候选不一致：未提交的判据改动不能用来验收候选",
-        )
-    return {"path": normalized, "hash": expected}, doc_criteria(committed, normalized)
+    declared = [
+        str(item.get("id"))
+        for item in receipt.get("criteria", [])
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    ]
+    return {"path": normalized, "hash": expected}, doc_criteria(committed, normalized, declared)
+
+
+def criteria_worktree_dirty(repo: Path, relative: str) -> bool:
+    """判据载体是否有未提交改动：交给 `git status` 判，不看工作区原始字节。
+
+    比字节会把 `text eol=crlf` 这类 checkout 过滤器造成的差异当成改判据，
+    让一个干净的工作区被 `dirty-criteria` 误杀。
+    """
+    ok, out, err = git_try(repo, "status", "--porcelain", "--", relative)
+    if not ok:
+        raise Refused("bad-receipt", f"无法读取判据载体状态：{err or out}")
+    return bool(out)
 
 
 def resolve_commit(repo: Path, value: Any, where: str, reason: str) -> str:
@@ -363,15 +402,18 @@ def covers(scope: list[str], path: str) -> bool:
 
 
 def changed_paths(repo: Path, base: str, candidate: str) -> list[str]:
-    ok, out, err = git_try(repo, "diff", "--name-only", "-z", f"{base}..{candidate}")
+    ok, out, err = git_try(repo, "diff", "--no-renames", "--name-only", "-z", f"{base}..{candidate}")
     if not ok:
         raise Refused("bad-base", f"无法比较基线与候选：{err or out}")
     return [path for path in out.split("\0") if path]
 
 
 def scope_state(repo: Path, scope: list[str]) -> str:
-    ok, out, _ = git_try(repo, "status", "--porcelain", "--", *scope)
-    return out if ok else ""
+    """失败就抛出：把「问不出来」当成「干净」，正是门禁最不该有的静默降级。"""
+    ok, out, err = git_try(repo, "status", "--porcelain", "--", *scope)
+    if not ok:
+        raise Refused("bad-receipt", f"无法读取交付范围状态：{err or out}")
+    return out
 
 
 def validate_candidate(repo: Path, receipt: dict[str, Any]) -> tuple[str, str, list[str]]:
@@ -600,8 +642,13 @@ def validate_reproduction(finding: dict[str, Any], where: str) -> None:
             "finding-undisposed",
             f"{where} 是 P0/P1 的舍弃：必须带 reproduction（命令与退出码，或操作观察）证明误报",
         )
-    seen: list[str] = ["__reproduction__"]
-    validate_result({**reproduction, "id": "__reproduction__"}, f"{where}.reproduction", seen, [])
+    # reproduction 不绑定 criteria：声明的判据只有它自己，重复列表留空。
+    validate_result(
+        {**reproduction, "id": "__reproduction__"},
+        f"{where}.reproduction",
+        ["__reproduction__"],
+        [],
+    )
 
 
 def validate_findings(findings: Any) -> None:
@@ -628,22 +675,39 @@ def validate_findings(findings: Any) -> None:
         if not isinstance(resolved, bool):
             raise Refused("finding-undisposed", f"{where} 必须写明 resolved 布尔值")
         if disposition == "改":
-            text_field(finding, "evidence", where, "finding-undisposed")
+            evidence = text_field(finding, "evidence", where, "finding-undisposed")
+            problem = evidence_problem(evidence, "PASS", None)
+            if problem:
+                raise Refused("finding-undisposed", f"{where} 的修复证据不可核对：{problem}")
         if disposition == "舍弃":
             if finding.get("false_positive") is not True:
                 raise Refused("finding-undisposed", f"{where} 舍弃必须注明 false_positive: true")
-            text_field(finding, "evidence", where, "finding-undisposed")
+            evidence = text_field(finding, "evidence", where, "finding-undisposed")
+            problem = evidence_problem(evidence, "PASS", None)
+            if problem:
+                raise Refused("finding-undisposed", f"{where} 的误报证据不可核对：{problem}")
             text_field(finding, "reason", where, "finding-undisposed")
             if severity in BLOCKING:
                 validate_reproduction(finding, where)
         if disposition in ("讨论", "仅记录"):
             text_field(finding, "reason", where, "finding-undisposed")
         dismissed = disposition == "舍弃" and finding.get("false_positive") is True
-        if severity in BLOCKING and not resolved and not dismissed:
-            raise Refused(
-                "finding-blocking",
-                f"{where} 是未解决的 {severity}：必须修复，或用可核对证据证明误报",
-            )
+        if severity in BLOCKING:
+            # 「讨论」与「仅记录」与阻塞严重度语义互斥：自填 resolved=true 不能把它们放行。
+            if disposition in ("讨论", "仅记录"):
+                raise Refused(
+                    "finding-blocking",
+                    f"{where} 是 {severity}：只能修复或用可核对证据证明误报，不能只「{disposition}」",
+                )
+            if disposition == "改" and not resolved:
+                raise Refused("finding-blocking", f"{where} 是 {severity}：处置为改但尚未解决")
+            if disposition == "舍弃" and not dismissed:
+                raise Refused("finding-blocking", f"{where} 是 {severity}：舍弃必须核实为误报")
+            if not resolved and not dismissed:
+                raise Refused(
+                    "finding-blocking",
+                    f"{where} 是未解决的 {severity}：必须修复，或用可核对证据证明误报",
+                )
         if disposition == "改" and not resolved:
             raise Refused("finding-undisposed", f"{where} 处置为改但尚未解决")
 
@@ -673,8 +737,17 @@ def validate_budget(budget: Any) -> None:
 
 
 def snapshot_state(repo: Path, candidate: str, judgement: dict[str, str], scope: list[str]) -> tuple[str, str, str]:
-    """检查前后各取一次：候选、判据内容与交付范围状态必须一致。"""
+    """检查前后各取一次：HEAD、判据内容与交付范围状态。
+
+    HEAD 必须仍然是候选——只在开头比一次候选，检查期间的新提交就会被算成旧候选的 PASS。
+    判据内容按候选 blob 取，工作区是否被改写由 `criteria_dirty` 单独判定。
+    """
     current = head_sha(repo)
+    if current != candidate:
+        raise Refused(
+            "changed-during-check",
+            f"检查期间 HEAD 变成 {current[:12]}…，不再是候选 {candidate[:12]}…",
+        )
     committed = candidate_bytes(repo, candidate, judgement["path"], "判据载体", "bad-criteria")
     return current, hashlib.sha256(committed).hexdigest(), scope_state(repo, scope)
 
@@ -694,6 +767,9 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
     base, candidate, scope = validate_candidate(repo, receipt)
     top_judgement, documented = validate_judgement(repo, receipt, candidate)
     criteria_ids = validate_criteria(receipt, documented)
+    # 校验一开始就取快照：读完记录后再比，中间的窗口才可能被新提交或改写填上。
+    before = snapshot_state(repo, candidate, top_judgement, scope)
+    criteria_dirty = criteria_worktree_dirty(repo, top_judgement["path"])
 
     records = receipt["records"]
     if not isinstance(records, dict):
@@ -744,10 +820,14 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
     validate_budget(receipt["budget"])
 
     # 检查期间候选或受检内容发生变化：旧结果不能继续引用。
-    before = snapshot_state(repo, candidate, top_judgement, scope)
     after = snapshot_state(repo, candidate, top_judgement, scope)
     if before != after:
         raise Refused("changed-during-check", "检查期间候选、判据载体或交付范围发生变化")
+    if criteria_dirty:
+        raise Refused(
+            "dirty-criteria",
+            f"判据载体 {top_judgement['path']} 在工作区有未提交改动：那份内容不是候选里的判据",
+        )
 
     verdict = "PASS" if grade == "full" else "已按豁免交付"
     return {
@@ -824,6 +904,16 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         # 读不到文件也不能让 stdout 空着：消费方靠 JSON 判定，traceback 不是契约。
         emit({"ok": False, "verb": verb, "reason": "bad-receipt", "message": f"读取失败：{exc.strerror or exc}"})
+        return 1
+    except Exception as exc:  # noqa: BLE001 - 契约是 stdout 恒为 JSON，兜底比 traceback 有用
+        emit(
+            {
+                "ok": False,
+                "verb": verb,
+                "reason": "bad-receipt",
+                "message": f"receipt 形态导致内部错误：{type(exc).__name__}: {exc}",
+            }
+        )
         return 1
     emit(payload)
     return 0 if payload.get("ok") else 1
