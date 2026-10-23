@@ -228,6 +228,7 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
         raise Refused("unknown-worktree", f"{target} 不是这个仓库登记的工作树")
     base = resolve_base(repo, args.base)
     branch = entry.get("branch", "").removeprefix("refs/heads/") or "HEAD"
+    target = target.resolve()
     head = git(target, "rev-parse", "HEAD")
     ok, ahead = git_ok(repo, "rev-list", "--count", f"{base}..{head}")
     commits = int(ahead) if ok and ahead.isdigit() else 0
@@ -249,7 +250,8 @@ def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
     entry = find_worktree(repo, target)
     if entry is None:
         raise Refused("unknown-worktree", f"{target} 不是这个仓库登记的工作树")
-    if target.resolve() == repo:
+    target = target.resolve()
+    if target == repo:
         raise Refused("main-worktree", "主工作目录不是切片 worktree，拒绝清理")
     if is_dirty(target):
         raise Refused("dirty-worktree", f"{target} 有未提交改动或未跟踪文件：先回收成果")

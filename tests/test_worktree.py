@@ -208,6 +208,7 @@ class StatusTest(WorktreeCase):
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["verb"], "status")
         self.assertEqual(payload["branch"], "mozi-s1")
+        self.assertEqual(Path(payload["path"]).resolve(), self.path.resolve())
         self.assertEqual(payload["base"], self.head)
         self.assertEqual(payload["head"], self.head)
         self.assertEqual(payload["commits"], 0)
