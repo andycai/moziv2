@@ -180,6 +180,27 @@ class CreateTest(WorktreeCase):
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["reason"], "bad-slice-id")
 
+    def test_missing_argument_is_usage_error_with_json(self) -> None:
+        """缺参数也要走 JSON 出口：`stdout` 恒为一个对象，脚本才不必分两种解析路径。"""
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "p9")
+        self.assertEqual(code, 2)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["reason"], "bad-argument")
+        self.assertEqual(payload["verb"], "create")
+        self.assertIn("--base", payload["message"])
+
+    def test_invalid_location_is_usage_error(self) -> None:
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "p10", "--base", self.head, "--location", "elsewhere"
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["reason"], "bad-argument")
+
+    def test_unknown_verb_is_usage_error(self) -> None:
+        code, payload = run("bogus")
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["reason"], "bad-argument")
+
     def test_dirty_main_worktree_is_refused(self) -> None:
         """基线必须无歧义：主工作目录带着未提交改动时不开工。"""
         (self.repo / "README.md").write_text("# uncommitted\n", encoding="utf-8")
@@ -289,6 +310,41 @@ class RemoveTest(WorktreeCase):
         self.assertTrue(payload["branch_deleted"])
         self.assertFalse(self.path.exists())
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+
+    def test_detached_head_keeps_its_branch(self) -> None:
+        """游离 HEAD 的 worktree 没有可对账分支：只删目录，不猜分支。"""
+        git(self.path, "checkout", "-q", "--detach")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(self.path), "--verified", "--delete-branch"
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["branch"], "")
+        self.assertFalse(payload["branch_deleted"])
+        self.assertFalse(self.path.exists())
+        self.assertNotEqual(git(self.repo, "branch", "--list", "mozi-r1"), "")
+
+    def test_symlink_to_main_worktree_is_refused(self) -> None:
+        link = self.root / "link-to-main"
+        link.symlink_to(self.repo)
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(link), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "main-worktree")
+        self.assertTrue(self.repo.is_dir())
+
+    def test_worktree_of_another_repository_is_unknown(self) -> None:
+        """跨仓库的 worktree 不归这里管：只认本仓库 `git worktree list` 登记过的路径。"""
+        other = self.root / "other"
+        other.mkdir()
+        git(other, "init", "-q")
+        (other / "x.txt").write_text("x\n", encoding="utf-8")
+        git(other, "add", "x.txt")
+        git(other, "commit", "-qm", "init")
+        foreign = self.root / "other-wt"
+        git(other, "worktree", "add", "-q", str(foreign), "-b", "o1", "HEAD")
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(foreign), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "unknown-worktree")
+        self.assertTrue(foreign.is_dir())
 
     def test_main_worktree_is_refused(self) -> None:
         code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.repo), "--verified")

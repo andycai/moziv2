@@ -280,9 +280,16 @@ def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+class Parser(argparse.ArgumentParser):
+    """参数错误也走 JSON 出口：契约要求 stdout 恒为一个 JSON 对象。"""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        raise Usage("bad-argument", message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="worktree.py", description="并行切片的 Git 隔离辅助命令")
-    verbs = parser.add_subparsers(dest="verb", required=True)
+    parser = Parser(prog="worktree.py", description="并行切片的 Git 隔离辅助命令")
+    verbs = parser.add_subparsers(dest="verb", required=True, parser_class=Parser)
 
     check = verbs.add_parser("check", help="判断能否作为并行基线")
     check.add_argument("--repo", required=True)
@@ -312,14 +319,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    verb = ""
     try:
+        parser = build_parser()
+        try:
+            args = parser.parse_args(argv)
+        except Usage as exc:
+            verb = next((token for token in (argv or sys.argv[1:]) if not token.startswith("-")), "")
+            if verb not in {"check", "create", "status", "remove"}:
+                verb = ""
+            print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}))
+            return 2
+        verb = args.verb
         payload = args.func(args)
     except Usage as exc:
-        print(json.dumps({"ok": False, "verb": args.verb, "reason": exc.reason, "message": exc.message}))
+        print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}))
         return 2
     except Refused as exc:
-        print(json.dumps({"ok": False, "verb": args.verb, "reason": exc.reason, "message": exc.message}))
+        print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}))
         return 1
     print(json.dumps(payload))
     return 0 if payload.get("ok") else 1
