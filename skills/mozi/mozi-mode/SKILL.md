@@ -1,6 +1,6 @@
 ---
 name: mozi-mode
-description: mozi 的 agent 风格：回复简洁但信息完整、慎重地使用子 agent、无 slop 的文字、简单的代码、经过验证的工作。用于 mozi、/mozi-mode，或要求按这种风格工作。
+description: mozi 的 agent 风格：回复简洁但信息完整、把独立切片交给子 agent 并行实现、无 slop 的文字、简单的代码、经过验证的工作。用于 mozi、/mozi-mode，或要求按这种风格工作。
 disable-model-invocation: true
 ---
 
@@ -36,7 +36,7 @@ disable-model-invocation: true
 ## 上下文预算
 
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
-- 参考文件只跳一层：`SKILL.md → REFERENCE.md`，不再往下一层追。
+- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`，不再往下一层追。
 - 读代码按「入口 → 执行路径 → 相关测试」的顺序，不做全仓通读；搜索先窄后宽。
 - 知识文件按项目入口文档给的顺序加载；`docs/mozi/local/LESSONS.md` 超容量时先合并相近条目再加。
 
@@ -45,6 +45,8 @@ disable-model-invocation: true
 **委托**（三种）：只读调查（并行探不同假设，互不写文件）、可并行的独立切片（改的是不相交的文件）、冷眼审查（对新写的东西做一次没有作者偏见的复核；程序见 [review](./playbooks/review.md)，委托时把它一并交给子 agent，回报须带严重度与处置）。
 
 **不委托**（三种）：同一文件并发写——一个文件同时只能有一个写者；需要连续判断的调试——上下文交接成本高于收益；只是省钱省时的检索——自己搜更快。
+
+独立切片不是「可以委托」而是「拆完就得判断」：拆出两片以上后做依赖检查与两道准入，能派就派，不能派写明原因。隔离、降级、七项 brief、验收与清理一律按 [PARALLEL.md](./PARALLEL.md) 执行；没读它就不要声称已经并行。
 
 每个子 agent 的任务自带三样：目标、完成判据、要带回的证据。回报必须带 `实测`/`推断`/`猜测` 标签和文件:行号，禁止转述结论当证据。父 agent 对子 agent 的结论负责：转述前先核对证据，核对不了就标 `推断`。
 

@@ -48,6 +48,13 @@ CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
 # playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
+PARALLEL_OK = (
+    "# 并行\n\n## 两道准入\n\n第一道：能否委托。第二道：能否并行写。\n"
+    "判定写进 `派发决定` 与 `不派发原因`；集成用 `merge --no-ff`。\n\n"
+    "| Git，可建立可靠基线 | 并行 |\n| 无 HEAD、脏改动 | 修改串行 |\n"
+    "| SVN 或无 VCS | 当前未适配该项目的隔离工作副本机制，串行 |\n| 只读调查 | 可并行 |\n"
+)
+
 PLAYBOOK_OK = (
     "# 演示\n\n适用于：演示路由。\n\n"
     "不适用：无 → 其他 playbook。\n完成判据：演示可判定。\n证据：命令输出。\n"
@@ -466,6 +473,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + routing_case_problems(root)
         + commit_push_gate_problems(root)
         + brief_contract_problems(root)
+        + parallel_doc_problems(root)
         + cross_skill_playbook_problems(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
@@ -533,6 +541,56 @@ def brief_contract_problems(root: Path) -> list[str]:
         for field in DISPATCH_FIELDS
         if field in text
     ]
+    return problems
+
+
+PARALLEL_DOC = "skills/mozi/mozi-mode/PARALLEL.md"
+WORKFLOW_SKILL = "skills/mozi/mozi-mode/SKILL.md"
+
+# 并行规程的合同：没有这两道准入，拆完片仍然只能靠感觉决定派发；
+# 没有四条降级路径，非 Git 项目会被一句「不支持并行」误导或反过来共享目录并发写。
+PARALLEL_GATES = ("## 两道准入", "第一道", "第二道", "派发决定", "不派发原因", "merge --no-ff")
+PARALLEL_DEGRADATIONS = (
+    "Git，可建立可靠基线",
+    "修改串行",
+    "当前未适配该项目的隔离工作副本机制",
+    "只读调查",
+)
+DISPATCH_LINK = re.compile(r"\]\(\./PARALLEL\.md\)")
+# 拆片后要判断派发的入口：这两个 playbook 负责按片实现
+DISPATCH_PLAYBOOKS = ("feature.md", "refactor.md")
+
+
+def parallel_doc_problems(root: Path) -> list[str]:
+    """并行规程存在时，它必须自足、被入口链接，且两个实现 playbook 都要求先做依赖检查。
+
+    规程放在技能根目录（与 `REFERENCE.md` 同层），因此不触发「每个 playbook 必须有路由用例」；
+    代价是没人链接它就会变成永久不被读到的孤儿，所以这里钉住入口链接。
+    """
+    doc = root / PARALLEL_DOC
+    if not doc.is_file():
+        return []
+    text = doc.read_text(encoding="utf-8")
+    problems = [
+        f"{PARALLEL_DOC} 缺「{item}」：并行规程必须自带准入与降级，不能只写在提示词里"
+        for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS)
+        if item not in text
+    ]
+    skill = root / WORKFLOW_SKILL
+    if skill.is_file():
+        skill_text = skill.read_text(encoding="utf-8")
+        if not DISPATCH_LINK.search(skill_text):
+            problems.append(f"{WORKFLOW_SKILL} 没有链接 ./PARALLEL.md：规程是孤儿，没人会读到")
+        description = (read_frontmatter(skill_text) or {}).get("description", "")
+        if "慎重" in description:
+            problems.append(f"{WORKFLOW_SKILL} 的 description 仍写「慎重」使用子 agent：与拆片后主动派发相反")
+    playbooks = root / "skills/mozi/mozi-mode/playbooks"
+    for name in DISPATCH_PLAYBOOKS:
+        book = playbooks / name
+        if not book.is_file():
+            continue
+        if not any("依赖" in line and "准入" in line for line in book.read_text(encoding="utf-8").splitlines()):
+            problems.append(f"{relative(book, root)} 缺「依赖检查 + 两道准入」一行：切完片不会判断能否派发")
     return problems
 
 
@@ -805,6 +863,37 @@ class ReleaseSurfaceTest(unittest.TestCase):
         )
         write(self.root / CLARIFY_PLAYBOOK, body)
         self.assertIn("执行信息归并行规程", "\n".join(brief_contract_problems(self.root)))
+
+    def test_parallel_doc_missing_degradation_fails(self) -> None:
+        """降级表缺一行：非 Git 项目要么被误导，要么退回共享目录并发写。"""
+        write(self.root / PARALLEL_DOC, "# 并行\n\n## 两道准入\n\n第一道\n第二道\n\n派发决定 不派发原因 merge --no-ff\n\nGit，可建立可靠基线 → 并行。\n")
+        problems = "\n".join(parallel_doc_problems(self.root))
+        self.assertIn(f"{PARALLEL_DOC} 缺「修改串行」：", problems)
+        self.assertIn(f"{PARALLEL_DOC} 缺「当前未适配该项目的隔离工作副本机制」：", problems)
+
+    def test_parallel_doc_orphan_fails(self) -> None:
+        """规程没人链接：文件在、入口没有，等于永不生效。"""
+        write(self.root / PARALLEL_DOC, PARALLEL_OK)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK)
+        self.assertIn(f"{WORKFLOW_SKILL} 没有链接 ./PARALLEL.md：", "\n".join(parallel_doc_problems(self.root)))
+
+    def test_parallel_doc_linked_with_gates_passes(self) -> None:
+        write(self.root / PARALLEL_DOC, PARALLEL_OK)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [PARALLEL](./PARALLEL.md)。\n")
+        write(
+            self.root / "skills/mozi/mozi-mode/playbooks/feature.md",
+            PLAYBOOK_OK + "3. 切完做依赖检查，按两道准入判定派发。\n",
+        )
+        self.assertEqual(parallel_doc_problems(self.root), [])
+
+    def test_parallel_doc_accepts_cautious_wording_regression(self) -> None:
+        """description 退回「慎重地使用子 agent」：与拆片后主动派发相反。"""
+        write(self.root / PARALLEL_DOC, PARALLEL_OK)
+        write(
+            self.root / WORKFLOW_SKILL,
+            "---\nname: demo\ndescription: 示例技能，慎重地使用子 agent。\n---\n\n# demo\n\n见 [PARALLEL](./PARALLEL.md)。\n",
+        )
+        self.assertIn("仍写「慎重」", "\n".join(parallel_doc_problems(self.root)))
 
     def test_this_repository_passes(self) -> None:
         """真实仓库的发布面必须干净：清单漂移与技能越界在这里失败。"""
