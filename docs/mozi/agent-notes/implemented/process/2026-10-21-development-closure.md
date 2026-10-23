@@ -2,7 +2,7 @@
 
 Status: implemented
 
-> 被取代：[交付前增加独立验收、独立审查与机械证据门禁](../../proposed/process/2026-10-24-independent-acceptance-gates.md) — 部分取代：验收阶段的非作者审查改为父级派发两个非作者 agent，`remove --verified` 的验收含义改由证据门禁判定；两道准入、worktree 隔离与串行集成仍有效
+> 被取代：[交付前增加独立验收、独立审查与机械证据门禁](./2026-10-24-independent-acceptance-gates.md) — 部分取代：验收阶段的非作者审查改为父级派发两个非作者 agent，`remove --verified` 的验收含义改由证据门禁判定；两道准入、worktree 隔离与串行集成仍有效
 
 ## 问题
 

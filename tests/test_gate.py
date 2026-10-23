@@ -1,0 +1,634 @@
+"""交付证据门禁（`gate.py`）的契约测试：receipt 字段、候选一致性、角色分离、处置、预算与退出码。
+
+契约的权威是 `docs/mozi/agent-notes/implemented/process/2026-10-24-independent-acceptance-gates.md`
+的「辅助命令契约」一节与技能内 `GATES.md`；这里逐条把它变成断言，改契约先让对应断言红。
+
+全部用例在 `tempfile` 下自建 `git init` 仓库，不依赖本机任何既有路径或仓库状态。
+门禁只读：用例同时钉住它不改受检文件、不移动 HEAD、不执行 receipt 里的命令字符串。
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+REPO = Path(__file__).resolve().parents[1]
+GATE = REPO / "skills/mozi/mozi-mode/scripts/gate.py"
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "mozi-test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "mozi-test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_SYSTEM": os.devnull,
+}
+
+PARENT_SESSION = "sess-parent"
+AUTHOR = "agent-author"
+VERIFIER = "agent-verifier"
+REVIEWER = "agent-reviewer"
+
+JUDGEMENT = "docs/judgement.md"
+
+
+def git(cwd: Path, *args: str) -> str:
+    env = {**os.environ, **GIT_ENV}
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=False, env=env)
+    if result.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} 失败：{result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def snapshot(root: Path) -> dict[str, bytes | None]:
+    state: dict[str, bytes | None] = {}
+    for path in sorted(root.rglob("*")):
+        key = path.relative_to(root).as_posix()
+        if key.startswith(".git/"):
+            continue
+        if path.is_symlink():
+            state[key] = ("link:" + str(path.resolve())).encode()
+        elif path.is_file():
+            state[key] = path.read_bytes()
+        else:
+            state[key] = None
+    return state
+
+
+class GateCase(unittest.TestCase):
+    """一套独立仓库：基线提交（判据载体）→ 候选提交（改动 `src/`），HEAD 即候选。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "proj"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        (self.repo / "docs").mkdir()
+        (self.repo / JUDGEMENT).write_text("# 判据\n\n- c1：行为正确\n- c2：边界安全\n", encoding="utf-8")
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "init")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "src" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
+        git(self.repo, "add", "src/app.py")
+        git(self.repo, "commit", "-qm", "feat: value")
+        self.candidate = git(self.repo, "rev-parse", "HEAD")
+        self.receipt_file = self.root / "receipt.json"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    # ---- receipt 构造 -------------------------------------------------
+
+    def result(self, criterion: str, result: str = "PASS", **extra: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "id": criterion,
+            "result": result,
+            "method": "command",
+            "command": "python3 -m unittest",
+            "exit_code": 0,
+            "evidence": "Ran 208 tests ... OK",
+        }
+        base.update(extra)
+        return base
+
+    def operation(self, criterion: str, result: str = "PASS", **extra: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "id": criterion,
+            "result": result,
+            "method": "operation",
+            "observation": "点击开关后主题切换，重启后保持",
+            "evidence": "界面观察记录",
+        }
+        base.update(extra)
+        return base
+
+    def judgement(self) -> dict[str, str]:
+        return {"path": JUDGEMENT, "hash": sha256(self.repo / JUDGEMENT)}
+
+    def record(self, actor: str, stage: str, results: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        return {
+            "stage": stage,
+            "actor": actor,
+            "base": self.base,
+            "candidate": self.candidate,
+            "judgement": self.judgement(),
+            "method": "作者自测 / 独立运行",
+            "environment": "python3.11，macOS",
+            "results": results if results is not None else [self.result("c1"), self.operation("c2")],
+            "gaps": [],
+        }
+
+    def review(self, actor: str = REVIEWER) -> dict[str, Any]:
+        return {
+            "stage": "review",
+            "actor": actor,
+            "base": self.base,
+            "candidate": self.candidate,
+            "judgement": self.judgement(),
+            "method": "读完整变更与调用链",
+            "environment": "只读 worktree",
+            "coverage": ["src/app.py"],
+            "gaps": [],
+            "residual_risk": "未覆盖并发场景",
+        }
+
+    def receipt(self, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "schema": 1,
+            "task": "demo-feature",
+            "parent_session": PARENT_SESSION,
+            "grade": "full",
+            "grade_reason": "行为变更，用户要求独立验收与独立审查",
+            "downgrade_by": None,
+            "exemption": None,
+            "judgement": self.judgement(),
+            "base": {"sha": self.base},
+            "candidate": {"sha": self.candidate, "scope": ["src"]},
+            "criteria": [
+                {"id": "c1", "text": "行为正确"},
+                {"id": "c2", "text": "边界安全"},
+            ],
+            "records": {
+                "A": self.record(AUTHOR, "final"),
+                "B": self.record(VERIFIER, "acceptance"),
+                "C": self.review(),
+            },
+            "sources": [],
+            "dispatch": {
+                "B": {
+                    "run_id": "run-b-1",
+                    "worktree": "/tmp/mozi-trial/b-verify",
+                    "dispatched_at": "2026-10-24T10:00:00+08:00",
+                },
+                "C": {
+                    "run_id": "run-c-1",
+                    "worktree": "/tmp/mozi-trial/c-review",
+                    "dispatched_at": "2026-10-24T10:05:00+08:00",
+                },
+            },
+            "findings": [],
+            "budget": {"fix_rounds": 1, "redispatch": {"B": 0, "C": 0}, "env_retries": 0},
+        }
+        payload.update(overrides)
+        return payload
+
+    def commit_file(self, relative: str, content: str, message: str = "chore: extra") -> str:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        git(self.repo, "add", relative)
+        git(self.repo, "commit", "-qm", message)
+        return git(self.repo, "rev-parse", "HEAD")
+
+    # ---- 执行 ---------------------------------------------------------
+
+    def run_gate(self, payload: dict[str, Any] | str, *args: str) -> tuple[int, dict[str, Any]]:
+        text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+        self.receipt_file.write_text(text, encoding="utf-8")
+        env = {**os.environ, **GIT_ENV}
+        result = subprocess.run(
+            [sys.executable, str(GATE), "check", "--repo", str(self.repo), "--receipt", str(self.receipt_file), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        stdout = result.stdout.strip()
+        if not stdout:
+            raise AssertionError(f"stdout 为空（退出码 {result.returncode}）：{result.stderr.strip()}")
+        parsed = json.loads(stdout)
+        if not isinstance(parsed, dict):
+            raise AssertionError(f"stdout 必须是单个 JSON 对象，实际为 {type(parsed).__name__}")
+        return result.returncode, parsed
+
+    def assert_reason(self, payload: dict[str, Any], reason: str) -> None:
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 1, parsed)
+        self.assertFalse(parsed["ok"], parsed)
+        self.assertEqual(parsed["reason"], reason, parsed)
+        self.assertIn("message", parsed)
+
+
+class PassTest(GateCase):
+    def test_full_receipt_passes_and_states_declared_independence(self) -> None:
+        code, parsed = self.run_gate(self.receipt())
+        self.assertEqual(code, 0, parsed)
+        self.assertTrue(parsed["ok"])
+        self.assertEqual(parsed["verb"], "check")
+        self.assertEqual(parsed["verdict"], "PASS")
+        self.assertEqual(parsed["grade"], "full")
+        self.assertEqual(parsed["candidate"], self.candidate)
+        self.assertEqual(parsed["independence"], "声明级")
+        self.assertTrue(parsed["checks"])
+
+    def test_receipt_can_arrive_on_stdin(self) -> None:
+        env = {**os.environ, **GIT_ENV}
+        result = subprocess.run(
+            [sys.executable, str(GATE), "check", "--repo", str(self.repo), "--receipt", "-"],
+            input=json.dumps(self.receipt(), ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["verdict"], "PASS")
+
+    def test_sources_keep_slice_evidence_with_their_own_sha(self) -> None:
+        """不同切片的 A 保留原始候选；最终候选另有一份覆盖组合的复验记录。"""
+        payload = self.receipt()
+        source = self.record(AUTHOR, "final")
+        source["stage"] = "slice"
+        source["candidate"] = "a" * 40
+        source["base"] = "b" * 40
+        source["results"] = [self.result("c1")]
+        payload["sources"] = [source]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_acceptance_grade_needs_only_a_and_b(self) -> None:
+        payload = self.receipt(
+            grade="acceptance",
+            grade_reason="普通行为修改，风险缺口只需独立验收",
+            downgrade_by="user",
+            exemption={"authorized_by": "user", "reason": "用户接受只做验收", "gaps": ["未做独立审查"]},
+        )
+        del payload["records"]["C"]
+        del payload["dispatch"]["C"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["verdict"], "已按豁免交付")
+
+    def test_review_grade_needs_only_a_and_c(self) -> None:
+        payload = self.receipt(
+            grade="review",
+            grade_reason="结构复杂但行为面窄，只需独立审查",
+            downgrade_by="user",
+            exemption={"authorized_by": "user", "reason": "用户接受只做审查", "gaps": ["未做独立验收"]},
+        )
+        del payload["records"]["B"]
+        del payload["dispatch"]["B"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["verdict"], "已按豁免交付")
+
+    def test_minimal_grade_requires_exemption_and_reports_it(self) -> None:
+        payload = self.receipt(
+            grade="minimal",
+            grade_reason="纯文档改动，无行为变化",
+            downgrade_by="user",
+            exemption={"authorized_by": "user", "reason": "用户接受仅自测", "gaps": ["未做独立验收与审查"]},
+        )
+        payload["records"] = {"A": payload["records"]["A"]}
+        payload["dispatch"] = {}
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["verdict"], "已按豁免交付")
+        self.assertEqual(parsed["independence"], "声明级")
+
+    def test_blocked_criterion_is_allowed_only_under_exemption(self) -> None:
+        payload = self.receipt(
+            grade="minimal",
+            grade_reason="受环境限制",
+            downgrade_by="user",
+            exemption={"authorized_by": "user", "reason": "环境不可用", "gaps": ["c2 未能实跑"]},
+        )
+        payload["records"] = {"A": payload["records"]["A"]}
+        payload["records"]["A"]["results"] = [self.result("c1"), self.result("c2", "BLOCKED", exit_code=None)]
+        payload["dispatch"] = {}
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_p0_dismissed_with_checkable_false_positive_evidence_passes(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "审查者怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P0",
+                    "suggestion": "复现后修复",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "该路径在候选里已删除",
+                    "evidence": "git show <candidate>:src/app.py 无该分支；三次复现均不成立",
+                }
+            ]
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_p2_recorded_with_reason_passes(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F2",
+                    "location": "src/app.py:1",
+                    "cause": "命名可更清楚",
+                    "impact": "可读性",
+                    "severity": "P2",
+                    "suggestion": "改名",
+                    "disposition": "仅记录",
+                    "resolved": False,
+                    "reason": "下一步重构再处理",
+                }
+            ]
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class ReceiptShapeTest(GateCase):
+    def test_missing_grade_is_rejected(self) -> None:
+        payload = self.receipt()
+        del payload["grade"]
+        self.assert_reason(payload, "missing-field")
+
+    def test_unknown_grade_is_rejected(self) -> None:
+        self.assert_reason(self.receipt(grade="quick"), "bad-grade")
+
+    def test_full_grade_with_exemption_is_rejected(self) -> None:
+        payload = self.receipt(exemption={"authorized_by": "user", "reason": "x", "gaps": ["y"]})
+        self.assert_reason(payload, "bad-exemption")
+
+    def test_non_full_grade_without_exemption_is_rejected(self) -> None:
+        payload = self.receipt(grade="minimal", downgrade_by="user")
+        self.assert_reason(payload, "missing-exemption")
+
+    def test_exemption_authorizer_must_match_downgrade_by(self) -> None:
+        payload = self.receipt(
+            grade="minimal",
+            downgrade_by="user",
+            exemption={"authorized_by": "someone-else", "reason": "x", "gaps": ["y"]},
+        )
+        self.assert_reason(payload, "bad-exemption")
+
+    def test_missing_b_record_for_full_grade_is_rejected(self) -> None:
+        payload = self.receipt()
+        del payload["records"]["B"]
+        self.assert_reason(payload, "missing-field")
+
+    def test_c_without_coverage_is_rejected(self) -> None:
+        payload = self.receipt()
+        del payload["records"]["C"]["coverage"]
+        self.assert_reason(payload, "missing-field")
+
+    def test_malformed_json_is_rejected(self) -> None:
+        self.assert_reason("{not json", "bad-receipt")
+
+    def test_non_object_receipt_is_rejected(self) -> None:
+        self.assert_reason("[]", "bad-receipt")
+
+    def test_unsupported_schema_is_rejected(self) -> None:
+        self.assert_reason(self.receipt(schema=99), "schema-unsupported")
+
+
+class CandidateFreshnessTest(GateCase):
+    def test_new_commit_makes_the_receipt_stale(self) -> None:
+        self.commit_file("docs/extra.md", "x\n")
+        self.assert_reason(self.receipt(), "stale-candidate")
+
+    def test_bad_candidate_format_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["candidate"]["sha"] = "abc"
+        self.assert_reason(payload, "bad-candidate")
+
+    def test_uncommitted_change_in_scope_is_rejected(self) -> None:
+        (self.repo / "src" / "app.py").write_text("VALUE = 3\n", encoding="utf-8")
+        self.assert_reason(self.receipt(), "dirty-scope")
+
+    def test_change_outside_declared_scope_is_rejected(self) -> None:
+        new_candidate = self.commit_file("docs/notes.md", "x\n")
+        payload = self.receipt()
+        payload["candidate"]["sha"] = new_candidate
+        for name in ("A", "B"):
+            payload["records"][name]["candidate"] = new_candidate
+        payload["records"]["C"]["candidate"] = new_candidate
+        self.assert_reason(payload, "scope-mismatch")
+
+    def test_changed_judgement_rejects_unchanged_evidence(self) -> None:
+        payload = self.receipt()
+        (self.repo / JUDGEMENT).write_text("# 判据\n\n- c1：放宽后的判据\n", encoding="utf-8")
+        self.assert_reason(payload, "criteria-hash-mismatch")
+
+    def test_record_with_different_judgement_version_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["judgement"]["hash"] = "f" * 64
+        self.assert_reason(payload, "criteria-hash-mismatch")
+
+    def test_absolute_scope_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["candidate"]["scope"] = [str(self.repo / "src")]
+        self.assert_reason(payload, "bad-scope")
+
+
+class EvidenceTest(GateCase):
+    def test_pass_without_evidence_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = ""
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_command_pass_with_nonzero_exit_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["exit_code"] = 1
+        self.assert_reason(payload, "bad-result")
+
+    def test_missing_criterion_result_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["results"] = [self.result("c1")]
+        self.assert_reason(payload, "criterion-missing")
+
+    def test_failed_criterion_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["results"] = [self.result("c1"), self.result("c2", "FAIL", exit_code=1)]
+        self.assert_reason(payload, "criterion-failed")
+
+    def test_blocked_criterion_in_full_grade_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["results"] = [self.result("c1"), self.result("c2", "BLOCKED", exit_code=None)]
+        self.assert_reason(payload, "criterion-blocked")
+
+    def test_pure_pass_string_is_not_evidence(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0] = {"id": "c1", "result": "PASS", "evidence": "PASS"}
+        self.assert_reason(payload, "missing-evidence")
+
+
+class RoleSeparationTest(GateCase):
+    def test_verifier_cannot_be_the_author(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["actor"] = AUTHOR
+        self.assert_reason(payload, "role-conflict")
+
+    def test_reviewer_cannot_be_the_verifier(self) -> None:
+        payload = self.receipt()
+        payload["records"]["C"]["actor"] = VERIFIER
+        self.assert_reason(payload, "role-conflict")
+
+    def test_parent_session_cannot_verify(self) -> None:
+        payload = self.receipt()
+        payload["records"]["B"]["actor"] = PARENT_SESSION
+        self.assert_reason(payload, "role-conflict")
+
+    def test_shared_run_id_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["C"]["run_id"] = payload["dispatch"]["B"]["run_id"]
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_shared_worktree_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["C"]["worktree"] = payload["dispatch"]["B"]["worktree"]
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_shared_dispatch_time_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["C"]["dispatched_at"] = payload["dispatch"]["B"]["dispatched_at"]
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_dispatch_field_equal_to_parent_session_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["B"]["run_id"] = PARENT_SESSION
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_relative_worktree_path_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["B"]["worktree"] = ".worktrees/b"
+        self.assert_reason(payload, "dispatch-conflict")
+
+    def test_unparseable_dispatch_time_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["dispatch"]["B"]["dispatched_at"] = "昨天下午"
+        self.assert_reason(payload, "dispatch-conflict")
+
+
+class FindingTest(GateCase):
+    def finding(self, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": "F1",
+            "location": "src/app.py:1",
+            "cause": "原因",
+            "impact": "影响",
+            "severity": "P1",
+            "suggestion": "建议",
+            "disposition": "改",
+            "resolved": True,
+            "evidence": "复验命令输出",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_resolved_p1_passes(self) -> None:
+        code, parsed = self.run_gate(self.receipt(findings=[self.finding()]))
+        self.assertEqual(code, 0, parsed)
+
+    def test_unresolved_p1_is_blocking(self) -> None:
+        self.assert_reason(self.receipt(findings=[self.finding(resolved=False)]), "finding-blocking")
+
+    def test_discussed_p0_is_blocking(self) -> None:
+        payload = self.receipt(findings=[self.finding(severity="P0", disposition="讨论", resolved=False, reason="待定")])
+        self.assert_reason(payload, "finding-blocking")
+
+    def test_p0_false_positive_without_evidence_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.finding(severity="P0", disposition="舍弃", resolved=False, false_positive=True, evidence="")]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_finding_without_disposition_is_rejected(self) -> None:
+        finding = self.finding()
+        del finding["disposition"]
+        self.assert_reason(self.receipt(findings=[finding]), "finding-undisposed")
+
+    def test_p2_recorded_without_reason_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.finding(severity="P2", disposition="仅记录", resolved=False)]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+
+class BudgetTest(GateCase):
+    def test_too_many_fix_rounds_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["budget"]["fix_rounds"] = 3
+        self.assert_reason(payload, "budget-exceeded")
+
+    def test_too_many_redispatches_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["budget"]["redispatch"]["B"] = 2
+        self.assert_reason(payload, "budget-exceeded")
+
+    def test_too_many_environment_retries_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["budget"]["env_retries"] = 2
+        self.assert_reason(payload, "budget-exceeded")
+
+
+class SafetyTest(GateCase):
+    def test_not_a_git_repository_is_rejected(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        env = {**os.environ, **GIT_ENV}
+        result = subprocess.run(
+            [sys.executable, str(GATE), "check", "--repo", str(plain), "--receipt", "-"],
+            input=json.dumps(self.receipt()),
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(json.loads(result.stdout)["reason"], "not-a-git-repository")
+
+    def test_read_only_check_leaves_repository_untouched(self) -> None:
+        before = snapshot(self.repo)
+        head_before = git(self.repo, "rev-parse", "HEAD")
+        status_before = git(self.repo, "status", "--porcelain")
+        code, parsed = self.run_gate(self.receipt())
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(snapshot(self.repo), before)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head_before)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), status_before)
+
+    def test_receipt_command_strings_are_never_executed(self) -> None:
+        marker = self.root / "executed-by-gate"
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["command"] = f"touch {marker}"
+        payload["records"]["B"]["results"][0]["command"] = f"touch {marker}"
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertFalse(marker.exists(), "门禁执行了 receipt 里的命令字符串")
+
+    def test_missing_argument_is_usage_error_with_json(self) -> None:
+        env = {**os.environ, **GIT_ENV}
+        result = subprocess.run(
+            [sys.executable, str(GATE), "check"],
+            input="",
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["reason"], "bad-argument")
+
+
+if __name__ == "__main__":
+    unittest.main()
