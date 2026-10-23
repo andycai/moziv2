@@ -47,7 +47,7 @@ CROSS_SKILL_PLAYBOOK = re.compile(r"\]\(\.\./([a-z0-9-]+)/playbooks/([a-z0-9-]+\
 
 SKILL_OK = "---\nname: demo\ndescription: 示例技能。\n---\n\n# demo\n"
 
-# playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
+# 并行规程的最小合同：两道准入、派发判定字段、四类降级、串行集成
 PARALLEL_OK = (
     "# 并行\n\n## 两道准入\n\n第一道：能否委托。第二道：能否并行写。\n"
     "判定写进 `派发决定` 与 `不派发原因`；集成用 `merge --no-ff`。\n\n"
@@ -55,6 +55,7 @@ PARALLEL_OK = (
     "| SVN 或无 VCS | 当前未适配该项目的隔离工作副本机制，串行 |\n| 只读调查 | 可并行 |\n"
 )
 
+# playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
 PLAYBOOK_OK = (
     "# 演示\n\n适用于：演示路由。\n\n"
     "不适用：无 → 其他 playbook。\n完成判据：演示可判定。\n证据：命令输出。\n"
