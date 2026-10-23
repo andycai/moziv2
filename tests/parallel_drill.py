@@ -9,6 +9,9 @@ python3 tests/parallel_drill.py --keep           # 保留临时目录，便于�
 python3 tests/parallel_drill.py --json           # 只输出汇总 JSON
 ```
 
+覆盖：两片并行准备 → 串行 `merge --no-ff` → 集成后复验 → 安全清理；两片改同一文件的
+冲突 → 不盲选一边的定界修复 → 返工后重新集成；一个失败现场（脏目录/未跟踪文件）被拒绝清理。
+
 脚本负责的是**进程与外设**那半边：worktree 的建立与清理、基线/结果 SHA、集成冲突次数、
 耗时与状态迁移。它**不伪造派发记录**：是否真的派生了 subagent 由父级在回复里给出调用证据，
 所以汇总里 `dispatch` 一律写 `parent-reported`，不写次数。
@@ -134,6 +137,7 @@ def main() -> int:
 
         # 集成：父 agent 串行 merge --no-ff，报告的 SHA 在目标分支上保持可见
         results: dict[str, str] = {}
+        integrated: dict[str, str] = {}
         for slice_id in ("a", "b"):
             started = time.perf_counter()
             branch = f"mozi-{slice_id}"
@@ -164,6 +168,7 @@ def main() -> int:
                 check=False,
             )
             results[slice_id] = head
+            integrated[slice_id] = head
             note(
                 events,
                 "integrate",
@@ -199,6 +204,68 @@ def main() -> int:
             )
             assert code == 0, payload
 
+        # 冲突与定界修复：两片改同一个文件，父级不盲选一边，先在切片里合入已集成结果
+        collision: dict[str, Path] = {}
+        for slice_id, line in (("d", "from-d\n"), ("e", "from-e\n")):
+            code, payload = helper("create", "--repo", str(repo), "--slice", slice_id, "--base", base)
+            assert code == 0, payload
+            collision[slice_id] = Path(payload["path"])
+            (collision[slice_id] / "value.txt").write_text(f"base\n{line}", encoding="utf-8")
+            git(collision[slice_id], "add", "value.txt")
+            git(collision[slice_id], "commit", "-qm", f"slice {slice_id} touches value.txt")
+
+        merged_d = subprocess.run(
+            ["git", "merge", "--no-ff", "-m", "merge mozi-d", "mozi-d"],
+            cwd=repo, capture_output=True, text=True, env={**os.environ, **GIT_ENV}, check=False,
+        )
+        note(events, "integrate", slice="d", conflict=merged_d.returncode != 0)
+        assert merged_d.returncode == 0, merged_d.stderr
+        integrated["d"] = git(repo, "rev-parse", "HEAD")
+
+        started = time.perf_counter()
+        clashed = subprocess.run(
+            ["git", "merge", "--no-ff", "-m", "merge mozi-e", "mozi-e"],
+            cwd=repo, capture_output=True, text=True, env={**os.environ, **GIT_ENV}, check=False,
+        )
+        elapsed = time.perf_counter() - started
+        timings["integrate"].append(elapsed)
+        if clashed.returncode != 0:
+            conflicts += 1
+            git(repo, "merge", "--abort")
+        say(f"集成 e: 冲突={clashed.returncode != 0}，已 abort 目标分支")
+        note(events, "integrate", slice="e", conflict=clashed.returncode != 0, seconds=round(elapsed, 3))
+        assert clashed.returncode != 0, "两片改同一文件应当冲突"
+
+        # 定界修复：在 e 的 worktree 里合入目标分支并只解决这一个文件（不盲选一边）
+        repair = subprocess.run(
+            ["git", "merge", "main", "-m", "integrate main into mozi-e"],
+            cwd=collision["e"], capture_output=True, text=True, env={**os.environ, **GIT_ENV}, check=False,
+        )
+        assert repair.returncode != 0, repair.stdout
+        (collision["e"] / "value.txt").write_text("base\nfrom-d\nfrom-e\n", encoding="utf-8")
+        git(collision["e"], "add", "value.txt")
+        git(collision["e"], "commit", "-qm", "resolve value.txt with both slices")
+        reworked += 1
+        code, payload = helper(
+            "remove", "--repo", str(repo), "--path", str(collision["d"]), "--verified", "--delete-branch"
+        )
+        assert code == 0, payload
+        merged_e = subprocess.run(
+            ["git", "merge", "--no-ff", "-m", "merge mozi-e", "mozi-e"],
+            cwd=repo, capture_output=True, text=True, env={**os.environ, **GIT_ENV}, check=False,
+        )
+        note(events, "integrate", slice="e", conflict=False, reworked=True)
+        assert merged_e.returncode == 0, merged_e.stderr
+        integrated["e"] = git(repo, "rev-parse", "HEAD")
+        combined = (repo / "value.txt").read_text(encoding="utf-8")
+        say(f"冲突修复后 value.txt={combined!r} 冲突 {conflicts} 次，返工 {reworked} 片")
+        note(events, "verify", collision_resolved=True, value=combined)
+        assert combined == "base\nfrom-d\nfrom-e\n", combined
+        code, payload = helper(
+            "remove", "--repo", str(repo), "--path", str(collision["e"]), "--verified", "--delete-branch"
+        )
+        assert code == 0, payload
+
         # 失败现场：worker 留下未跟踪文件，父级不得强清；再验收后按正常路径清理
         code, payload = helper("create", "--repo", str(repo), "--slice", "c", "--base", base)
         blocked = Path(payload["path"])
@@ -232,8 +299,8 @@ def main() -> int:
             "ok": True,
             "repo": str(repo),
             "base": base,
-            "slices": sorted(results),
-            "result_shas": results,
+            "slices": sorted(integrated),
+            "result_shas": integrated,
             "create_seconds": round(sum(timings["create"]), 3),
             "integrate_seconds": round(sum(timings["integrate"]), 3),
             "remove_seconds": round(sum(timings["remove"]), 3),
@@ -251,7 +318,7 @@ def main() -> int:
             print(json.dumps(summary, ensure_ascii=False, indent=2))
         else:
             print("\n汇总")
-            print(f"  切片: {', '.join(summary['slices'])}  基线 {base[:7]}  结果 {', '.join(v[:7] for v in results.values())}")
+            print(f"  切片: {', '.join(summary['slices'])}  基线 {base[:7]}  结果 {', '.join(v[:7] for v in integrated.values())}")
             print(f"  耗时: 建 {summary['create_seconds']}s 集成 {summary['integrate_seconds']}s 清 {summary['remove_seconds']}s 合计 {summary['total_seconds']}s")
             print(f"  集成冲突 {conflicts} 次，返工 {reworked} 片")
             print(f"  派发次数: 父级回复记录（{summary['dispatch']}），本脚本不伪造")
