@@ -81,7 +81,7 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 
 退出码：`0` 就绪或成功；`1` 拒绝（前置或安全条件不满足，`ok: false` 且带 `reason`）；`2` 用法错误（缺参数，或切片 ID 不合规并以 `bad-slice-id` 报告）。
 
-`check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 列出全部发现。`create` 同样拒绝脏的主工作目录——基线必须无歧义。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
+`check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 列出全部发现。`create` 同样拒绝脏的主工作目录——基线必须无歧义。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `dirty-worktree` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
 
 拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-verified`、`branch-not-merged`。
 

@@ -105,13 +105,14 @@ brief 与 report 都是会话内联文本。worker 不得在仓库里新建报�
 
 ## worktree 生命周期
 
-辅助命令在技能目录的 `scripts/worktree.py`，stdout 是一个 JSON 对象，退出码 0 就绪/成功、1 拒绝、2 用法错误。它只回答「能不能并行」「worktree 在哪」「这片干净且已合入吗」，不派生子 agent，也不写报告文件。
+辅助命令在本技能目录的 `scripts/worktree.py`，stdout 是一个 JSON 对象，退出码 0 就绪/成功、1 拒绝、2 用法错误。它只回答「能不能并行」「worktree 在哪」「这片干净且已合入吗」，不派生子 agent，也不写报告文件。
 
 ```bash
-python3 scripts/worktree.py check  --repo <仓库>                       # 基线就绪？
-python3 scripts/worktree.py create --repo <仓库> --slice p1 --base <SHA>  # 建分支与 worktree
-python3 scripts/worktree.py status --repo <仓库> --path <worktree> --base <SHA>
-python3 scripts/worktree.py remove --repo <仓库> --path <worktree> --verified [--delete-branch]
+SKILL=<本技能目录>
+python3 "$SKILL/scripts/worktree.py" check  --repo <仓库>                     # 基线就绪？
+python3 "$SKILL/scripts/worktree.py" create --repo <仓库> --slice p1 --base <SHA>
+python3 "$SKILL/scripts/worktree.py" status --repo <仓库> --path <worktree> --base <SHA>
+python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --verified [--delete-branch]
 ```
 
 1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD 或主工作目录有未提交改动的仓库。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
