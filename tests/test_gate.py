@@ -1324,7 +1324,8 @@ class TrivialCommandWrapperTest(GateCase):
         "python3 -c 'pass'",
         "python3 -c 'raise SystemExit(1)'",
         "true;",
-        "true && ls",
+        "true && true",
+        "true; false",
         "env -i /bin/true",
         "xargs true",
         "nohup true",
@@ -1342,6 +1343,24 @@ class TrivialCommandWrapperTest(GateCase):
                     {"command": command, "exit_code": 0, "evidence": "Ran 208 tests in 15.6s ... OK"}
                 )
                 self.assert_reason(payload, "bad-result")
+
+    def test_quoting_and_file_checks_are_not_mistaken_for_constant_commands(self) -> None:
+        """引号里的分隔符不算切段；`test -f` 与 `&& echo` 报告的结论仍取决于真实命令。"""
+        for command in (
+            "grep -nE 'a|echo' src/app.py",
+            "git log --grep='fix|echo' -n 5",
+            "git commit -m 'fix; echo bug'",
+            "test -f src/app.py",
+            "test -x ./run.sh && ./run.sh",
+            "python3 -m unittest tests.test_gate && echo ALL_GREEN",
+        ):
+            with self.subTest(command=command):
+                payload = self.receipt()
+                payload["records"]["A"]["results"][0].update(
+                    {"command": command, "exit_code": 0, "evidence": "Ran 208 tests in 15.6s ... OK"}
+                )
+                code, parsed = self.run_gate(payload)
+                self.assertEqual(code, 0, parsed)
 
     def test_arguments_mentioning_true_are_still_fine(self) -> None:
         payload = self.receipt()

@@ -504,8 +504,41 @@ INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
 
 
 def split_commands(command: str) -> list[str]:
-    """按 `;`、`&&`、`||`、`|` 切段：复合命令里任一段空转，整条都不算证据。"""
-    parts = re.split(r"&&|\|\||[;|]", command)
+    """按 `;`、`&&`、`||`、`|` 切段，但引号里的分隔符不算。
+
+    `grep -nE 'a|echo' file`、`git commit -m 'fix; echo bug'` 都是合法命令：
+    不先配对引号就切，会把它们当成复合命令误杀。
+    """
+    parts: list[str] = []
+    current: list[str] = []
+    quote = ""
+    index = 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            current.append(char)
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "'\"":
+            quote = char
+            current.append(char)
+            index += 1
+            continue
+        if command.startswith("&&", index) or command.startswith("||", index):
+            parts.append("".join(current))
+            current = []
+            index += 2
+            continue
+        if char in ";|":
+            parts.append("".join(current))
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    parts.append("".join(current))
     return [part.strip() for part in parts if part.strip()]
 
 
@@ -514,8 +547,8 @@ def trivial_segment(segment: str) -> bool:
     if not tokens:
         return True
     index = 0
-    # 剥掉 `env -i`、`nohup`、`stdbuf -oL` 这类前缀
-    while index < len(tokens) and tokens[index].lower() in WRAPPERS:
+    # 剥掉 `env -i`、`/usr/bin/env`、`nohup`、`stdbuf -oL` 这类前缀
+    while index < len(tokens) and tokens[index].lower().rsplit("/", 1)[-1] in WRAPPERS:
         index += 1
         while index < len(tokens) and tokens[index].startswith("-"):
             index += 1
@@ -535,20 +568,32 @@ def trivial_segment(segment: str) -> bool:
         body = rest[rest.index("-c") + 1 :]
         text = " ".join(body).strip("'\"")
         return not text or text in {"pass", "None", "0", "print()"} or text.startswith("raise SystemExit")
-    if head in {"test", "[", "!["} and len(rest) <= 2:
-        # `test -n ""` / `test -z ""`：不读任何仓库内容的常量判断
-        return True
+    if head in {"test", "[", "!["}:
+        # 只把「拿常量空串做判断」当空转：`test -n ""`、`test -z ''`。
+        # `test -f src/app.py` 真的读仓库文件，不能一并拒掉。
+        operands = [token for token in rest if not token.startswith("-") and token not in ("]",)]
+        flags = [token for token in rest if token.startswith(("-n", "-z", "-N"))]
+        if flags and all(operand.strip("'\"") == "" for operand in operands):
+            return True
     return False
 
 
 def trivial_command(command: str) -> bool:
     """命令是否明显空转：对任何代码都给同一个退出码，因此证明不了任何判据。
 
+    复合命令按退出状态的来源判断：`a && b`、`a; b` 的结论取决于**每一段都恒定**，
+    而管道取最后一段。`pytest && echo ALL_GREEN` 仍然会因测试失败而失败，
+    `true && true` 才是空转。
+
     只做枚举与常见包装的归一化。`env true` 能拦住，`bash -c 'exit $RANDOM'` 拦不住——
     门禁不执行命令、也看不到执行，这一点在 GATES.md 与 Agent Note 里如实写明。
     """
     segments = split_commands(command)
-    return not segments or any(trivial_segment(segment) for segment in segments)
+    if not segments:
+        return True
+    if "|" in command and "||" not in command:
+        return trivial_segment(segments[-1])
+    return all(trivial_segment(segment) for segment in segments)
 
 
 def validate_result(
