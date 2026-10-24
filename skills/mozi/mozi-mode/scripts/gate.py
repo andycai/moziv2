@@ -510,15 +510,18 @@ INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
 
 
 def split_commands(command: str) -> tuple[list[str], list[str]]:
-    """切分命令，同时返回每段的连接算符。
+    """切分命令，同时返回相邻两段之间的算符。
 
-    返回 `(segments, operators)`：`operators[i]` 是 `segments[i]` 与 `segments[i+1]`
-    之间的算符（`;`、`&&`、`||`、`|`）。引号里的分隔符不算——
-    `grep -nE 'a|echo' file`、`git commit -m 'fix; echo bug'` 都是一条命令，
-    不先配对引号就切，会把它们当成复合命令误杀。
+    返回 `(segments, operators)`，`operators[i]` 连接 `segments[i]` 与 `segments[i+1]`。
+    算符与段在同一遍扫描里成对记录，空段被丢掉时不会错位——按「保留段之间的最后一个
+    算符」拼接是最容易写错的地方，这里不做近似。
+
+    引号里的分隔符不算：`grep -nE 'a|echo' file`、`git commit -m 'fix; echo bug'`
+    都是一条命令，不先配对引号就切会把它们当成复合命令误杀。
     """
-    parts: list[str] = []
+    segments: list[str] = []
     operators: list[str] = []
+    pending: list[str] = []
     current: list[str] = []
     quote = ""
     index = 0
@@ -535,32 +538,33 @@ def split_commands(command: str) -> tuple[list[str], list[str]]:
             current.append(char)
             index += 1
             continue
+        operator = ""
         if command.startswith("&&", index) or command.startswith("||", index):
-            parts.append("".join(current))
-            operators.append(command[index : index + 2])
-            current = []
-            index += 2
-            continue
-        if char in ";|":
-            parts.append("".join(current))
-            operators.append(char)
-            current = []
+            operator = command[index : index + 2]
+        elif char in ";|":
+            operator = char
+        if not operator:
+            current.append(char)
             index += 1
             continue
-        current.append(char)
-        index += 1
-    parts.append("".join(current))
-    segments = [part.strip() for part in parts if part.strip()]
-    # 空白段被丢掉后算符可能对不齐：只保留与保留段相邻的那些
-    kept: list[str] = []
-    part_index = 0
-    for op_index, part in enumerate(parts):
-        if not part.strip():
+        segments.append("".join(current).strip())
+        operators.append(operator)
+        current = []
+        index += len(operator)
+    segments.append("".join(current).strip())
+    # 丢掉空段：每段继承「它前面那串算符里的最后一个」，这样 `a ;; b` 仍对齐到 `;`
+    kept_segments: list[str] = []
+    kept_operators: list[str] = []
+    last_operator = ""
+    for position, segment in enumerate(segments):
+        if position:
+            last_operator = operators[position - 1] if position - 1 < len(operators) else last_operator
+        if not segment:
             continue
-        if part_index and operators[min(op_index - 1, len(operators) - 1)]:
-            kept.append(operators[min(op_index - 1, len(operators) - 1)])
-        part_index += 1
-    return segments, kept[: len(segments) - 1]
+        if kept_segments:
+            kept_operators.append(last_operator)
+        kept_segments.append(segment)
+    return kept_segments, kept_operators
 
 
 def trivial_segment(segment: str) -> bool:

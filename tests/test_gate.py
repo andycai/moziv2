@@ -1481,5 +1481,21 @@ class OperatorPrecedenceTest(GateCase):
                 self.assertEqual(code, 0, parsed)
 
 
+    def test_operator_alignment_survives_empty_segments(self) -> None:
+        """连续算符与空段不能把算符和段错配：解释器按「保留段之间的最后一个算符」连接。"""
+        cases = {
+            "pytest;;;true": (["pytest", "true"], [";"]),
+            "pytest ; ; true": (["pytest", "true"], [";"]),
+            "a ; b && c": (["a", "b", "c"], [";", "&&"]),
+            "pytest | grep x || true": (["pytest", "grep x", "true"], ["|", "||"]),
+            "; pytest": (["pytest"], []),
+            "pytest ;": (["pytest"], []),
+            "pytest && ": (["pytest"], []),
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(gate_cli.split_commands(command), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
