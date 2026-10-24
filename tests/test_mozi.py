@@ -15,6 +15,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -259,6 +260,16 @@ class PublishTest(unittest.TestCase):
         """`doctor | head` 这类提前关闭的管道不该吐 traceback。"""
 
         class Broken:
+            """已关闭的管道：写入抛 BrokenPipeError，但描述符本身仍是真实文件。
+
+            Python 3.14 起 argparse 构造帮助格式化器时会探测 stdout 是否支持颜色
+            （`can_colorize()` → `fileno()`），桩对象只抛 ValueError 就会在到达
+            BrokenPipeError 之前先炸在 argparse 里，测不到被测行为。
+            """
+
+            def __init__(self) -> None:
+                self._fd = os.open(os.devnull, os.O_WRONLY)
+
             def write(self, _text: str) -> int:
                 raise BrokenPipeError
 
@@ -266,15 +277,20 @@ class PublishTest(unittest.TestCase):
                 return None
 
             def fileno(self) -> int:
-                raise ValueError("没有真实文件描述符")
+                return self._fd
+
+            def close(self) -> None:
+                os.close(self._fd)
 
         original = sys.argv
         sys.argv = ["mozi.py", "doctor", "-t", str(self.target)]
+        broken = Broken()
         try:
-            with contextlib.redirect_stdout(Broken()):
+            with contextlib.redirect_stdout(broken):
                 self.assertEqual(mozi_cli.main(), 0)
         finally:
             sys.argv = original
+            broken.close()
 
     def test_missing_manifest_path_is_usage_error(self) -> None:
         original = mozi_cli.MANIFEST_PATH
