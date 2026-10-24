@@ -574,6 +574,13 @@ class FindingTest(GateCase):
             "disposition": "改",
             "resolved": True,
             "evidence": "复验命令输出：Ran 208 tests OK",
+            "reproduction": {
+                "result": "PASS",
+                "method": "command",
+                "command": "python3 -m unittest",
+                "exit_code": 0,
+                "evidence": "Ran 208 tests in 15.6s ... OK",
+            },
         }
         payload.update(overrides)
         return payload
@@ -833,6 +840,13 @@ class BlockingFindingTest(GateCase):
             "disposition": "改",
             "resolved": True,
             "evidence": "复验：Ran 208 tests OK（无 FAIL）",
+            "reproduction": {
+                "result": "PASS",
+                "method": "command",
+                "command": "python3 -m unittest",
+                "exit_code": 0,
+                "evidence": "Ran 208 tests in 16.1s ... OK",
+            },
         }
         payload.update(overrides)
         return payload
@@ -959,26 +973,24 @@ class MalformedGradeTest(GateCase):
 
 
 class FreshnessWindowTest(GateCase):
-    def test_new_commit_after_validation_is_caught(self) -> None:
-        """检查期间出现新提交：旧 receipt 不能继续给出旧候选的 PASS。
-
-        用 git 包装脚本在第一次 `status` 时插入一个提交，模拟验证窗口里有人写仓库。
-        """
-        shim_dir = self.root / "shim"
+    def make_shim(self, trigger: int, name: str) -> Path:
+        """在第 `trigger` 次 `git ... status` 时插入一个提交，用来覆盖检查窗口。"""
+        shim_dir = self.root / name
         shim_dir.mkdir()
         real_git = subprocess.run(["git", "--exec-path"], capture_output=True, text=True, check=True).stdout.strip()
-        marker = self.root / "committed-once"
+        counter = self.root / f"{name}-count"
         shim = shim_dir / "git"
         shim.write_text(
             "#!/bin/sh\n"
-            f'case "$*" in *status*) if [ ! -f "{marker}" ]; then \n'
-            f'  touch "{marker}"\n'
-            f'  command git -C "{self.repo}" commit -qm "late commit" --allow-empty\n'
-            "fi ;; esac\n"
+            f'case "$*" in *" status"*) n=$(cat "{counter}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "{counter}";\n'
+            f'  if [ "$n" -eq {trigger} ]; then command git -C "{self.repo}" commit -qm "late commit" --allow-empty; fi ;; esac\n'
             f'exec "{real_git}/git" "$@"\n',
             encoding="utf-8",
         )
         shim.chmod(0o755)
+        return shim_dir
+
+    def run_with_shim(self, shim_dir: Path) -> tuple[int, dict[str, Any]]:
         self.receipt_file.write_text(json.dumps(self.receipt(), ensure_ascii=False), encoding="utf-8")
         env = {**os.environ, **GIT_ENV, "PATH": f"{shim_dir}:{os.environ['PATH']}"}
         result = subprocess.run(
@@ -988,9 +1000,21 @@ class FreshnessWindowTest(GateCase):
             check=False,
             env=env,
         )
-        parsed = json.loads(result.stdout)
-        self.assertEqual(result.returncode, 1, parsed)
-        self.assertIn(parsed["reason"], {"changed-during-check", "stale-candidate"})
+        return result.returncode, json.loads(result.stdout)
+
+    def test_commit_inside_the_check_window_is_caught(self) -> None:
+        """第二次 status 时提交：早快照已经取过 HEAD，只有「结束时再比一次」能抓住它。
+
+        只保留结束快照（把开头的快照删掉）时，这条用例必须变红——否则 N2 的修复没有回归保护。
+        """
+        code, parsed = self.run_with_shim(self.make_shim(2, "shim-late"))
+        self.assertEqual(code, 1, parsed)
+        self.assertEqual(parsed["reason"], "changed-during-check")
+
+    def test_commit_before_validation_is_a_stale_candidate(self) -> None:
+        code, parsed = self.run_with_shim(self.make_shim(1, "shim-early"))
+        self.assertEqual(code, 1, parsed)
+        self.assertIn(parsed["reason"], {"stale-candidate", "changed-during-check"})
 
     def test_clean_worktree_with_eol_filter_is_not_dirty_criteria(self) -> None:
         """`text eol=crlf` 只是检出过滤器：git status 干净时不能报 dirty-criteria。"""
@@ -1007,6 +1031,118 @@ class FreshnessWindowTest(GateCase):
             payload["records"][name]["judgement"] = payload["judgement"]
         payload["records"]["C"]["candidate"] = candidate
         payload["records"]["C"]["judgement"] = payload["judgement"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class BlockingEvidenceStructureTest(GateCase):
+    """C3-1：P0/P1 的处置必须配一份结论正确的复现记录，纯文本证据不够。"""
+
+    def finding(self, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": "F1",
+            "location": "src/app.py:1",
+            "cause": "怀疑覆盖旧值",
+            "impact": "可能读到旧值",
+            "severity": "P0",
+            "suggestion": "复现后修复",
+            "disposition": "舍弃",
+            "resolved": False,
+            "false_positive": True,
+            "reason": "候选里已删除该分支",
+            "evidence": "候选树里没有该分支代码",
+            "reproduction": {
+                "result": "FAIL",
+                "method": "command",
+                "command": "grep -n old_value src/app.py",
+                "exit_code": 1,
+                "evidence": "grep: no match in candidate tree",
+            },
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_always_true_command_does_not_prove_a_false_positive(self) -> None:
+        """一条恒成功的 `true` 加 4 个字符的「证据」不能清掉 P0。"""
+        payload = self.receipt(
+            findings=[
+                self.finding(
+                    evidence="abcd",
+                    reproduction={
+                        "result": "PASS",
+                        "method": "command",
+                        "command": "true",
+                        "exit_code": 0,
+                        "evidence": "abcd",
+                    },
+                )
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_dismissal_must_record_that_the_defect_did_not_reproduce(self) -> None:
+        payload = self.receipt(
+            findings=[
+                self.finding(
+                    reproduction={
+                        "result": "PASS",
+                        "method": "command",
+                        "command": "grep -n old_value src/app.py",
+                        "exit_code": 0,
+                        "evidence": "grep: found old_value in src/app.py:12",
+                    }
+                )
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_fixed_blocking_finding_needs_a_passing_reverification(self) -> None:
+        payload = self.receipt(
+            findings=[
+                self.finding(
+                    disposition="改",
+                    resolved=True,
+                    false_positive=None,
+                    reproduction={
+                        "result": "FAIL",
+                        "method": "command",
+                        "command": "python3 -m unittest",
+                        "exit_code": 1,
+                        "evidence": "FAIL: test_value (expected 2, got 1)",
+                    },
+                )
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
+
+    def test_operation_reproduction_is_accepted(self) -> None:
+        payload = self.receipt(
+            findings=[
+                self.finding(
+                    reproduction={
+                        "result": "FAIL",
+                        "method": "operation",
+                        "observation": "按复现步骤操作三次，均未出现报告中的闪退",
+                        "evidence": "三次手动复现记录，进程均正常退出",
+                    }
+                )
+            ]
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class EvidenceThresholdTest(GateCase):
+    """C3-2：阈值写进文档就要有边界断言，否则文档与实现会再次各走一条。"""
+
+    def test_three_char_evidence_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = "abc"
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_four_char_evidence_is_accepted(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = "exit 0"
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 0, parsed)
 

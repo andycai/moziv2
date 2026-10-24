@@ -9,7 +9,7 @@
 receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
 独立性只有声明级证据——门禁只判 B/C 的派发记录彼此一致，不证明记录未伪造。
 
-判据载体必须列出与 receipt 一致的条目（`- <id>：<text>` 一行一条），并且哈希取自
+判据载体必须列出与 receipt 一致的条目（`- <id>：<text>`，也接受 `1.` 编号与缩进续行），并且哈希取自
 **候选提交**里的那份内容，不是工作区：工作区放宽判据而证据未变，同样要失败。
 """
 
@@ -634,13 +634,26 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
             raise Refused("dispatch-conflict", "B 与 C 的派发时间相同")
 
 
-def validate_reproduction(finding: dict[str, Any], where: str) -> None:
-    """P0/P1 的「误报」必须给可核对证据：命令 + 退出码，或一次可复述的操作观察。"""
+def validate_reproduction(finding: dict[str, Any], where: str, expected: str) -> None:
+    """P0/P1 必须带可核对的复现记录，且结论要与处置一致。
+
+    `舍弃` 要证明「疑似缺陷没能复现」，所以 `result` 必须是 `FAIL`；
+    `改` 要证明「修好后复验通过」，所以 `result` 必须是 `PASS`。
+    只写一段自由文本（哪怕是 `abcd`）或用一条恒成功的命令（`true`）都不算证据。
+    """
     reproduction = finding.get("reproduction")
     if not isinstance(reproduction, dict):
         raise Refused(
             "finding-undisposed",
-            f"{where} 是 P0/P1 的舍弃：必须带 reproduction（命令与退出码，或操作观察）证明误报",
+            f"{where} 是 P0/P1 的「{finding.get('disposition')}」：必须带 reproduction"
+            "（method + command/exit_code 或 observation + evidence），无法只凭一段说明放行",
+        )
+    outcome = reproduction.get("result")
+    if outcome != expected:
+        raise Refused(
+            "finding-undisposed",
+            f"{where}.reproduction.result 必须是 {expected}"
+            f"（{'疑似缺陷未复现' if expected == 'FAIL' else '修复后复验通过'}），实际 {outcome!r}",
         )
     # reproduction 不绑定 criteria：声明的判据只有它自己，重复列表留空。
     validate_result(
@@ -688,7 +701,7 @@ def validate_findings(findings: Any) -> None:
                 raise Refused("finding-undisposed", f"{where} 的误报证据不可核对：{problem}")
             text_field(finding, "reason", where, "finding-undisposed")
             if severity in BLOCKING:
-                validate_reproduction(finding, where)
+                validate_reproduction(finding, where, "FAIL")
         if disposition in ("讨论", "仅记录"):
             text_field(finding, "reason", where, "finding-undisposed")
         dismissed = disposition == "舍弃" and finding.get("false_positive") is True
@@ -708,6 +721,9 @@ def validate_findings(findings: Any) -> None:
                     "finding-blocking",
                     f"{where} 是未解决的 {severity}：必须修复，或用可核对证据证明误报",
                 )
+            if disposition == "改" and resolved:
+                # 修复过的阻塞 finding 要能证明修好了：同样的复现记录，结论必须是 PASS。
+                validate_reproduction(finding, where, "PASS")
         if disposition == "改" and not resolved:
             raise Refused("finding-undisposed", f"{where} 处置为改但尚未解决")
 
