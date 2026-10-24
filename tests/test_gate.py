@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -22,6 +23,19 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 GATE = REPO / "skills/mozi/mozi-mode/scripts/gate.py"
+
+
+def load_gate() -> Any:
+    """直接导入门禁模块：阈值这类常量必须由实现提供，测试不另抄一份。"""
+    spec = importlib.util.spec_from_file_location("mozi_gate", GATE)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"无法导入 {GATE}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+gate_cli = load_gate()
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "mozi-test",
@@ -503,11 +517,19 @@ class EvidenceTest(GateCase):
             "id": "c1",
             "result": "PASS",
             "method": "command",
-            "command": "true",
+            "command": "python3 -m unittest",
             "exit_code": 0,
             "evidence": "PASS",
         }
         self.assert_reason(payload, "missing-evidence")
+
+    def test_constant_command_is_not_evidence(self) -> None:
+        """`true` 无论代码好坏都退出 0，不能充当判据证据。"""
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0].update(
+            {"command": "true", "exit_code": 0, "evidence": "Ran 208 tests in 15.6s ... OK"}
+        )
+        self.assert_reason(payload, "bad-result")
 
     def test_evidence_equal_to_command_is_rejected(self) -> None:
         payload = self.receipt()
@@ -1119,11 +1141,12 @@ class BlockingEvidenceStructureTest(GateCase):
         payload = self.receipt(
             findings=[
                 self.finding(
+                    evidence="三次手动复现均未出现报告中的闪退，进程正常退出",
                     reproduction={
                         "result": "FAIL",
                         "method": "operation",
                         "observation": "按复现步骤操作三次，均未出现报告中的闪退",
-                        "evidence": "三次手动复现记录，进程均正常退出",
+                        "evidence": "三次手动复现记录，进程均正常退出，无崩溃日志",
                     }
                 )
             ]
@@ -1133,18 +1156,160 @@ class BlockingEvidenceStructureTest(GateCase):
 
 
 class EvidenceThresholdTest(GateCase):
-    """C3-2：阈值写进文档就要有边界断言，否则文档与实现会再次各走一条。"""
+    """阈值写进文档就要有边界断言，否则文档与实现会再次各走一条。"""
 
-    def test_three_char_evidence_is_rejected(self) -> None:
-        payload = self.receipt()
-        payload["records"]["A"]["results"][0]["evidence"] = "abc"
-        self.assert_reason(payload, "missing-evidence")
-
-    def test_four_char_evidence_is_accepted(self) -> None:
+    def test_short_evidence_is_rejected(self) -> None:
         payload = self.receipt()
         payload["records"]["A"]["results"][0]["evidence"] = "exit 0"
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_evidence_at_the_threshold_is_accepted(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = "x" * (gate_cli.MIN_EVIDENCE_CHARS - 1) + "!"
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 0, parsed)
+
+    def test_filler_words_are_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["evidence"] = "没复现"
+        self.assert_reason(payload, "missing-evidence")
+
+
+class NegativeEvidenceTest(GateCase):
+    """否定式检查：命令「正常」时应以非零结束，`expect: failure` 表达它，不能逼作者写 `false`。"""
+
+    def test_negative_check_with_expect_failure_passes(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0] = {
+            "id": "c1",
+            "result": "PASS",
+            "method": "command",
+            "expect": "failure",
+            "command": "grep -n old_value src/app.py",
+            "exit_code": 1,
+            "evidence": "grep: no match in src/app.py (exit 1)",
+        }
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_negative_check_with_wrong_exit_code_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0] = {
+            "id": "c1",
+            "result": "PASS",
+            "method": "command",
+            "expect": "failure",
+            "command": "grep -n old_value src/app.py",
+            "exit_code": 0,
+            "evidence": "grep: found old_value in src/app.py:12",
+        }
+        self.assert_reason(payload, "bad-result")
+
+    def test_unknown_expect_is_rejected(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0]["expect"] = "maybe"
+        self.assert_reason(payload, "bad-result")
+
+    def test_dismissal_can_use_a_negative_check(self) -> None:
+        """舍弃一个 P0：用「复现命令现在成功（缺陷没出现）」证明，不必写 false。"""
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P0",
+                    "suggestion": "复现后修复",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "候选里已删除该分支",
+                    "evidence": "候选树里没有该分支代码，复现脚本正常结束",
+                    "reproduction": {
+                        "result": "FAIL",
+                        "method": "command",
+                        "expect": "failure",
+                        "command": "python3 -m unittest tests.test_upload",
+                        "exit_code": 0,
+                        "evidence": "Ran 12 tests in 0.4s ... OK（缺陷未出现）",
+                    },
+                }
+            ]
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class BlockingJunkEvidenceTest(GateCase):
+    """C4-1：`false`/`true`/填充词/自相矛盾的复现记录都不能清掉阻塞 finding。"""
+
+    def base_finding(self, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": "F1",
+            "location": "src/app.py:1",
+            "cause": "怀疑覆盖旧值",
+            "impact": "可能读到旧值",
+            "severity": "P0",
+            "suggestion": "复现后修复",
+            "disposition": "舍弃",
+            "resolved": False,
+            "false_positive": True,
+            "reason": "候选里已删除该分支",
+            "evidence": "候选树里没有该分支代码，复现脚本正常结束",
+            "reproduction": {
+                "result": "FAIL",
+                "method": "command",
+                "command": "python3 tools/reproduce.py",
+                "exit_code": 0,
+                "evidence": "reproduce.py: no crash after 3 runs (exit 0)",
+            },
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_dismissal_with_false_command_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.base_finding(reproduction={
+                "result": "FAIL", "method": "command", "command": "false",
+                "exit_code": 1, "evidence": "abcdabcdabcd",
+            })]
+        )
+        self.assert_reason(payload, "bad-result")
+
+    def test_fix_with_true_command_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.base_finding(
+                disposition="改",
+                resolved=True,
+                false_positive=None,
+                reproduction={
+                    "result": "PASS", "method": "command", "command": "true",
+                    "exit_code": 0, "evidence": "abcdabcdabcd",
+                },
+            )]
+        )
+        self.assert_reason(payload, "bad-result")
+
+    def test_observation_filler_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.base_finding(reproduction={
+                "result": "FAIL", "method": "operation",
+                "observation": "没复现", "evidence": "abcdabcdabcd",
+            })]
+        )
+        self.assert_reason(payload, "missing-evidence")
+
+    def test_contradictory_reproduction_evidence_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[self.base_finding(reproduction={
+                "result": "FAIL", "method": "command",
+                "command": "python3 tools/reproduce.py", "exit_code": 0,
+                "evidence": "abcd",
+            })]
+        )
+        # 退出码与结论矛盾先被拦；即便补上 expect，也只有 4 个字符的证据本身过不了门槛。
+        self.assert_reason(payload, "bad-result")
 
 
 if __name__ == "__main__":

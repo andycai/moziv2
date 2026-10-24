@@ -59,9 +59,20 @@ DOC_SECTION = re.compile(r"^##\s+(判据|验收判据|完成判据|验收标准)
 # 载体里允许出现的非判据列表项（前言里的元信息），不参与一一对应
 DOC_ID = re.compile(r"^[cC]-?\d+$")
 DOC_META = {"日期", "状态", "作者", "来源", "范围", "目标", "背景", "备注"}
-# 只有结果字面量或过短的「证据」不算证据
-HOLLOW_EVIDENCE = {"PASS", "FAIL", "BLOCKED", "OK", "TRUE", "通过", "已通过", "测试通过"}
-MIN_EVIDENCE_CHARS = 4
+# 只有结果字面量或过短的「证据」不算证据。阈值与拒绝集合写在这里，
+# GATES.md 用同一组数值说明；发布面测试核对两边，改一处不改另一处会失败。
+HOLLOW_EVIDENCE = {
+    "PASS", "FAIL", "BLOCKED", "OK", "TRUE", "FALSE", "通过", "已通过", "测试通过",
+    "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
+}
+MIN_EVIDENCE_CHARS = 12
+# 恒成功/恒失败的命令不能当复现记录：它们证明不了「疑似缺陷没出现」或「修好了」。
+TRIVIAL_COMMANDS = {
+    "true", "false", ":", "/bin/true", "/usr/bin/true", "/bin/false", "/usr/bin/false",
+    "echo", "printf", "yes", "sleep",
+}
+# 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
+EXPECTS = ("success", "failure")
 
 REQUIRED = (
     "schema",
@@ -469,16 +480,25 @@ def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> li
     return ids
 
 
-def evidence_problem(evidence: str, outcome: str, command: str | None) -> str | None:
-    """只有一个结果字面量或一个字母的「证据」不算证据。"""
+def evidence_problem(evidence: str, command: str | None) -> str | None:
+    """结果字面量、填充词或与命令相同的文本都不算证据。
+
+    这是信息量门槛，不是真实性证明：门禁看不到执行过程，只能拒绝明显没内容的记录。
+    """
     stripped = " ".join(evidence.split())
     if stripped.upper() in HOLLOW_EVIDENCE or stripped in HOLLOW_EVIDENCE:
-        return "证据只是结果字面量"
+        return "证据只是结果字面量或填充词"
     if len(stripped) < MIN_EVIDENCE_CHARS:
         return f"证据过短（少于 {MIN_EVIDENCE_CHARS} 个字符）"
     if command is not None and stripped == " ".join(command.split()):
         return "证据与命令相同：没有记录输出"
     return None
+
+
+def trivial_command(command: str) -> bool:
+    """`true`/`false`/`echo` 这类命令无论代码好坏都会给出同一个退出码。"""
+    first = command.strip().split()[0] if command.strip() else ""
+    return first in TRIVIAL_COMMANDS
 
 
 def validate_result(
@@ -502,6 +522,14 @@ def validate_result(
     command: str | None = None
     if method == "command":
         command = text_field(result, "command", where, f"{reason_prefix}missing-evidence")
+        if trivial_command(command):
+            raise Refused(
+                f"{reason_prefix}bad-result",
+                f"{where} 用的是恒成功/恒失败的命令 {command!r}：它证明不了任何判据",
+            )
+        expect = result.get("expect", "success")
+        if expect not in EXPECTS:
+            raise Refused(f"{reason_prefix}bad-result", f"{where} 的 expect 必须是 {'、'.join(EXPECTS)}")
         exit_code = result.get("exit_code")
         if outcome == "BLOCKED":
             if exit_code is not None and (not isinstance(exit_code, int) or isinstance(exit_code, bool)):
@@ -509,18 +537,29 @@ def validate_result(
         else:
             if not isinstance(exit_code, int) or isinstance(exit_code, bool):
                 raise Refused(f"{reason_prefix}missing-evidence", f"{where} 是命令结果但没有整数 exit_code")
-            if outcome == "PASS" and exit_code != 0:
-                raise Refused(f"{reason_prefix}bad-result", f"{where} 标记 PASS 但命令退出码是 {exit_code}")
-            if outcome == "FAIL" and exit_code == 0:
-                raise Refused(f"{reason_prefix}bad-result", f"{where} 标记 FAIL 但命令退出码是 0")
+            # 「通过」的含义取决于这条命令正常时该以什么状态结束：否定式检查靠 expect=failure 表达。
+            wanted_pass = exit_code == 0 if expect == "success" else exit_code != 0
+            if outcome == "PASS" and not wanted_pass:
+                raise Refused(
+                    f"{reason_prefix}bad-result",
+                    f"{where} 标记 PASS 但命令退出码是 {exit_code}（expect={expect}）",
+                )
+            if outcome == "FAIL" and wanted_pass:
+                raise Refused(
+                    f"{reason_prefix}bad-result",
+                    f"{where} 标记 FAIL 但命令退出码是 {exit_code}（expect={expect}）",
+                )
     elif method == "operation":
-        text_field(result, "observation", where, f"{reason_prefix}missing-evidence")
+        observation = text_field(result, "observation", where, f"{reason_prefix}missing-evidence")
+        problem = evidence_problem(observation, None)
+        if problem:
+            raise Refused(f"{reason_prefix}missing-evidence", f"{where} 的操作记录不可核对：{problem}")
     else:
         raise Refused(
             f"{reason_prefix}missing-evidence",
             f"{where} 缺方法：必须是 command 或 operation，并附命令或操作记录",
         )
-    problem = evidence_problem(evidence, outcome, command)
+    problem = evidence_problem(evidence, command)
     if problem:
         raise Refused(f"{reason_prefix}missing-evidence", f"{where} {problem}：{evidence[:40]!r}")
     return outcome
@@ -689,14 +728,14 @@ def validate_findings(findings: Any) -> None:
             raise Refused("finding-undisposed", f"{where} 必须写明 resolved 布尔值")
         if disposition == "改":
             evidence = text_field(finding, "evidence", where, "finding-undisposed")
-            problem = evidence_problem(evidence, "PASS", None)
+            problem = evidence_problem(evidence, None)
             if problem:
                 raise Refused("finding-undisposed", f"{where} 的修复证据不可核对：{problem}")
         if disposition == "舍弃":
             if finding.get("false_positive") is not True:
                 raise Refused("finding-undisposed", f"{where} 舍弃必须注明 false_positive: true")
             evidence = text_field(finding, "evidence", where, "finding-undisposed")
-            problem = evidence_problem(evidence, "PASS", None)
+            problem = evidence_problem(evidence, None)
             if problem:
                 raise Refused("finding-undisposed", f"{where} 的误报证据不可核对：{problem}")
             text_field(finding, "reason", where, "finding-undisposed")

@@ -583,6 +583,26 @@ def gate_reasons(root: Path) -> list[str] | None:
     return None
 
 
+def gate_constant(root: Path, name: str) -> Any:
+    """从 gate.py 读一个顶层常量：文档里的数值必须与实现同源，不能各抄一份。"""
+    script = root / GATE_SCRIPT
+    if not script.is_file():
+        return None
+    try:
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+    except SyntaxError:
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name for target in node.targets
+        ):
+            try:
+                return ast.literal_eval(node.value)
+            except ValueError:
+                return None
+    return None
+
+
 def gates_doc_problems(root: Path) -> list[str]:
     """交付规程存在时，它必须自足、被入口链接，且与门禁实现逐项一致。
 
@@ -616,6 +636,17 @@ def gates_doc_problems(root: Path) -> list[str]:
             for reason in reasons
             if reason not in text
         ]
+    threshold = gate_constant(root, "MIN_EVIDENCE_CHARS")
+    if isinstance(threshold, int):
+        if f"至少 {threshold} 个字符" not in text:
+            problems.append(
+                f"{GATES_DOC} 没写证据阈值「至少 {threshold} 个字符」：与 gate.py 的 "
+                "MIN_EVIDENCE_CHARS 不一致（阈值改了文档没跟上，读者会照旧数值写 receipt）"
+            )
+    elif (root / GATE_SCRIPT).is_file():
+        problems.append(f"{GATE_SCRIPT} 里读不到 MIN_EVIDENCE_CHARS：无法核对证据阈值")
+    if "expect" not in text:
+        problems.append(f"{GATES_DOC} 缺 expect 字段说明：否定式检查无法表达，作者只能被迫写 false")
     if not (root / GATE_SCRIPT).is_file():
         problems.append(f"{GATE_SCRIPT} 不存在：规程里的门禁命令跑不起来")
     if skill.is_file() and not GATES_LINK.search(skill.read_text(encoding="utf-8")):
@@ -765,6 +796,7 @@ def parallel_doc_problems(root: Path) -> list[str]:
 
 
 GATE_MINIMAL = (
+    "MIN_EVIDENCE_CHARS = 12\n"
     "REASONS = (\n"
     "    \"bad-criteria\",\n"
     "    \"changed-during-check\",\n"
@@ -774,7 +806,8 @@ GATE_MINIMAL = (
 GATES_OK = (
     "# 交付证据门禁\n\n## 四段合同\n\nA B C D。\n\n## 分级与豁免\n\n"
     "`grade`、`grade_reason`、`downgrade_by`、`exemption`；`grade != full` 写「已按豁免交付」。\n\n"
-    "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`。\n\n"
+    "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`；"
+    "`expect`，证据至少 12 个字符。\n\n"
     "## 候选与失效\n\n`bad-criteria`、`changed-during-check`。\n\n## 预算与停止\n\n"
     "`fix_rounds` `redispatch` `env_retries`；派发带 `TIMEBOX`。\n\n"
     "## 门禁命令与退出码\n\n`gate.py`；退出码 `0` 通过、`1` 拒绝、`2` 用法错误。\n\n"
@@ -1142,6 +1175,17 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
         self.assertIn(
             f"{GATES_DOC} 的拒绝原因清单缺 changed-during-check",
+            "\n".join(gates_doc_problems(self.root)),
+        )
+
+    def test_gates_doc_threshold_must_match_the_constant(self) -> None:
+        """阈值改了而文档没跟上：读者照旧数值写 receipt，门禁却按新值拒绝。"""
+        stale = GATES_OK.replace("至少 12 个字符", "至少 8 个字符")
+        write(self.root / GATES_DOC, stale)
+        write(self.root / GATE_SCRIPT, GATE_MINIMAL)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        self.assertIn(
+            "没写证据阈值「至少 12 个字符」",
             "\n".join(gates_doc_problems(self.root)),
         )
 

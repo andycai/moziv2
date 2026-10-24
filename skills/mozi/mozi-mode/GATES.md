@@ -50,10 +50,13 @@ git cat-file blob <候选SHA>:<判决载体路径> | shasum -a 256   # macOS
 - 判据载体可以就是需求文档。门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
-- 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code`（或 `observation`）、`evidence`。证据至少 4 个字符（`exit 0`、`切换成功` 这类真实短证据要能写），且不能只是 `PASS`/`FAIL`/`BLOCKED`/`OK`/`通过` 这类结果字面量，也不能与 `command` 相同。
+- 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code` + 可选 `expect`（`success` 默认 / `failure`），或用 `observation`；再加 `evidence`。
+- `expect` 说明这条命令正常时应以什么状态结束：否定式检查（找不存在的符号、确认缺陷不再出现）写 `expect: failure`，`PASS` 就要求退出码非零。这样不必为了凑退出码去写 `false`。
+- 证据至少 12 个字符，且不能是 `PASS`/`FAIL`/`OK`/`通过`/`没复现` 这类填充词，不能与 `command` 相同；`operation` 的 `observation` 同样要过这道门槛。`true`/`false`/`:`/`echo` 这类恒成功或恒失败的命令会被拒绝：它们证明不了判据。
+- 这是信息量门槛，不是真实性证明：门禁看不到执行过程，只能拒绝明显没内容的记录，不能保证记录未被伪造。
 - `sources[]` 保存各切片的 A（`stage: slice`），基线与候选必须真在这个仓库里可解析，可以各不相同，判据版本必须与顶层一致；最终候选另有一份覆盖组合的复验记录。单切片交付时 `sources` 可以为空——门禁不判这次交付是否并行，那需要 receipt 之外的证据。
 - `dispatch.B/C` 三字段必填：`run_id`、绝对路径 `worktree`、ISO 8601 `dispatched_at`；三者互不相同且都不是父级会话。比较前统一去空白——尾随空格不能把同一 agent 变成两个角色。门禁只判 `worktree` 是绝对路径，不判目录是否还在（worktree 常已清理）；`dispatched_at` 只判互不相同，B/C 并行时 C 可以早于 B。
-- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 必须带 `reproduction`，形态与结果项相同（`method` + `command` 与整数 `exit_code`，或 `observation`，再加 `evidence`），并写明 `result`：`舍弃` 要求 `result: FAIL`（疑似缺陷没能复现），`改` 要求 `result: PASS`（修复后复验通过）。一条恒成功的命令加几个字符不算证据，「已讨论」「写个 x」同样不算。
+- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 必须带 `reproduction`，形态与结果项相同（`method`、`result`、`command` 与整数 `exit_code`（可带 `expect`）或 `observation`，再加 `evidence`），并让结论与处置一致：`舍弃` 要求 `result: FAIL`（疑似缺陷没能复现），`改` 要求 `result: PASS`（修复后复验通过）。恒成功或恒失败的命令、填充词证据、「已讨论」都不算误报证据。
 - `C.coverage` 是仓库内相对路径清单（门禁只校验形态与是否逃出仓库，不要求存在）；`residual_risk` 必填。
 - `budget`：`fix_rounds`、`redispatch{B,C}`、`env_retries`。
 
