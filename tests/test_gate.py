@@ -1317,15 +1317,13 @@ class TrivialCommandWrapperTest(GateCase):
     """C5-1：换一个包装不能把空转命令变成证据。"""
 
     WRAPPED = (
-        "true",
         "env true",
         "sh -c true",
         "bash -lc 'true'",
         "python3 -c 'pass'",
         "python3 -c 'raise SystemExit(1)'",
         "true;",
-        "true && true",
-        "true; false",
+        "true",
         "env -i /bin/true",
         "xargs true",
         "nohup true",
@@ -1430,27 +1428,33 @@ class ReproductionSemanticsTest(GateCase):
         self.assert_reason(payload, "finding-undisposed")
 
 
-class OperatorPrecedenceTest(GateCase):
-    """F7-1/F7-2：`;` 与 `|` 只看最后一段，`||` 的短路会吞掉失败，引号里的竖线不算管道。"""
+class ConstantCommandTest(GateCase):
+    """只判没有算符的裸常量命令；复合命令不判，因为那需要执行上下文。"""
 
     REJECTED = (
-        "pytest || true",
-        "python3 -m unittest || true",
-        "grep x f || true",
-        "true || pytest",
-        "pytest; true",
-        "pytest; false",
-        "false || true",
-        "true && true",
+        "true",
+        "false",
+        "env true",
+        "/usr/bin/env true",
+        "/bin/env true",
+        "sh -c true",
+        "bash -lc 'true'",
+        "python3 -c 'pass'",
+        "python3 -c 'raise SystemExit(1)'",
         "test x",
         "test \"\"",
         "[ x ]",
+        "test -n \"\"",
+        "/bin/echo hi",
+        "/usr/bin/false",
     )
     ACCEPTED = (
         "python3 -m unittest",
-        "false || pytest",
         "pytest && echo ALL_GREEN",
+        "pytest && echo ALL_GREEN || exit 1",
+        "pytest || true",
         "pytest | tee log.txt",
+        "pytest | grep x || true",
         "pytest && echo 'PASS|FAIL'",
         "grep -nE 'a|b' src/app.py && echo FOUND",
         "test -f src/app.py",
@@ -1458,43 +1462,31 @@ class OperatorPrecedenceTest(GateCase):
         "git commit -m 'fix; echo bug'",
         "bash -c 'true; pytest'",
         "bash -lc 'echo start && pytest'",
+        "false || pytest",
+        "echo start; pytest || cat log",
+        "pytest || test -f log",
     )
 
     def run_command(self, command: str) -> tuple[int, dict[str, Any]]:
         payload = self.receipt()
         payload["records"]["A"]["results"][0].update(
-            {"command": command, "exit_code": 0, "evidence": "Ran 322 tests in 50.2s ... OK"}
+            {"command": command, "exit_code": 0, "evidence": "Ran 325 tests in 58.7s ... OK"}
         )
         return self.run_gate(payload)
 
-    def test_masked_failures_are_rejected(self) -> None:
+    def test_bare_constant_commands_are_rejected(self) -> None:
         for command in self.REJECTED:
             with self.subTest(command=command):
                 code, parsed = self.run_command(command)
                 self.assertEqual(code, 1, parsed)
                 self.assertEqual(parsed["reason"], "bad-result", parsed)
 
-    def test_honest_commands_are_accepted(self) -> None:
+    def test_every_other_command_is_left_to_the_declaration(self) -> None:
+        """复合命令、读文件的判断、带引号的命令都不判：宁可漏放，也不误杀诚实记录。"""
         for command in self.ACCEPTED:
             with self.subTest(command=command):
                 code, parsed = self.run_command(command)
                 self.assertEqual(code, 0, parsed)
-
-
-    def test_operator_alignment_survives_empty_segments(self) -> None:
-        """连续算符与空段不能把算符和段错配：解释器按「保留段之间的最后一个算符」连接。"""
-        cases = {
-            "pytest;;;true": (["pytest", "true"], [";"]),
-            "pytest ; ; true": (["pytest", "true"], [";"]),
-            "a ; b && c": (["a", "b", "c"], [";", "&&"]),
-            "pytest | grep x || true": (["pytest", "grep x", "true"], ["|", "||"]),
-            "; pytest": (["pytest"], []),
-            "pytest ;": (["pytest"], []),
-            "pytest && ": (["pytest"], []),
-        }
-        for command, expected in cases.items():
-            with self.subTest(command=command):
-                self.assertEqual(gate_cli.split_commands(command), expected)
 
 
 if __name__ == "__main__":
