@@ -493,11 +493,8 @@ def evidence_problem(evidence: str, command: str | None) -> str | None:
 WRAPPERS = {"env", "command", "nohup", "stdbuf", "time", "xargs", "sudo", "exec"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
 INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
-# 裸常量命令：整条命令就是一个恒成功/恒失败的程序，不带任何仓库相关内容。
-CONSTANT_HEADS = {
-    "true": True, "false": False, ":": True,
-    "/bin/true": True, "/usr/bin/true": True, "/bin/false": False, "/usr/bin/false": False,
-}
+# 裸常量命令：整条命令就是一个不涉及仓库内容、恒给同一结果的小程序。
+CONSTANT_HEADS = {"true", "false", ":", "/bin/true", "/usr/bin/true", "/bin/false", "/usr/bin/false"}
 # 这些命令的输出与代码无关，只在 args 明显是常量时算空转
 CONSTANT_OUTPUT = {"echo", "printf", "yes"}
 
@@ -577,7 +574,6 @@ def bare_constant(segment: str) -> bool:
                 "env": {"-u", "--unset", "-C", "--chdir"},
                 "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from"},
                 "xargs": {"-n", "--max-args", "-I", "--replace", "-P", "--max-procs"},
-                "nice": {"-n", "--adjustment"},
                 "stdbuf": {"-i", "-o", "-e"},
             }.get(wrapper, set())
             if token in takes_value and index < len(tokens):
@@ -586,9 +582,7 @@ def bare_constant(segment: str) -> bool:
         return True
     head = tokens[index].lower().rsplit("/", 1)[-1]
     rest = tokens[index + 1 :]
-    if CONSTANT_HEADS.get(tokens[index].lower(), None) is not None:
-        return True
-    if head in CONSTANT_HEADS and CONSTANT_HEADS[head] is not None:
+    if tokens[index].lower() in CONSTANT_HEADS or head in CONSTANT_HEADS:
         return True
     if head in CONSTANT_OUTPUT:
         return not any(token.startswith("$") or "`" in token for token in rest)
@@ -604,9 +598,11 @@ def bare_constant(segment: str) -> bool:
     if head in INTERPRETER_EXEC and "-c" in rest:
         body = " ".join(rest[rest.index("-c") + 1 :]).strip("'\"")
         # 只认「什么也没做」的常量体：`raise SystemExit(pytest.main())` 真的跑测试，不判
-        return not body or body in {"pass", "None", "0", "print()"} or body == "raise SystemExit"
+        if not body or body in {"pass", "None", "0", "print()"}:
+            return True
+        return bool(re.fullmatch(r"raise SystemExit\((\s*(0|1|True|False|None)?\s*)\)", body)) or body == "raise SystemExit"
     if head in {"test", "[", "!["}:
-        if any(token.startswith(("-f", "-d", "-e", "-r", "-w", "-x", "-s", "-L", "-f")) for token in rest):
+        if any(token in ("-f", "-d", "-e", "-r", "-w", "-x", "-s", "-L") for token in rest):
             return False  # 读文件系统，不是常量判断
         operands = [token.strip("'\"") for token in rest if not token.startswith("-") and token != "]"]
         flags = [token for token in rest if token.startswith(("-n", "-z", "-N"))]
@@ -621,7 +617,7 @@ def trivial_command(command: str) -> bool:
     """这条命令是否「与代码无关」到连声明都算不上。
 
     只判**没有算符的单条命令**（`true`、`env true`、`sh -c true`、`python3 -c pass`、
-    `test x`、`test -n ""`）。带 `&&`、`||`、`;`、`|`、`&` 的复合命令不判：
+    `test ""`、`test -n ""`）。带 `&&`、`||`、`;`、`|`、`&` 的复合命令不判：
     推断它的退出状态是 shell 语义分析，门禁没有执行上下文，做不好也做不到。
 
     这是一份**列举**：包装、编造输出都能通过。门禁不执行命令，它的职责是拦住明显

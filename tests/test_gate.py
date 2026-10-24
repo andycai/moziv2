@@ -1441,6 +1441,9 @@ class ConstantCommandTest(GateCase):
         "python3 -c 'pass'",
         "test \"\"",
         "test -n \"\"",
+        "python3 -c 'raise SystemExit(1)'",
+        "python3 -c 'raise SystemExit(0)'",
+        "python3 -c 'raise SystemExit'",
         "/bin/echo hi",
         "/usr/bin/false",
     )
@@ -1468,7 +1471,7 @@ class ConstantCommandTest(GateCase):
         "sudo -n -u root pytest",
         "xargs -n 1 pytest",
         "python3 -c 'raise SystemExit(pytest.main())'",
-        "python3 -c 'raise SystemExit(1)'",
+
         "node -e 'process.exit(0)'",
         "sh -c 'exit 0'",
     )
