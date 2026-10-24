@@ -66,7 +66,9 @@ HOLLOW_EVIDENCE = {
     "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
-# 恒成功/恒失败的命令不能当复现记录：它们证明不了「疑似缺陷没出现」或「修好了」。
+# 明确的空转命令：它们对任何代码都给同一个退出码，写进 receipt 连声明都算不上。
+# 这是一份**列举**，不是完整判定——包装（`env true`、`sh -c`）可以绕过，门禁看不到执行，
+# 也无法分辨证据真伪；它的职责是拦住明显空转的写法，不是证明记录未伪造。
 TRIVIAL_COMMANDS = {
     "true", "false", ":", "/bin/true", "/usr/bin/true", "/bin/false", "/usr/bin/false",
     "echo", "printf", "yes", "sleep",
@@ -495,10 +497,58 @@ def evidence_problem(evidence: str, command: str | None) -> str | None:
     return None
 
 
+WRAPPERS = {"env", "command", "nohup", "stdbuf", "time", "xargs", "sudo", "exec"}
+SHELLS = {"sh", "bash", "zsh", "dash"}
+# 解释器里能直接写常量逻辑的开关：`python3 -c 'pass'` 与 `true` 等价
+INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
+
+
+def split_commands(command: str) -> list[str]:
+    """按 `;`、`&&`、`||`、`|` 切段：复合命令里任一段空转，整条都不算证据。"""
+    parts = re.split(r"&&|\|\||[;|]", command)
+    return [part.strip() for part in parts if part.strip()]
+
+
+def trivial_segment(segment: str) -> bool:
+    tokens = [token.strip("'\"") for token in segment.split()]
+    if not tokens:
+        return True
+    index = 0
+    # 剥掉 `env -i`、`nohup`、`stdbuf -oL` 这类前缀
+    while index < len(tokens) and tokens[index].lower() in WRAPPERS:
+        index += 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            index += 1
+            # 带值的短选项（`-i`、`-u NAME`）由下一轮循环继续跳过
+    if index >= len(tokens):
+        return True
+    head = tokens[index].lower()
+    head = head.rsplit("/", 1)[-1]  # `/bin/echo`、`/usr/bin/env` 与裸命令同判
+    rest = tokens[index + 1 :]
+    if head in TRIVIAL_COMMANDS:
+        return True
+    if head in SHELLS and any(token in ("-c", "-lc", "-ic") for token in rest):
+        inner = [token for token in rest if not token.startswith("-")]
+        return any(trivial_segment(part) for part in split_commands(" ".join(inner))) if inner else True
+    if head in INTERPRETER_EXEC and "-c" in rest:
+        # `python3 -c <body>`：body 只是一段常量时与 `true` 等价
+        body = rest[rest.index("-c") + 1 :]
+        text = " ".join(body).strip("'\"")
+        return not text or text in {"pass", "None", "0", "print()"} or text.startswith("raise SystemExit")
+    if head in {"test", "[", "!["} and len(rest) <= 2:
+        # `test -n ""` / `test -z ""`：不读任何仓库内容的常量判断
+        return True
+    return False
+
+
 def trivial_command(command: str) -> bool:
-    """`true`/`false`/`echo` 这类命令无论代码好坏都会给出同一个退出码。"""
-    first = command.strip().split()[0] if command.strip() else ""
-    return first in TRIVIAL_COMMANDS
+    """命令是否明显空转：对任何代码都给同一个退出码，因此证明不了任何判据。
+
+    只做枚举与常见包装的归一化。`env true` 能拦住，`bash -c 'exit $RANDOM'` 拦不住——
+    门禁不执行命令、也看不到执行，这一点在 GATES.md 与 Agent Note 里如实写明。
+    """
+    segments = split_commands(command)
+    return not segments or any(trivial_segment(segment) for segment in segments)
 
 
 def validate_result(
@@ -518,39 +568,52 @@ def validate_result(
     evidence = result.get("evidence")
     if not isinstance(evidence, str) or not TEXT.search(evidence):
         raise Refused(f"{reason_prefix}missing-evidence", f"{where} 缺证据：只有一个 PASS 字符串不算证据")
-    method = result.get("method")
+    check_evidence_shape(result, where, reason_prefix, outcome)
+    return outcome
+
+
+def check_evidence_shape(item: dict[str, Any], where: str, reason_prefix: str, outcome: str | None) -> None:
+    """方法、退出码与证据的形态检查；`outcome` 为 None 时只看形态，不套结果语义。
+
+    结果项与复现记录共用前半段（method / command / exit_code / observation / evidence），
+    但只有结果项有 `result`：复现记录用 `reproduced` 表达观察到什么，两者语义不同，
+    硬套同一套算术会把「诚实记录一条正常通过的测试」判成矛盾。
+    """
+    evidence = item["evidence"]
+    method = item.get("method")
     command: str | None = None
     if method == "command":
-        command = text_field(result, "command", where, f"{reason_prefix}missing-evidence")
+        command = text_field(item, "command", where, f"{reason_prefix}missing-evidence")
         if trivial_command(command):
             raise Refused(
                 f"{reason_prefix}bad-result",
-                f"{where} 用的是恒成功/恒失败的命令 {command!r}：它证明不了任何判据",
+                f"{where} 用的是空转命令 {command!r}：它对任何代码都给同一个退出码，证明不了判据",
             )
-        expect = result.get("expect", "success")
+        expect = item.get("expect", "success")
         if expect not in EXPECTS:
             raise Refused(f"{reason_prefix}bad-result", f"{where} 的 expect 必须是 {'、'.join(EXPECTS)}")
-        exit_code = result.get("exit_code")
+        exit_code = item.get("exit_code")
         if outcome == "BLOCKED":
             if exit_code is not None and (not isinstance(exit_code, int) or isinstance(exit_code, bool)):
                 raise Refused(f"{reason_prefix}bad-result", f"{where} 的 exit_code 必须是整数或 null")
         else:
             if not isinstance(exit_code, int) or isinstance(exit_code, bool):
                 raise Refused(f"{reason_prefix}missing-evidence", f"{where} 是命令结果但没有整数 exit_code")
-            # 「通过」的含义取决于这条命令正常时该以什么状态结束：否定式检查靠 expect=failure 表达。
-            wanted_pass = exit_code == 0 if expect == "success" else exit_code != 0
-            if outcome == "PASS" and not wanted_pass:
-                raise Refused(
-                    f"{reason_prefix}bad-result",
-                    f"{where} 标记 PASS 但命令退出码是 {exit_code}（expect={expect}）",
-                )
-            if outcome == "FAIL" and wanted_pass:
-                raise Refused(
-                    f"{reason_prefix}bad-result",
-                    f"{where} 标记 FAIL 但命令退出码是 {exit_code}（expect={expect}）",
-                )
+            if outcome is not None:
+                # 「通过」的含义取决于这条命令正常时该以什么状态结束：否定式检查靠 expect=failure 表达。
+                wanted_pass = exit_code == 0 if expect == "success" else exit_code != 0
+                if outcome == "PASS" and not wanted_pass:
+                    raise Refused(
+                        f"{reason_prefix}bad-result",
+                        f"{where} 标记 PASS 但命令退出码是 {exit_code}（expect={expect}）",
+                    )
+                if outcome == "FAIL" and wanted_pass:
+                    raise Refused(
+                        f"{reason_prefix}bad-result",
+                        f"{where} 标记 FAIL 但命令退出码是 {exit_code}（expect={expect}）",
+                    )
     elif method == "operation":
-        observation = text_field(result, "observation", where, f"{reason_prefix}missing-evidence")
+        observation = text_field(item, "observation", where, f"{reason_prefix}missing-evidence")
         problem = evidence_problem(observation, None)
         if problem:
             raise Refused(f"{reason_prefix}missing-evidence", f"{where} 的操作记录不可核对：{problem}")
@@ -562,7 +625,6 @@ def validate_result(
     problem = evidence_problem(evidence, command)
     if problem:
         raise Refused(f"{reason_prefix}missing-evidence", f"{where} {problem}：{evidence[:40]!r}")
-    return outcome
 
 
 def validate_record(
@@ -673,12 +735,12 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
             raise Refused("dispatch-conflict", "B 与 C 的派发时间相同")
 
 
-def validate_reproduction(finding: dict[str, Any], where: str, expected: str) -> None:
-    """P0/P1 必须带可核对的复现记录，且结论要与处置一致。
+def validate_reproduction(finding: dict[str, Any], where: str, expected: bool) -> None:
+    """P0/P1 必须带复现记录，并显式声明这次运行观察到了什么。
 
-    `舍弃` 要证明「疑似缺陷没能复现」，所以 `result` 必须是 `FAIL`；
-    `改` 要证明「修好后复验通过」，所以 `result` 必须是 `PASS`。
-    只写一段自由文本（哪怕是 `abcd`）或用一条恒成功的命令（`true`）都不算证据。
+    `reproduced` 是独立字段，不再借用结果项的 `result`：借用会让「诚实记录一条
+    正常通过的测试」被另一层语义判成矛盾。`舍弃` 要求 `reproduced: false`
+    （缺陷没能重现），`改` 要求 `reproduced: true`（复现后修好了）。
     """
     reproduction = finding.get("reproduction")
     if not isinstance(reproduction, dict):
@@ -687,20 +749,23 @@ def validate_reproduction(finding: dict[str, Any], where: str, expected: str) ->
             f"{where} 是 P0/P1 的「{finding.get('disposition')}」：必须带 reproduction"
             "（method + command/exit_code 或 observation + evidence），无法只凭一段说明放行",
         )
-    outcome = reproduction.get("result")
-    if outcome != expected:
+    reproduced = reproduction.get("reproduced")
+    if not isinstance(reproduced, bool):
         raise Refused(
             "finding-undisposed",
-            f"{where}.reproduction.result 必须是 {expected}"
-            f"（{'疑似缺陷未复现' if expected == 'FAIL' else '修复后复验通过'}），实际 {outcome!r}",
+            f"{where}.reproduction 必须写明 reproduced 布尔值："
+            "舍弃要 false（缺陷没能重现），改要 true（复现后已修好）",
         )
-    # reproduction 不绑定 criteria：声明的判据只有它自己，重复列表留空。
-    validate_result(
-        {**reproduction, "id": "__reproduction__"},
-        f"{where}.reproduction",
-        ["__reproduction__"],
-        [],
-    )
+    if reproduced is not expected:
+        raise Refused(
+            "finding-undisposed",
+            f"{where}.reproduction.reproduced 必须是 {str(expected).lower()}"
+            f"（{'舍弃＝缺陷没能重现' if expected is False else '改＝复现后已修好'}），实际 {reproduced}",
+        )
+    # 复现记录只校验形态：它用 `reproduced` 表达观察到什么，没有结果项的 result 语义。
+    if not isinstance(reproduction.get("evidence"), str) or not TEXT.search(reproduction.get("evidence", "")):
+        raise Refused(f"{where}.reproduction 缺证据：只写结论不算复现记录")
+    check_evidence_shape(reproduction, f"{where}.reproduction", "", None)
 
 
 def validate_findings(findings: Any) -> None:
@@ -740,7 +805,7 @@ def validate_findings(findings: Any) -> None:
                 raise Refused("finding-undisposed", f"{where} 的误报证据不可核对：{problem}")
             text_field(finding, "reason", where, "finding-undisposed")
             if severity in BLOCKING:
-                validate_reproduction(finding, where, "FAIL")
+                validate_reproduction(finding, where, False)
         if disposition in ("讨论", "仅记录"):
             text_field(finding, "reason", where, "finding-undisposed")
         dismissed = disposition == "舍弃" and finding.get("false_positive") is True
@@ -762,7 +827,7 @@ def validate_findings(findings: Any) -> None:
                 )
             if disposition == "改" and resolved:
                 # 修复过的阻塞 finding 要能证明修好了：同样的复现记录，结论必须是 PASS。
-                validate_reproduction(finding, where, "PASS")
+                validate_reproduction(finding, where, True)
         if disposition == "改" and not resolved:
             raise Refused("finding-undisposed", f"{where} 处置为改但尚未解决")
 

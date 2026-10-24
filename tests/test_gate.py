@@ -356,7 +356,7 @@ class PassTest(GateCase):
                     "reason": "该路径在候选里已删除",
                     "evidence": "git show <candidate>:src/app.py 无该分支；三次复现均不成立",
                     "reproduction": {
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "command",
                         "command": "grep -n old_value src/app.py",
                         "exit_code": 1,
@@ -597,7 +597,7 @@ class FindingTest(GateCase):
             "resolved": True,
             "evidence": "复验命令输出：Ran 208 tests OK",
             "reproduction": {
-                "result": "PASS",
+                "reproduced": True,
                 "method": "command",
                 "command": "python3 -m unittest",
                 "exit_code": 0,
@@ -788,7 +788,7 @@ class BypassTest(GateCase):
                     "reason": "候选里已删除该分支",
                     "evidence": "git show 无该分支",
                     "reproduction": {
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "command",
                         "command": "grep -n old src/app.py",
                         "evidence": "grep: no match in candidate tree",
@@ -863,7 +863,7 @@ class BlockingFindingTest(GateCase):
             "resolved": True,
             "evidence": "复验：Ran 208 tests OK（无 FAIL）",
             "reproduction": {
-                "result": "PASS",
+                "reproduced": True,
                 "method": "command",
                 "command": "python3 -m unittest",
                 "exit_code": 0,
@@ -896,7 +896,7 @@ class BlockingFindingTest(GateCase):
                     reason="候选里已删除该分支",
                     evidence="x",
                     reproduction={
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "command",
                         "command": "grep -n old src/app.py",
                         "exit_code": 1,
@@ -1074,7 +1074,7 @@ class BlockingEvidenceStructureTest(GateCase):
             "reason": "候选里已删除该分支",
             "evidence": "候选树里没有该分支代码",
             "reproduction": {
-                "result": "FAIL",
+                "reproduced": False,
                 "method": "command",
                 "command": "grep -n old_value src/app.py",
                 "exit_code": 1,
@@ -1091,7 +1091,7 @@ class BlockingEvidenceStructureTest(GateCase):
                 self.finding(
                     evidence="abcd",
                     reproduction={
-                        "result": "PASS",
+                        "reproduced": True,
                         "method": "command",
                         "command": "true",
                         "exit_code": 0,
@@ -1107,7 +1107,7 @@ class BlockingEvidenceStructureTest(GateCase):
             findings=[
                 self.finding(
                     reproduction={
-                        "result": "PASS",
+                        "reproduced": True,
                         "method": "command",
                         "command": "grep -n old_value src/app.py",
                         "exit_code": 0,
@@ -1126,7 +1126,7 @@ class BlockingEvidenceStructureTest(GateCase):
                     resolved=True,
                     false_positive=None,
                     reproduction={
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "command",
                         "command": "python3 -m unittest",
                         "exit_code": 1,
@@ -1143,7 +1143,7 @@ class BlockingEvidenceStructureTest(GateCase):
                 self.finding(
                     evidence="三次手动复现均未出现报告中的闪退，进程正常退出",
                     reproduction={
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "operation",
                         "observation": "按复现步骤操作三次，均未出现报告中的闪退",
                         "evidence": "三次手动复现记录，进程均正常退出，无崩溃日志",
@@ -1227,7 +1227,7 @@ class NegativeEvidenceTest(GateCase):
                     "reason": "候选里已删除该分支",
                     "evidence": "候选树里没有该分支代码，复现脚本正常结束",
                     "reproduction": {
-                        "result": "FAIL",
+                        "reproduced": False,
                         "method": "command",
                         "expect": "failure",
                         "command": "python3 -m unittest tests.test_upload",
@@ -1258,7 +1258,7 @@ class BlockingJunkEvidenceTest(GateCase):
             "reason": "候选里已删除该分支",
             "evidence": "候选树里没有该分支代码，复现脚本正常结束",
             "reproduction": {
-                "result": "FAIL",
+                "reproduced": False,
                 "method": "command",
                 "command": "python3 tools/reproduce.py",
                 "exit_code": 0,
@@ -1271,7 +1271,7 @@ class BlockingJunkEvidenceTest(GateCase):
     def test_dismissal_with_false_command_is_rejected(self) -> None:
         payload = self.receipt(
             findings=[self.base_finding(reproduction={
-                "result": "FAIL", "method": "command", "command": "false",
+                "reproduced": False, "method": "command", "command": "false",
                 "exit_code": 1, "evidence": "abcdabcdabcd",
             })]
         )
@@ -1284,7 +1284,7 @@ class BlockingJunkEvidenceTest(GateCase):
                 resolved=True,
                 false_positive=None,
                 reproduction={
-                    "result": "PASS", "method": "command", "command": "true",
+                    "reproduced": True, "method": "command", "command": "true",
                     "exit_code": 0, "evidence": "abcdabcdabcd",
                 },
             )]
@@ -1294,7 +1294,7 @@ class BlockingJunkEvidenceTest(GateCase):
     def test_observation_filler_is_rejected(self) -> None:
         payload = self.receipt(
             findings=[self.base_finding(reproduction={
-                "result": "FAIL", "method": "operation",
+                "reproduced": False, "method": "operation",
                 "observation": "没复现", "evidence": "abcdabcdabcd",
             })]
         )
@@ -1303,13 +1303,112 @@ class BlockingJunkEvidenceTest(GateCase):
     def test_contradictory_reproduction_evidence_is_rejected(self) -> None:
         payload = self.receipt(
             findings=[self.base_finding(reproduction={
-                "result": "FAIL", "method": "command",
+                "reproduced": False, "method": "command",
                 "command": "python3 tools/reproduce.py", "exit_code": 0,
                 "evidence": "abcd",
             })]
         )
-        # 退出码与结论矛盾先被拦；即便补上 expect，也只有 4 个字符的证据本身过不了门槛。
-        self.assert_reason(payload, "bad-result")
+        # 复现记录不再套结果项的退出码算术（改用 reproduced 表达语义），
+        # 但 4 个字符的填充证据本身过不了信息量门槛。
+        self.assert_reason(payload, "missing-evidence")
+
+
+class TrivialCommandWrapperTest(GateCase):
+    """C5-1：换一个包装不能把空转命令变成证据。"""
+
+    WRAPPED = (
+        "true",
+        "env true",
+        "sh -c true",
+        "bash -lc 'true'",
+        "python3 -c 'pass'",
+        "python3 -c 'raise SystemExit(1)'",
+        "true;",
+        "true && ls",
+        "env -i /bin/true",
+        "xargs true",
+        "nohup true",
+        "stdbuf -oL true",
+        "test -n \"\"",
+        "/bin/echo hi",
+        "/usr/bin/false",
+    )
+
+    def test_wrapped_constant_commands_are_rejected(self) -> None:
+        for command in self.WRAPPED:
+            with self.subTest(command=command):
+                payload = self.receipt()
+                payload["records"]["A"]["results"][0].update(
+                    {"command": command, "exit_code": 0, "evidence": "Ran 208 tests in 15.6s ... OK"}
+                )
+                self.assert_reason(payload, "bad-result")
+
+    def test_arguments_mentioning_true_are_still_fine(self) -> None:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0].update(
+            {"command": "python3 -m unittest --true", "exit_code": 0,
+             "evidence": "Ran 208 tests in 15.6s ... OK"}
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+
+class ReproductionSemanticsTest(GateCase):
+    """C5-2：`reproduced` 是独立字段，诚实记录「跑正常的测试，缺陷没出现」必须能过。"""
+
+    def test_dismissal_with_a_normally_passing_test_passes(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P0",
+                    "suggestion": "复现后修复",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "候选里该分支已删除，复现脚本不再崩溃",
+                    "evidence": "三次运行复现脚本都没有崩溃，缺陷无法重现",
+                    "reproduction": {
+                        "reproduced": False,
+                        "method": "command",
+                        "command": "python3 -m unittest tests.test_upload",
+                        "exit_code": 0,
+                        "evidence": "Ran 12 tests in 0.4s ... OK（缺陷未出现）",
+                    },
+                }
+            ]
+        )
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+
+    def test_missing_reproduced_field_is_rejected(self) -> None:
+        payload = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "c",
+                    "impact": "i",
+                    "severity": "P0",
+                    "suggestion": "s",
+                    "disposition": "舍弃",
+                    "resolved": False,
+                    "false_positive": True,
+                    "reason": "候选里已删除该分支",
+                    "evidence": "三次运行都没有崩溃，缺陷无法重现",
+                    "reproduction": {
+                        "method": "command",
+                        "command": "python3 tools/reproduce.py",
+                        "exit_code": 0,
+                        "evidence": "reproduce.py: no crash after 3 runs (exit 0)",
+                    },
+                }
+            ]
+        )
+        self.assert_reason(payload, "finding-undisposed")
 
 
 if __name__ == "__main__":

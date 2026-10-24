@@ -52,11 +52,12 @@ git cat-file blob <候选SHA>:<判决载体路径> | shasum -a 256   # macOS
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
 - 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code` + 可选 `expect`（`success` 默认 / `failure`），或用 `observation`；再加 `evidence`。
 - `expect` 说明这条命令正常时应以什么状态结束：否定式检查（找不存在的符号、确认缺陷不再出现）写 `expect: failure`，`PASS` 就要求退出码非零。这样不必为了凑退出码去写 `false`。
-- 证据至少 12 个字符，且不能是 `PASS`/`FAIL`/`OK`/`通过`/`没复现` 这类填充词，不能与 `command` 相同；`operation` 的 `observation` 同样要过这道门槛。`true`/`false`/`:`/`echo` 这类恒成功或恒失败的命令会被拒绝：它们证明不了判据。
-- 这是信息量门槛，不是真实性证明：门禁看不到执行过程，只能拒绝明显没内容的记录，不能保证记录未被伪造。
+- 证据至少 12 个字符，且不能是 `PASS`/`FAIL`/`OK`/`通过`/`没复现` 这类填充词，不能与 `command` 相同；`operation` 的 `observation` 同样要过这道门槛。
+- 明显空转的命令会被拒绝：`true`/`false`/`:`/`echo`/`printf`/`test`，以及它们的常见包装（`env true`、`sh -c true`、`bash -lc true`、`python3 -c pass`、`true;`、`xargs true`、`nohup true`）。这份名单是**列举**，不是完整判定。
+- 这是信息量门槛，不是真实性证明。门禁不执行命令、看不到执行过程：它能拦住明显空转与没内容的写法，**不能证明**证据是真的，也不能保证记录未被伪造。包装命令、编造输出都能通过。要真正的证据需要宿主 trace 或人工复核；receipt 的这一层只能算声明。
 - `sources[]` 保存各切片的 A（`stage: slice`），基线与候选必须真在这个仓库里可解析，可以各不相同，判据版本必须与顶层一致；最终候选另有一份覆盖组合的复验记录。单切片交付时 `sources` 可以为空——门禁不判这次交付是否并行，那需要 receipt 之外的证据。
 - `dispatch.B/C` 三字段必填：`run_id`、绝对路径 `worktree`、ISO 8601 `dispatched_at`；三者互不相同且都不是父级会话。比较前统一去空白——尾随空格不能把同一 agent 变成两个角色。门禁只判 `worktree` 是绝对路径，不判目录是否还在（worktree 常已清理）；`dispatched_at` 只判互不相同，B/C 并行时 C 可以早于 B。
-- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 必须带 `reproduction`，形态与结果项相同（`method`、`result`、`command` 与整数 `exit_code`（可带 `expect`）或 `observation`，再加 `evidence`），并让结论与处置一致：`舍弃` 要求 `result: FAIL`（疑似缺陷没能复现），`改` 要求 `result: PASS`（修复后复验通过）。恒成功或恒失败的命令、填充词证据、「已讨论」都不算误报证据。
+- finding：`id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`、`resolved`；`舍弃` 另需 `false_positive: true`、`reason`、`evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 必须带 `reproduction`：与结果项同形（`method`、`command` 与整数 `exit_code`（可带 `expect`），或 `observation`，再加 `evidence`），但**不写 `result`**，改用独立的 `reproduced` 布尔值——`舍弃` 要求 `reproduced: false`（缺陷没能重现），`改` 要求 `reproduced: true`（复现后已修好）。这样「跑一条正常应该通过的测试、确认缺陷没出现」可以直接写，不必谎报 `expect`。
 - `C.coverage` 是仓库内相对路径清单（门禁只校验形态与是否逃出仓库，不要求存在）；`residual_risk` 必填。
 - `budget`：`fix_rounds`、`redispatch{B,C}`、`env_retries`。
 
