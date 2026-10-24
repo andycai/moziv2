@@ -10,7 +10,7 @@
 - 出了错：[§9 故障排查](#9-故障排查)
 - 需要跑的证据：[§8 自检与 CI](#8-自检与-ci)
 
-> 本文所有终端输出取自一次真实运行（macOS，Python 3.14）。为可读性把两个绝对路径前缀缩写成 `<墨子>`（本仓库 checkout）与 `<目标>`（目标目录）；除此之外逐字保留，包括退出码。
+> 本文所有终端输出取自一次真实运行（macOS，Python 3.14）。为可读性把两个绝对路径前缀缩写成 `<墨子>`（本仓库 checkout）与 `<目标>`（目标目录）；除此之外逐字保留，包括退出码。**省略的行用 `...` 标出**，没有标 `...` 的地方就是完整输出。
 
 ## 0 概念模型
 
@@ -245,7 +245,7 @@ done: 拷贝 0 项，跳过 10 项，seeded 跳过 8 项（其中上游模板已
 
 `stale:` 的准确含义：**目标副本与当前上游模板（剪掉 `seed:cut` 块之后的文本）不同**。本地改过、或上游模板演进了，都会触发它；`copy` 两种情况都不动手，这就是唯一的演进信号。
 
-要重装 seeded 模板（**丢弃本地改动**）：
+要重装 seeded 模板（**丢弃本地改动**；下令前把目标的 `.mozi/handoff/` 删掉过、两个 managed 文件也改过，所以同时出现 `create:` 与两种计数）：
 
 ```text
 $ python3 mozi.py copy -t .agents --seeded=overwrite
@@ -316,6 +316,8 @@ status: same 24、missing 2、differs 0、foreign 0、broken 0
 
 注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按提示跑一次 `link --profile unity` 就回到正常。
 
+`profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`unity`/`skynet`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
+
 状态取值：
 
 | 状态 | 出现在 | 含义 |
@@ -369,6 +371,8 @@ python3 mozi.py doctor -t <目标> [--dry-run]
 
 ```text
 $ python3 mozi.py doctor -t .agents      # 删掉目标上的 check.py 之后
+OK   清单: schema 5，version 4.3.0，profile all/core/skynet/unity
+...
 FAIL 知识层: 缺少 docs/mozi/scripts/check.py
      建议：python3 mozi.py copy -t <目标>/.agents
 FAIL 知识层自检: 目标上没有 docs/mozi/scripts/check.py：无法验证知识层形态
@@ -408,6 +412,7 @@ python3 mozi.py migrate -t <目标> --from <x.y.z> --to <x.y.z> --dry-run
 $ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.3.0 --dry-run
 overwrite: docs/mozi/agent-notes/README.md（目标内容与 4.3.0 不同，升级会覆盖；本地改动需先合并）
 create: docs/mozi/agent-notes/proposed/AGENTS.md
+...（此处省略 8 行 preserve:，seeded 条目归目标项目所有）
 mkdir: .mozi/handoff/
 migrate: 4.3.0（dry-run）将变更 3 项，需人工处理 0 项
 # 退出码 0（存在 manual 项时为 1；用法错误为 2）
@@ -459,7 +464,7 @@ done: 解除 1 项，保留 1 项
 
 ## 3 场景手册
 
-下面每个场景都是可执行的完整序列，按需复制。
+下面每个场景都是可执行的完整序列，按需复制；每个块都自带 `M=`，单独复制也能跑。
 
 ### 3.1 接入一个新项目（core profile）
 
@@ -476,6 +481,7 @@ python3 $M doctor -t .agents          # 期望：结论：通过，退出码 0
 ### 3.2 Unity / skynet 项目换 profile
 
 ```bash
+M=~/tools/mozi/mozi.py                        # 每个块都自带这一行，单独复制也能跑
 python3 $M link -t .agents --profile unity    # mozi-mode + unity-mode + unity-cli + unity-pipeline + ui-ugui + 4 个 office 技能
 python3 $M link -t .agents --profile skynet   # mozi-mode + skynet-mode + 4 个 office 技能
 python3 $M status -t .agents                  # profile 行应显示 unity / skynet
@@ -486,6 +492,7 @@ python3 $M status -t .agents                  # profile 行应显示 unity / sky
 ### 3.3 日常门禁（本地与 CI 用同一条）
 
 ```bash
+M=~/tools/mozi/mozi.py
 python3 $M status -t .agents              # 0 干净；1 漂移
 python3 $M status -t .agents --format json | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(d["exit_code"])'
 ```
@@ -506,8 +513,8 @@ GitHub Actions 片段（目标项目侧）：
 cd ~/tools/mozi && git pull            # 技能是链接，pull 完立即生效
 cd ~/code/my-project
 M=~/tools/mozi/mozi.py
-grep '"version"' ~/tools/mozi/manifest.json      # 看新版号，作为 --to
-python3 $M migrate -t .agents --from 4.3.0 --to 4.4.0 --dry-run
+TO=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' ~/tools/mozi/manifest.json)
+python3 $M migrate -t .agents --from 4.3.0 --to "$TO" --dry-run   # --to 必须等于当前 checkout 的 version
 python3 $M copy    -t .agents                    # managed 覆盖；seeded 保留并报 stale
 python3 $M link    -t .agents --profile core     # 技能目录有增删时补齐
 python3 $M doctor  -t .agents
@@ -521,8 +528,10 @@ managed 归上游，`copy` 默认覆盖。两条正路：
 
 ```bash
 # A. 改动值得保留成上游知识 → 去墨子仓库改源，再 copy
+M=~/tools/mozi/mozi.py
 cd ~/tools/mozi && $EDITOR docs/mozi/AGENTS.md && git commit -am 'docs: …'
-python3 mozi.py copy -t ~/code/my-project/.agents
+cd ~/code/my-project
+python3 $M copy -t .agents
 
 # B. 只是想先保住本地内容 → 拦下覆盖，人工合并
 python3 $M copy -t .agents --managed=fail          # 退出 1，列冲突项
@@ -534,6 +543,7 @@ python3 $M copy -t .agents --managed=preserve-local # 保留目标内容，继�
 ### 3.6 修漂移（文件被删、被占、旧位置残留）
 
 ```bash
+M=~/tools/mozi/mozi.py
 python3 $M status -t .agents     # 先看缺什么、哪个是 foreign / 残留
 python3 $M doctor -t .agents     # 看建议动作
 python3 $M copy   -t .agents     # 绝大多数情况一条 copy 就够
@@ -551,6 +561,7 @@ python3 $M status -t .agents     # 复验回到 0
 `retired` 里的路径是「曾经发布过、现在搬到别处」的目标路径。演示：
 
 ```bash
+M=~/tools/mozi/mozi.py
 mkdir -p .agents/docs/mozi && echo '# 旧位置' > .agents/docs/mozi/MEMORY.md
 python3 $M status -t .agents      # 退出 1
 # error: 目标上还留着已退役的位置：docs/mozi/MEMORY.md（跑一次 copy 清理）
@@ -561,6 +572,7 @@ python3 $M copy -t .agents        # 退出 0
 ### 3.8 解除接入
 
 ```bash
+M=~/tools/mozi/mozi.py
 python3 $M unlink -t .agents      # 只删指向本 checkout 的技能链接
 rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 ```
@@ -639,6 +651,8 @@ python3 docs/mozi/scripts/check.py                 # 全部检查
 python3 docs/mozi/scripts/check.py lessons         # 只跑一项
 python3 docs/mozi/scripts/check.py --project-root /path/to/project
 ```
+
+`--project-root` 指定判哪棵树，缺省时按脚本自身位置上溯三层推断项目根（发布后在 `<目标>/docs/mozi/scripts/check.py`，上溯三层就是 `<目标>`）。
 
 五项检查：
 
@@ -865,7 +879,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `error: --seeded=… 与 --strategy=… 冲突` | 同时给了两组策略 | 只用一个；想按归属分别处理就用分组开关 |
 | `error: migrate 目前只支持 --dry-run` | 忘了 `--dry-run` | 补上；`migrate` 只预览，真正升级用 `copy` + `link` |
 | `error: --to x 不是当前发布版本 y` | 目标版本与 checkout 不一致 | `--to` 取 `manifest.json` 的 `version`；要升到别的版本先切 checkout |
-| `error: --from 2.0.0 低于最低兼容版本 3.0.0：需要人工迁移` | 跨过兼容边界 | 按目标项目文档人工迁移，不要指望自动预览 |
+| `manual: --from 2.0.0 低于最低兼容版本 3.0.0：需要人工迁移` | 跨过兼容边界 | 按目标项目文档人工迁移，不要指望自动预览 |
 | `error: 目标上还留着已退役的位置：…（跑一次 copy 清理）` | `retired` 残留 | `python3 mozi.py copy -t <目标>` |
 | `error: 正文提到只在墨子仓库成立的路径：tests/`（`check.py`） | 发布出去的文档写了仓库侧命令 | 把该命令移进根 `AGENTS.md`（seeded，发布时会被剪掉）或在 `seed:cut` 块里 |
 | `error: 条目不符合格式：- [YYYY-MM-DD｜来源] …`（`check.py lessons`） | 教训条目缺来源/箭头/执行者 | 按 §5.3 格式重写；来源与执行者只能取闭集值 |
@@ -896,6 +910,9 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `stale:` | `copy` | seeded 副本与当前模板不同，保留目标内容 |
 | `remove:` / `would remove:` | `copy` | 清理退役位置 |
 | `create:` | `copy` | 建立 `directories` 目录 |
+| `seed:` / `preserve:` | `migrate` | seeded 缺失将写入 / 已存在不动（预览） |
+| `mkdir:` | `migrate` | 将建立 `directories` 目录（预览） |
+| `manual:` | `migrate` | 需要人工处理的项（foreign 占位、低于 `min_compatible`、profile 不一致、sibling 死链） |
 | `done:` | 全部写命令 | 摘要（动作数、跳过数、清理数） |
 | `error:` | 全部 | 失败原因（stderr） |
 | `next:` | `status` | 建议的下一条命令（stderr） |
@@ -907,9 +924,9 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 ```bash
 python3 mozi.py link   -t .agents --profile core
 python3 mozi.py copy   -t .agents
-python3 mozi.py status -t .agents --format json
+python3 mozi.py status -t .agents [--format json]
 python3 mozi.py doctor -t .agents
-python3 mozi.py migrate -t .agents --from 4.3.0 --to 4.4.0 --dry-run
+python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.3.0 --dry-run   # --to 必须是 manifest.json 的 version
 python3 mozi.py unlink -t .agents
 python3 docs/mozi/scripts/check.py [lessons|links|notes|knowledge|notes-candidates]
 python3 skills/mozi/mozi-mode/scripts/gate.py check --repo . --receipt -

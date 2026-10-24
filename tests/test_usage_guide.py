@@ -26,6 +26,9 @@ WORKTREE = REPO / "skills/mozi/mozi-mode/scripts/worktree.py"
 OPTION = re.compile(r"--[a-z0-9][a-z0-9-]*")
 MOZI_VERBS = ("doctor", "status", "link", "copy", "migrate", "unlink")
 WORKTREE_VERBS = ("check", "create", "status", "remove")
+BASH_BLOCK = re.compile(r"```bash\n(.*?)```", re.S)
+# 读者环境里本来就有的变量，不需要文档自己赋值
+AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR"}
 
 
 def run_help(*args: str) -> str:
@@ -89,6 +92,23 @@ class UsageGuideTest(unittest.TestCase):
         for book in sorted(playbooks.glob("*.md")):
             with self.subTest(playbook=book.stem):
                 self.assertIn(f"`{book.stem}`", self.guide)
+
+    def test_every_bash_block_defines_the_variables_it_uses(self) -> None:
+        """每个 bash 块都能单独复制执行：用了 `$M` 就必须在同块里赋值。
+
+        场景块被设计成“按需复制”，可是复用上一个块的变量时，单独复制就会得到
+        `python3 $M ...` → 找不到文件 → 退出码 2。这类缺陷只能靠结构检查拦住。
+        """
+        for index, block in enumerate(BASH_BLOCK.findall(self.guide), 1):
+            for name in re.findall(r"\$([A-Z][A-Z0-9]*)\b", block):
+                if name in AMBIENT:
+                    continue
+                with self.subTest(block=index, variable=name):
+                    self.assertRegex(
+                        block,
+                        rf"(?m)^\s*{name}=",
+                        f"第 {index} 个 bash 块用了 ${name} 但没在块内赋值：单独复制会失败",
+                    )
 
     def test_exit_codes_and_verdicts_are_documented(self) -> None:
         for token in ("退出码", "same", "missing", "differs", "foreign", "broken"):
