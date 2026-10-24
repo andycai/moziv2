@@ -1430,5 +1430,56 @@ class ReproductionSemanticsTest(GateCase):
         self.assert_reason(payload, "finding-undisposed")
 
 
+class OperatorPrecedenceTest(GateCase):
+    """F7-1/F7-2：`;` 与 `|` 只看最后一段，`||` 的短路会吞掉失败，引号里的竖线不算管道。"""
+
+    REJECTED = (
+        "pytest || true",
+        "python3 -m unittest || true",
+        "grep x f || true",
+        "true || pytest",
+        "pytest; true",
+        "pytest; false",
+        "false || true",
+        "true && true",
+        "test x",
+        "test \"\"",
+        "[ x ]",
+    )
+    ACCEPTED = (
+        "python3 -m unittest",
+        "false || pytest",
+        "pytest && echo ALL_GREEN",
+        "pytest | tee log.txt",
+        "pytest && echo 'PASS|FAIL'",
+        "grep -nE 'a|b' src/app.py && echo FOUND",
+        "test -f src/app.py",
+        "test -x ./run.sh && ./run.sh",
+        "git commit -m 'fix; echo bug'",
+        "bash -c 'true; pytest'",
+        "bash -lc 'echo start && pytest'",
+    )
+
+    def run_command(self, command: str) -> tuple[int, dict[str, Any]]:
+        payload = self.receipt()
+        payload["records"]["A"]["results"][0].update(
+            {"command": command, "exit_code": 0, "evidence": "Ran 322 tests in 50.2s ... OK"}
+        )
+        return self.run_gate(payload)
+
+    def test_masked_failures_are_rejected(self) -> None:
+        for command in self.REJECTED:
+            with self.subTest(command=command):
+                code, parsed = self.run_command(command)
+                self.assertEqual(code, 1, parsed)
+                self.assertEqual(parsed["reason"], "bad-result", parsed)
+
+    def test_honest_commands_are_accepted(self) -> None:
+        for command in self.ACCEPTED:
+            with self.subTest(command=command):
+                code, parsed = self.run_command(command)
+                self.assertEqual(code, 0, parsed)
+
+
 if __name__ == "__main__":
     unittest.main()

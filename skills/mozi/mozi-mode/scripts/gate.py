@@ -66,6 +66,12 @@ HOLLOW_EVIDENCE = {
     "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
+# 恒成功 / 恒失败：`||` 链上「任一恒定成功」就等于整条恒定成功（短路），
+# 所以要把「恒定」再分成成功与失败两类，否则 `true || pytest` 会被漏掉。
+CONSTANT_FAILURE = {"false", "/bin/false", "/usr/bin/false"}
+CONSTANT_SUCCESS = {
+    "true", "/bin/true", "/usr/bin/true", ":", "echo", "printf", "yes",
+}
 # 明确的空转命令：它们对任何代码都给同一个退出码，写进 receipt 连声明都算不上。
 # 这是一份**列举**，不是完整判定——包装（`env true`、`sh -c`）可以绕过，门禁看不到执行，
 # 也无法分辨证据真伪；它的职责是拦住明显空转的写法，不是证明记录未伪造。
@@ -503,13 +509,16 @@ SHELLS = {"sh", "bash", "zsh", "dash"}
 INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
 
 
-def split_commands(command: str) -> list[str]:
-    """按 `;`、`&&`、`||`、`|` 切段，但引号里的分隔符不算。
+def split_commands(command: str) -> tuple[list[str], list[str]]:
+    """切分命令，同时返回每段的连接算符。
 
-    `grep -nE 'a|echo' file`、`git commit -m 'fix; echo bug'` 都是合法命令：
+    返回 `(segments, operators)`：`operators[i]` 是 `segments[i]` 与 `segments[i+1]`
+    之间的算符（`;`、`&&`、`||`、`|`）。引号里的分隔符不算——
+    `grep -nE 'a|echo' file`、`git commit -m 'fix; echo bug'` 都是一条命令，
     不先配对引号就切，会把它们当成复合命令误杀。
     """
     parts: list[str] = []
+    operators: list[str] = []
     current: list[str] = []
     quote = ""
     index = 0
@@ -528,18 +537,30 @@ def split_commands(command: str) -> list[str]:
             continue
         if command.startswith("&&", index) or command.startswith("||", index):
             parts.append("".join(current))
+            operators.append(command[index : index + 2])
             current = []
             index += 2
             continue
         if char in ";|":
             parts.append("".join(current))
+            operators.append(char)
             current = []
             index += 1
             continue
         current.append(char)
         index += 1
     parts.append("".join(current))
-    return [part.strip() for part in parts if part.strip()]
+    segments = [part.strip() for part in parts if part.strip()]
+    # 空白段被丢掉后算符可能对不齐：只保留与保留段相邻的那些
+    kept: list[str] = []
+    part_index = 0
+    for op_index, part in enumerate(parts):
+        if not part.strip():
+            continue
+        if part_index and operators[min(op_index - 1, len(operators) - 1)]:
+            kept.append(operators[min(op_index - 1, len(operators) - 1)])
+        part_index += 1
+    return segments, kept[: len(segments) - 1]
 
 
 def trivial_segment(segment: str) -> bool:
@@ -562,38 +583,86 @@ def trivial_segment(segment: str) -> bool:
         return True
     if head in SHELLS and any(token in ("-c", "-lc", "-ic") for token in rest):
         inner = [token for token in rest if not token.startswith("-")]
-        return any(trivial_segment(part) for part in split_commands(" ".join(inner))) if inner else True
+        return recursive_trivial(" ".join(inner)) if inner else True
     if head in INTERPRETER_EXEC and "-c" in rest:
         # `python3 -c <body>`：body 只是一段常量时与 `true` 等价
         body = rest[rest.index("-c") + 1 :]
         text = " ".join(body).strip("'\"")
         return not text or text in {"pass", "None", "0", "print()"} or text.startswith("raise SystemExit")
     if head in {"test", "[", "!["}:
-        # 只把「拿常量空串做判断」当空转：`test -n ""`、`test -z ''`。
+        # 只把「拿常量判真假」当空转：`test -n ""`、`test -z ''`、`test x`、`[ x ]`。
         # `test -f src/app.py` 真的读仓库文件，不能一并拒掉。
-        operands = [token for token in rest if not token.startswith("-") and token not in ("]",)]
+        operands = [token.strip("'\"") for token in rest if not token.startswith("-") and token != "]"]
         flags = [token for token in rest if token.startswith(("-n", "-z", "-N"))]
-        if flags and all(operand.strip("'\"") == "" for operand in operands):
-            return True
+        if flags:
+            return all(operand == "" for operand in operands)
+        # 没有 -n/-z 时，只有「常量字符串」这种单操作数写法是空转
+        return len(operands) == 1 and not any(
+            rest_index and rest[rest_index - 1].startswith("-") for rest_index in [rest.index(next(
+                token for token in rest if not token.startswith("-") and token != "]"
+            ))] if operands
+        )
     return False
 
 
 def trivial_command(command: str) -> bool:
-    """命令是否明显空转：对任何代码都给同一个退出码，因此证明不了任何判据。
+    """命令是否「对任何代码都给同一个退出码」。
 
-    复合命令按退出状态的来源判断：`a && b`、`a; b` 的结论取决于**每一段都恒定**，
-    而管道取最后一段。`pytest && echo ALL_GREEN` 仍然会因测试失败而失败，
-    `true && true` 才是空转。
+    退出状态从哪来，取决于算符：
+
+    - `a; b` 与 `a | b`：取最后一段；
+    - `a && b`：最后一段决定结论，但前面每段都必须恒定，整条才恒定；
+    - `a || b`：任何一段恒定成功，整条就恒定（`pytest || true` 永远是 0）。
 
     只做枚举与常见包装的归一化。`env true` 能拦住，`bash -c 'exit $RANDOM'` 拦不住——
     门禁不执行命令、也看不到执行，这一点在 GATES.md 与 Agent Note 里如实写明。
     """
-    segments = split_commands(command)
+    segments, operators = split_commands(command)
     if not segments:
         return True
-    if "|" in command and "||" not in command:
+    if operators and operators[-1] in (";", "|"):
+        # 只看最后一段；但前面若有 `|| <恒成功>`，失败已被吞掉
+        if any(
+            op == "||" and constant_outcome(segments[index]) is True
+            for index, op in enumerate(operators[:-1])
+        ):
+            return True
         return trivial_segment(segments[-1])
+    if operators and operators[-1] == "||":
+        # 短路：任一恒成功段都会让整条恒为 0
+        return any(constant_outcome(segment) is True for segment in segments) or all(
+            trivial_segment(segment) for segment in segments
+        )
+    # `&&` 或单段：每段都必须恒定
     return all(trivial_segment(segment) for segment in segments)
+
+
+def constant_outcome(segment: str) -> bool | None:
+    """这一段是否恒定成功（True）/ 恒定失败（False）/ 取决于代码（None）。"""
+    tokens = [token.strip("'\"") for token in segment.split()]
+    index = 0
+    while index < len(tokens) and tokens[index].lower().rsplit("/", 1)[-1] in WRAPPERS:
+        index += 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            index += 1
+    if index >= len(tokens):
+        return True
+    head = tokens[index].lower().rsplit("/", 1)[-1]
+    rest = tokens[index + 1 :]
+    if head in CONSTANT_FAILURE:
+        return False
+    if head in CONSTANT_SUCCESS:
+        return True
+    if head in {"test", "[", "!["}:
+        operands = [token.strip("'\"") for token in rest if not token.startswith("-") and token != "]"]
+        if len(operands) == 1:
+            return bool(operands[0])
+    return None
+
+
+def recursive_trivial(inner: str) -> bool:
+    """`bash -c '...'` 里的整条命令：与顶层同一套规则，不能内层更松或更严。"""
+    return trivial_command(inner)
 
 
 def validate_result(
