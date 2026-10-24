@@ -34,8 +34,6 @@ WORKTREE_VERBS = ("check", "create", "status", "remove")
 COMMAND_LANGS = {"", "bash", "sh", "shell"}
 # 读者环境里本来就有的变量，不需要文档自己赋值
 AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR", "SHELL", "USER"}
-# 摘要行以外，指南还要能把每条前缀对上一条真实命令：见 §10 前缀表。
-PREFIX_ROW = re.compile(r"^\| `([a-z][a-z ()-]*):`")
 
 
 def run_help(*args: str) -> str:
@@ -48,6 +46,23 @@ def run_help(*args: str) -> str:
     if result.returncode != 0:
         raise AssertionError(f"{' '.join(args)} --help 失败：{result.stderr.strip()}")
     return result.stdout + result.stderr
+
+
+def commentless(block: str) -> str:
+    """去掉行内注释，但保留 `#!` 与字符串里的 `#` 之前的赋值判定足够用。
+
+    只处理两种真实写法：整行注释与「空白 + #」开头的行尾注释。
+    """
+    kept: list[str] = []
+    for line in block.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("#"):
+            continue
+        marker = line.find("  #")
+        if marker != -1:
+            line = line[:marker]
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def fenced_blocks(text: str) -> list[tuple[str, str]]:
@@ -128,14 +143,21 @@ class UsageGuideTest(unittest.TestCase):
         场景块被设计成“按需复制”，可是复用上一个块的变量时，单独复制就会得到
         `python3 $M ...` → 找不到文件 → 退出码 2。这类缺陷只能靠结构检查拦住。
 
-        赋值必须是一条独立的赋值语句（行首或 `&&`/`;` 之后的 `NAME=`），藏在注释或
-        `echo` 里的 `M=` 不算——“看起来赋过值”正是这类缺陷难查的原因。
+        赋值必须是一条独立的赋值语句：`NAME=…` 出现在行首、或 `;`/`&&`/`||`/`(` 之后，
+        可带 `export`。藏在注释里的 `M=` 先被剥掉再判，否则注释一行就能把检查骗过去。
+        变量名不区分大小写——`$m` 与 `$M` 一样会让单独复制失败。
         """
         blocks = [body for lang, body in fenced_blocks(self.guide) if lang in COMMAND_LANGS]
         self.assertGreater(len(blocks), 10, f"只抓到 {len(blocks)} 个命令块：围栏解析与文档脱节了")
         for index, block in enumerate(blocks, 1):
-            assignments = set(re.findall(r"(?:^|[;&|]\s*)([A-Z][A-Z0-9_]*)=", block, re.M))
-            for name in re.findall(r"\$\{?([A-Z][A-Z0-9_]*)", block):
+            code = commentless(block)
+            assignments = {
+                match.group(1)
+                for match in re.finditer(
+                    r"(?:^|[;&|]\s*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=", code, re.M
+                )
+            }
+            for name in re.findall(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)", code):
                 if name in AMBIENT or name in assignments:
                     continue
                 with self.subTest(block=index, variable=name):
@@ -181,10 +203,14 @@ class UsageGuideTest(unittest.TestCase):
         drill = REPO / "tests/usage_drill.py"
         self.assertTrue(drill.is_file(), "缺少 tests/usage_drill.py：示例没有复跑装置")
         workflow = (REPO / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        # 先剥注释：把 step 注释掉、只把文件名留在 `# run:` 里，是最省事的绕过方式。
+        active = "\n".join(
+            line for line in workflow.splitlines() if not line.lstrip().startswith("#")
+        )
         self.assertIn(
             "usage_drill.py",
-            workflow,
-            "CI 没有运行 tests/usage_drill.py：文档里的数字就没有执行者",
+            active,
+            "CI 没有（有效地）运行 tests/usage_drill.py：把 step 注释掉等于没跑",
         )
 
     def test_exit_codes_and_verdicts_are_documented(self) -> None:

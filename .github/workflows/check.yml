@@ -12,9 +12,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
+      - name: 版本
+        run: |
+          python3 --version
+          python3 -c 'import json; print("mozi", json.load(open("manifest.json"))["version"])'
       - name: 知识层自检
         run: python3 docs/mozi/scripts/check.py
       - name: 发布器、自检器与发布面测试
         run: python3 -m unittest discover -s tests -v
       - name: 使用指南示例复跑
+        timeout-minutes: 5
         run: python3 tests/usage_drill.py

@@ -400,7 +400,7 @@ python3 mozi.py migrate -t <目标> --from <x.y.z> --to <x.y.z> --dry-run
 
 | 参数 | 含义 |
 | --- | --- |
-| `--from` | 目标当前版本 |
+| `--from` | 目标当前版本；下面的示例假定目标是 `4.2.0`，你自己的项目填自己的当前版本 |
 | `--to` | 必须等于 `manifest.json` 的 `version`：本 checkout 只能预览到自己的版本 |
 | `--dry-run` | **必填**；不带直接退出 2（当前只做预览，不改写文件） |
 
@@ -677,11 +677,13 @@ python3 docs/mozi/scripts/check.py --project-root /path/to/project
 
 ```text
 $ python3 docs/mozi/scripts/check.py
-FAIL [links] docs/mozi/local/MEMORY.md:17 -> missing.md
-FAIL [lessons] docs/mozi/local/LESSONS.md:28 条目不符合格式：- [YYYY-MM-DD｜来源] **标题：** 现象 -> 做法 ｜ 执行者: <check|test|type|doc|无>
-check: 2 项违规（通过 64 项）
+FAIL [links] docs/mozi/local/MEMORY.md:… -> missing.md
+FAIL [lessons] docs/mozi/local/LESSONS.md:… 条目不符合格式：- [YYYY-MM-DD｜来源] **标题：** 现象 -> 做法 ｜ 执行者: <check|test|type|doc|无>
+check: 2 项违规（通过 … 项）
 # 退出码 1
 ```
+
+行号与「通过」项数刻意留成省略号：它们随文件内容与知识层规模变化，写死就一定会过期。稳定的部分（`FAIL [项]` 前缀、原因文案、`2 项违规`）由 `tests/usage_drill.py` 逐字核对。
 
 管辖边界：它只判目标上 `docs/mozi/` 这棵树。目标项目自己的 `skills/`、`manifest.json`、根 `AGENTS.md` 不归它判（那些由 `status`/`doctor` 与本仓库的测试判）。
 
@@ -871,7 +873,7 @@ python3 tests/usage_drill.py                  # 本文示例的端到端复跑
 
 本仓库 CI（`.github/workflows/check.yml`）跑前四条中的 `check.py` 与 `unittest`。`tests/test_usage_guide.py` 把本文与本仓库的 CLI 钉在一起：`mozi.py`、`check.py`、`gate.py`、`worktree.py` 的每个子命令与选项、每个 profile、每个 playbook 都必须在本文出现，缺一个就失败。
 
-目标项目侧只需要：
+目标项目侧只需要（前提：`.agents/` 已接入过——它是本地目录、通常不进 Git，新 clone 上 `status`/`doctor` 会如实报「全部 missing」）：
 
 ```bash
 python3 docs/mozi/scripts/check.py            # 知识层形态
