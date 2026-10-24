@@ -245,16 +245,24 @@ done: 拷贝 0 项，跳过 10 项，seeded 跳过 8 项（其中上游模板已
 
 `stale:` 的准确含义：**目标副本与当前上游模板（剪掉 `seed:cut` 块之后的文本）不同**。本地改过、或上游模板演进了，都会触发它；`copy` 两种情况都不动手，这就是唯一的演进信号。
 
-要重装 seeded 模板（**丢弃本地改动**；下令前把目标的 `.mozi/handoff/` 删掉过、两个 managed 文件也改过，所以同时出现 `create:` 与两种计数）：
+要重装 seeded 模板（**丢弃本地改动**）。这个例子的现场：`handoff/` 与 `local/LESSONS.md` 被删过，`AGENTS.md`（managed）与 `local/USER.md`（seeded）被改过：
 
 ```text
 $ python3 mozi.py copy -t .agents --seeded=overwrite
 create: <目标>/.agents/.mozi/handoff
+overwrite: <墨子>/docs/mozi/AGENTS.md -> <目标>/.agents/docs/mozi/AGENTS.md
 overwrite: <墨子>/AGENTS.md -> <目标>/.agents/AGENTS.md
+overwrite: <墨子>/CLAUDE.md -> <目标>/.agents/CLAUDE.md
 overwrite: <墨子>/docs/mozi/local/USER.md -> <目标>/.agents/docs/mozi/local/USER.md
-...
-done: 拷贝 10 项，跳过 7 项，覆盖 9 项，创建目录 1 项
+overwrite: <墨子>/docs/mozi/local/ARCHITECTURE.md -> <目标>/.agents/docs/mozi/local/ARCHITECTURE.md
+overwrite: <墨子>/docs/mozi/local/MEMORY.md -> <目标>/.agents/docs/mozi/local/MEMORY.md
+copy: <墨子>/docs/mozi/local/LESSONS.md -> <目标>/.agents/docs/mozi/local/LESSONS.md
+overwrite: <墨子>/docs/mozi/local/UNITY-GUIDE.md -> <目标>/.agents/docs/mozi/local/UNITY-GUIDE.md
+overwrite: <墨子>/docs/mozi/local/SKYNET-GUIDE.md -> <目标>/.agents/docs/mozi/local/SKYNET-GUIDE.md
+done: 拷贝 9 项，跳过 8 项，覆盖 8 项，创建目录 1 项
 ```
+
+对数：`拷贝 9` = 1 个 managed（`AGENTS.md` 内容不同）+ 8 个 seeded（其中 `LESSONS.md` 是被删掉的，所以走 `copy:` 而不是 `overwrite:`）；`覆盖 8` 只算“原本已存在而被重写”的；`跳过 8` = 7 个 managed 内容一致 + 1 个已存在的目录。这一节的所有数都能用同样的现场复现。
 
 要拦下 managed 覆盖（比如你要先手工合并）：
 
@@ -431,7 +439,8 @@ $ python3 mozi.py migrate -t .agents --from 4.4.0 --to 4.3.0 --dry-run
 error: --from 不能高于 --to                                          # 退出码 2
 
 $ python3 mozi.py migrate -t .agents --from 4.3.0 --to 4.3.0 --dry-run
-done: 无需迁移（--from 与 --to 都是 4.3.0）                            # 退出码 0
+done: 无需迁移（--from 与 --to 都是 4.3.0）
+# 退出码 0
 ```
 
 `--from` 低于 `min_compatible` 时退出 1，并列进 `manual:`：

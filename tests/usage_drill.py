@@ -9,9 +9,13 @@ python3 tests/usage_drill.py --keep     # 保留临时目录，便于人工核�
 ```
 
 覆盖：core 接入 → 幂等复跑 → managed 漂移与覆盖 → seeded 本地改动只报 `stale:` →
-`--seeded=overwrite` 重装 → 删文件后补回 → 技能缺失后按 profile 补回 → profile 切换与
-裁剪 → retired 残留清理 → `migrate` 预览与三条用法错误 → `status --format json` 可消费 →
+文档里 `--seeded=overwrite` 那一节的现场复现（删 handoff 与 LESSONS、改 AGENTS 与 USER，
+摘要必须逐字对上）→ 删文件后补回 → 技能缺失后按 profile 补回 → profile 切换与裁剪 →
+retired 残留清理 → `migrate` 预览与三条用法错误 → `status --format json` 可消费 →
 `unlink` 只回收自己的链接。
+
+文档里写的每个 `done:` 摘要都必须出现在本脚本的真实输出里：数字写错就是文档在撒谎，
+而这个装置是唯一能发现它的地方。
 """
 
 from __future__ import annotations
@@ -27,8 +31,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 MOZI = REPO / "mozi.py"
 GUIDE = REPO / "USAGE.md"
+GUIDE_LINES = {line.strip() for line in GUIDE.read_text(encoding="utf-8").splitlines()}
 
 steps: list[tuple[str, bool, str]] = []
+summaries: list[str] = []
 
 
 def run(*args: str, expect: int = 0, label: str = "") -> subprocess.CompletedProcess[str]:
@@ -48,16 +54,41 @@ def check(label: str, condition: bool, detail: str = "") -> None:
 
 
 def summary_line(output: str) -> str:
-    """取输出里最后一行 `done:`：它是本例唯一能直接对账的数。"""
+    """输出里最后一行 `done:`：它是本例唯一能直接对账的数。"""
     for line in reversed(output.splitlines()):
         if line.startswith("done:"):
-            return line
+            return line.strip()
     return ""
 
 
-def guide_quotes(line: str) -> bool:
-    """文档是否逐字引用了这行摘要。数字写了就得真，否则文档就是另一种谎话。"""
-    return line.strip() in GUIDE.read_text(encoding="utf-8")
+def record(output: str) -> None:
+    """记下这次真实产生的摘要行，最后统一与文档对账。"""
+    line = summary_line(output)
+    if line:
+        summaries.append(line)
+
+
+def check_all_numbers() -> None:
+    """文档里出现的每条 `done:` 摘要都必须被本脚本真实跑到过，且逐字一致。
+
+    只查「文档里出现过这一行」不够：一个被四处复制的旧数字也能通过。反向查——文档
+    写了哪条摘要，就必须有一条实测摘要与它完全相同——才拦得住抄错的计数。
+    """
+    # 只查「文档 → 实测」这一个方向：文档写了什么数字，就必须有一次实测与它逐字相同。
+    # 反方向不查——本脚本会跑一些文档没有引用的中间状态（例如本地改过 seeded 之后的
+    # copy），它们出现的额外计数不是缺陷，强行要求文档收录只会逼着文档贴流水账。
+    # 占位行（`拷贝 N 项`、带 `…` 的说明句）不是断言，跳过。
+    documented = sorted(
+        line
+        for line in GUIDE_LINES
+        if line.startswith("done:") and "_" not in line and " N 项" not in line and "M 项" not in line and "…" not in line
+    )
+    missing = [line for line in documented if line not in summaries]
+    check(
+        f"计数对账：文档的每条 done: 摘要都有实测输出与它逐字相同（共 {len(documented)} 条）",
+        not missing,
+        "；".join(missing[:3]),
+    )
 
 
 def main() -> int:
@@ -71,72 +102,71 @@ def main() -> int:
         print(f"临时目录：{work}")
         # 1 core 接入
         run("link", "-t", str(target), "--profile", "core", label="接入：link core")
-        first_copy = run("copy", "-t", str(target), label="接入：copy")
+        record(run("copy", "-t", str(target), label="接入：copy").stdout)
         run("status", "-t", str(target), label="接入：status 干净")
         run("doctor", "-t", str(target), label="接入：doctor 通过")
         # 2 幂等
-        second_copy = run("copy", "-t", str(target), label="幂等：第二次 copy 全跳过")
-        check(
-            "计数对账：首次 copy 的摘要与文档一致",
-            guide_quotes(summary_line(first_copy.stdout)),
-            summary_line(first_copy.stdout),
-        )
-        check(
-            "计数对账：第二次 copy 的摘要与文档一致",
-            guide_quotes(summary_line(second_copy.stdout)),
-            summary_line(second_copy.stdout),
-        )
+        record(run("copy", "-t", str(target), label="幂等：第二次 copy 全跳过").stdout)
+        # 3 managed 漂移
         (target / "docs/mozi/AGENTS.md").write_text("# 本地改动\n", encoding="utf-8")
         run("status", "-t", str(target), expect=1, label="漂移：managed 改动被报 differs")
-        run("copy", "-t", str(target), label="漂移：copy 覆盖 managed")
+        record(run("copy", "-t", str(target), label="漂移：copy 覆盖 managed").stdout)
         run("status", "-t", str(target), label="漂移：复验回到干净")
         # 4 seeded 本地改动
         user = target / "docs/mozi/local/USER.md"
         user.write_text(user.read_text(encoding="utf-8") + "\n我的偏好\n", encoding="utf-8")
         run("status", "-t", str(target), label="seeded：本地改动不算漂移")
         stale = run("copy", "-t", str(target), label="seeded：copy 报 stale 但不动手")
+        record(stale.stdout)
         check("seeded：输出含 stale:", "stale:" in stale.stdout)
+        check("seeded：本地内容仍在", "我的偏好" in user.read_text(encoding="utf-8"))
+        # 5 文档里 --seeded=overwrite 那一节的现场复现（独立目标，逐字照做）
+        scene = work / "scene" / ".agents"
+        run("copy", "-t", str(scene), label="现场：先建出干净目标")
+        shutil.rmtree(scene / ".mozi/handoff")
+        (scene / "docs/mozi/local/LESSONS.md").unlink()
+        (scene / "docs/mozi/AGENTS.md").write_text("# edit1\n", encoding="utf-8")
+        (scene / "docs/mozi/local/USER.md").write_text("# edit2\n", encoding="utf-8")
+        relink = run("copy", "-t", str(scene), "--seeded=overwrite", label="现场：seeded 重装")
+        record(relink.stdout)
         check(
-            "计数对账：stale 那次的摘要与文档一致",
-            guide_quotes(summary_line(stale.stdout)),
-            summary_line(stale.stdout),
+            "现场：本地改动被丢弃（文档承诺「丢弃本地改动」）",
+            "edit1" not in (scene / "docs/mozi/AGENTS.md").read_text(encoding="utf-8")
+            and "edit2" not in (scene / "docs/mozi/local/USER.md").read_text(encoding="utf-8"),
         )
-        run("copy", "-t", str(target), "--seeded=overwrite", label="seeded：重装模板")
-        check("seeded：重装后本地内容被丢弃", "我的偏好" not in user.read_text(encoding="utf-8"))
         check(
             "seed:cut：目标模板不含上游专有块",
-            "seed:cut" not in (target / "AGENTS.md").read_text(encoding="utf-8")
-            and "seed:cut" not in user.read_text(encoding="utf-8"),
+            "seed:cut" not in (scene / "AGENTS.md").read_text(encoding="utf-8")
+            and "seed:cut" not in (scene / "docs/mozi/local/USER.md").read_text(encoding="utf-8"),
         )
-        # 5 文件被删
+        # 6 文件被删
         (target / "docs/mozi/scripts/check.py").unlink()
         run("status", "-t", str(target), expect=1, label="删除：check.py 缺失被报 missing")
-        run("copy", "-t", str(target), label="删除：copy 补回")
+        record(run("copy", "-t", str(target), label="删除：copy 补回").stdout)
         run("status", "-t", str(target), label="删除：复验干净")
-        # 6 技能缺失与 profile
+        # 7 技能缺失与 profile
         (target / "skills/mozi-mode").unlink()
         run("status", "-t", str(target), expect=1, label="技能：缺失被报 missing")
-        run("link", "-t", str(target), "--profile", "core", label="技能：link 按 profile 补回")
+        record(run("link", "-t", str(target), "--profile", "core", label="技能：link 按 profile 补回").stdout)
         run("status", "-t", str(target), label="技能：复验干净")
-        run("link", "-t", str(target), "--profile", "unity", label="profile：切到 unity")
+        record(run("link", "-t", str(target), "--profile", "unity", label="profile：切到 unity").stdout)
         run("status", "-t", str(target), label="profile：unity 一致")
         pruned = run("link", "-t", str(target), "--profile", "core", label="profile：切回 core 并裁剪")
+        record(pruned.stdout)
         check("profile：提示 unlink (not in profile)", "unlink (not in profile)" in pruned.stdout)
-        check(
-            "计数对账：profile 裁剪的摘要与文档一致",
-            guide_quotes(summary_line(pruned.stdout)),
-            summary_line(pruned.stdout),
-        )
-        # 7 retired 残留
+        # 8 retired 残留
         residue = target / "docs/mozi/MEMORY.md"
         residue.write_text("# 旧位置\n", encoding="utf-8")
         run("status", "-t", str(target), expect=1, label="retired：残留被报错")
         removed = run("copy", "-t", str(target), label="retired：copy 清理")
+        record(removed.stdout)
         check("retired：输出含 remove:", "remove:" in removed.stdout and not residue.exists())
-        # 8 migrate（--to 从清单读，避免与发布版本脱节）
+        # 9 migrate（--to 从清单读，避免与发布版本脱节）
         version = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))["version"]
-        preview = run("migrate", "-t", str(target), "--from", "4.2.0", "--to", version, "--dry-run",
-                      label="migrate：预览")
+        preview = run(
+            "migrate", "-t", str(target), "--from", "4.2.0", "--to", version, "--dry-run",
+            label="migrate：预览",
+        )
         check("migrate：预览输出含 migrate: 摘要", "migrate:" in preview.stdout)
         run("migrate", "-t", str(target), "--from", "4.2.0", "--to", version, expect=2,
             label="migrate：缺 --dry-run 退出 2")
@@ -144,7 +174,13 @@ def main() -> int:
             label="migrate：--to 不等于当前版本退出 2")
         run("migrate", "-t", str(target), "--from", "9.9.9", "--to", version, "--dry-run", expect=2,
             label="migrate：--from 高于 --to 退出 2")
-        # 9 json 可消费
+        run("migrate", "-t", str(target), "--from", "2.0.0", "--to", version, "--dry-run", expect=1,
+            label="migrate：低于 min_compatible 退出 1")
+        record(
+            run("migrate", "-t", str(target), "--from", version, "--to", version, "--dry-run",
+                label="migrate：同版本无需迁移").stdout
+        )
+        # 10 json 可消费
         payload = run("status", "-t", str(target), "--format", "json", label="json：status 可解析")
         try:
             data = json.loads(payload.stdout)
@@ -155,14 +191,15 @@ def main() -> int:
             all(key in data for key in ("ok", "exit_code", "counts", "skills", "knowledge")),
             ", ".join(sorted(data)),
         )
-        # 10 unlink
-        run("unlink", "-t", str(target), label="unlink：回收链接")
-        check(
-            "unlink：技能链接已清空",
-            not any((target / "skills").glob("mozi-*")),
-        )
+        # 11 unlink（先放一个第三方链接，验证它被保留而不是被删）
+        (target / "skills" / "other-tool").symlink_to(tempfile.gettempdir())
+        record(run("unlink", "-t", str(target), label="unlink：回收链接").stdout)
+        check("unlink：第三方链接仍在", (target / "skills" / "other-tool").is_symlink())
+        check("unlink：本 checkout 的链接已清空", not any((target / "skills").glob("mozi-*")))
         run("unlink", "-t", str(target), label="unlink：重复调用无副作用")
         run("status", "-t", str(target), expect=1, label="unlink 后 status 报技能缺失")
+        # 12 文档数字对账
+        check_all_numbers()
     finally:
         if args.keep:
             print(f"保留现场：{work}")
@@ -173,7 +210,7 @@ def main() -> int:
     print(f"\n结论：{'通过' if not failed else f'失败 {len(failed)} 步'}（共 {len(steps)} 步）")
     print("证据等级：实测")
     print(f"证据：python3 tests/usage_drill.py；临时目录 {work}")
-    print("剩余不确定性：真实项目的构建与测试不在本脚本内；本脚本只跑发布器与目标树")
+    print("剩余不确定性：真实项目的构建与测试不在本脚本内；文档里未被本脚本跑到的示例（历史版本迁移、gate/worktree 的失败分支）仍靠人工复核")
     return 0 if not failed else 1
 
 

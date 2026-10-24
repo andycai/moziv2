@@ -4,7 +4,10 @@
 操作就会撞墙。这里把「完整接口」变成可执行判据——四个入口脚本的每个子命令与每个选项都必须
 在指南里出现；反过来，指南里出现的每个 `--选项` 也必须是真实存在的，避免文档自己发明开关。
 
-只判字符串覆盖，不判解释是否正确：语义要靠人复审，格式靠这道闸门。
+还有第三类：指南声称「每个块都能单独复制执行」，但复用上一个块的 shell 变量时单独复制就会
+失败。`test_every_command_block_defines_the_variables_it_uses` 把这条承诺变成结构检查。
+
+只判字符串覆盖与形状，不判解释是否正确：语义与数字要靠 `tests/usage_drill.py` 与人复审。
 """
 
 from __future__ import annotations
@@ -26,9 +29,13 @@ WORKTREE = REPO / "skills/mozi/mozi-mode/scripts/worktree.py"
 OPTION = re.compile(r"--[a-z0-9][a-z0-9-]*")
 MOZI_VERBS = ("doctor", "status", "link", "copy", "migrate", "unlink")
 WORKTREE_VERBS = ("check", "create", "status", "remove")
-BASH_BLOCK = re.compile(r"```bash\n(.*?)```", re.S)
+# 会被读者整块复制执行的块：bash/sh/shell 语言标记与无语言围栏（GitHub 也按脚本读）。
+# `text`/`json`/`yaml` 是输出与配置样例，不在此列。
+COMMAND_LANGS = {"", "bash", "sh", "shell"}
 # 读者环境里本来就有的变量，不需要文档自己赋值
-AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR"}
+AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR", "SHELL", "USER"}
+# 摘要行以外，指南还要能把每条前缀对上一条真实命令：见 §10 前缀表。
+PREFIX_ROW = re.compile(r"^\| `([a-z][a-z ()-]*):`")
 
 
 def run_help(*args: str) -> str:
@@ -41,6 +48,28 @@ def run_help(*args: str) -> str:
     if result.returncode != 0:
         raise AssertionError(f"{' '.join(args)} --help 失败：{result.stderr.strip()}")
     return result.stdout + result.stderr
+
+
+def fenced_blocks(text: str) -> list[tuple[str, str]]:
+    """逐行扫围栏，返回 [(语言标记, 块内文本)]。
+
+    正则在这里不可靠：非贪婪的 `` ```(?:bash)?\n`` 也会从**结束**围栏开始匹配，把两块之间
+    的正文当成一个块。围栏是行级的，就按行解析。
+    """
+    blocks: list[tuple[str, str]] = []
+    lang: str | None = None
+    body: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("```"):
+            if lang is None:
+                lang, body = line[3:].strip(), []
+            else:
+                blocks.append((lang, "\n".join(body)))
+                lang = None
+            continue
+        if lang is not None:
+            body.append(line)
+    return blocks
 
 
 def documented_options() -> set[str]:
@@ -93,22 +122,70 @@ class UsageGuideTest(unittest.TestCase):
             with self.subTest(playbook=book.stem):
                 self.assertIn(f"`{book.stem}`", self.guide)
 
-    def test_every_bash_block_defines_the_variables_it_uses(self) -> None:
-        """每个 bash 块都能单独复制执行：用了 `$M` 就必须在同块里赋值。
+    def test_every_command_block_defines_the_variables_it_uses(self) -> None:
+        """每个命令块都能单独复制执行：用了 `$M` 就必须在同块里赋值。
 
         场景块被设计成“按需复制”，可是复用上一个块的变量时，单独复制就会得到
         `python3 $M ...` → 找不到文件 → 退出码 2。这类缺陷只能靠结构检查拦住。
+
+        赋值必须是一条独立的赋值语句（行首或 `&&`/`;` 之后的 `NAME=`），藏在注释或
+        `echo` 里的 `M=` 不算——“看起来赋过值”正是这类缺陷难查的原因。
         """
-        for index, block in enumerate(BASH_BLOCK.findall(self.guide), 1):
-            for name in re.findall(r"\$([A-Z][A-Z0-9]*)\b", block):
-                if name in AMBIENT:
+        blocks = [body for lang, body in fenced_blocks(self.guide) if lang in COMMAND_LANGS]
+        self.assertGreater(len(blocks), 10, f"只抓到 {len(blocks)} 个命令块：围栏解析与文档脱节了")
+        for index, block in enumerate(blocks, 1):
+            assignments = set(re.findall(r"(?:^|[;&|]\s*)([A-Z][A-Z0-9_]*)=", block, re.M))
+            for name in re.findall(r"\$\{?([A-Z][A-Z0-9_]*)", block):
+                if name in AMBIENT or name in assignments:
                     continue
                 with self.subTest(block=index, variable=name):
-                    self.assertRegex(
-                        block,
-                        rf"(?m)^\s*{name}=",
-                        f"第 {index} 个 bash 块用了 ${name} 但没在块内赋值：单独复制会失败",
-                    )
+                    self.fail(f"第 {index} 个命令块用了 ${name} 但没在块内赋值：单独复制会失败")
+
+    def test_every_fence_declares_a_language(self) -> None:
+        """围栏必须写语言：不写就既不知道能不能复制执行，也不知道该不该高亮。"""
+        bare = [body.splitlines()[0][:40] for lang, body in fenced_blocks(self.guide) if not lang]
+        self.assertEqual(bare, [], f"有 {len(bare)} 个围栏没写语言，例如：{bare[:2]}")
+
+    def test_prefix_table_names_the_command_behind_every_prefix(self) -> None:
+        """§10 前缀表的每一行都必须指明产生它的命令。
+
+        前缀表是读者排障时的第一站：看到 `stale:` 要知道去找 `copy`，看到 `manual:` 要知道
+        归 `migrate`。行还在、命令列丢了，表就只是一堆符号。
+        """
+        section = self.guide.split("## 10 速查表", 1)
+        self.assertEqual(len(section), 2, "缺少「## 10 速查表」一节")
+        table = section[1].split("`status` 状态", 1)[0]
+        rows = [
+            line for line in table.splitlines()
+            if line.startswith("| `") and not line.startswith("| ---")
+        ]
+        self.assertGreater(len(rows), 8, f"前缀表只解析出 {len(rows)} 行：格式变了")
+        for line in rows:
+            with self.subTest(row=line[:24]):
+                self.assertRegex(
+                    line,
+                    r"^\| [^|]+\|\s*(?:`?(?:link|unlink|copy|migrate|status|doctor|全部写命令|全部)`?"
+                    r"\s*/\s*)*`?(?:link|unlink|copy|migrate|status|doctor|全部写命令|全部)`?\s*\|",
+                    f"前缀表这一行没指明产生它的命令：{line[:60]}",
+                )
+        for prefix in ("seed", "preserve", "mkdir", "manual"):
+            with self.subTest(prefix=prefix):
+                self.assertIn(f"`{prefix}:`", table, f"前缀表缺少 migrate 的 {prefix}: 行")
+
+    def test_documented_examples_are_rerun_by_a_gated_drill(self) -> None:
+        """文档里的示例必须由一条**门禁里会跑**的命令复验，而不是靠人记得跑。
+
+        一份写了数字的示例，只靠「作者当时跑过」就等于没有执行者：下一个改 `copy`
+        计数的人不会去读 700 行文档。这里钉住两件事——装置存在，且 CI 调用它。
+        """
+        drill = REPO / "tests/usage_drill.py"
+        self.assertTrue(drill.is_file(), "缺少 tests/usage_drill.py：示例没有复跑装置")
+        workflow = (REPO / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "usage_drill.py",
+            workflow,
+            "CI 没有运行 tests/usage_drill.py：文档里的数字就没有执行者",
+        )
 
     def test_exit_codes_and_verdicts_are_documented(self) -> None:
         for token in ("退出码", "same", "missing", "differs", "foreign", "broken"):

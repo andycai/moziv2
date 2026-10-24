@@ -16,3 +16,5 @@ jobs:
         run: python3 docs/mozi/scripts/check.py
       - name: 发布器、自检器与发布面测试
         run: python3 -m unittest discover -s tests -v
+      - name: 使用指南示例复跑
+        run: python3 tests/usage_drill.py
