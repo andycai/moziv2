@@ -66,19 +66,6 @@ HOLLOW_EVIDENCE = {
     "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
-# 恒成功 / 恒失败：`||` 链上「任一恒定成功」就等于整条恒定成功（短路），
-# 所以要把「恒定」再分成成功与失败两类，否则 `true || pytest` 会被漏掉。
-CONSTANT_FAILURE = {"false", "/bin/false", "/usr/bin/false"}
-CONSTANT_SUCCESS = {
-    "true", "/bin/true", "/usr/bin/true", ":", "echo", "printf", "yes",
-}
-# 明确的空转命令：它们对任何代码都给同一个退出码，写进 receipt 连声明都算不上。
-# 这是一份**列举**，不是完整判定——包装（`env true`、`sh -c`）可以绕过，门禁看不到执行，
-# 也无法分辨证据真伪；它的职责是拦住明显空转的写法，不是证明记录未伪造。
-TRIVIAL_COMMANDS = {
-    "true", "false", ":", "/bin/true", "/usr/bin/true", "/bin/false", "/usr/bin/false",
-    "echo", "printf", "yes", "sleep",
-}
 # 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
 EXPECTS = ("success", "failure")
 
@@ -513,7 +500,6 @@ CONSTANT_HEADS = {
 }
 # 这些命令的输出与代码无关，只在 args 明显是常量时算空转
 CONSTANT_OUTPUT = {"echo", "printf", "yes"}
-OPERATORS = ("&&", "||", ";", "|", "&")
 
 
 def split_commands(command: str) -> tuple[list[str], list[str]]:
@@ -579,12 +565,22 @@ def bare_constant(segment: str) -> bool:
         return True
     index = 0
     while index < len(tokens) and tokens[index].lower().rsplit("/", 1)[-1] in WRAPPERS:
+        wrapper = tokens[index].lower().rsplit("/", 1)[-1]
         index += 1
-        while index < len(tokens) and tokens[index].startswith("-"):
-            value = tokens[index]
+        while index < len(tokens):
+            token = tokens[index]
+            if token.startswith("-") is False and "=" not in token:
+                break
             index += 1
-            # `env -u NAME`、`sudo -u USER`：选项后跟一个值
-            if value in {"-u", "--user", "-n", "--adjustment", "-C"} and index < len(tokens):
+            # 只有这些 wrapper 的选项会吃掉一个值；`sudo -n` 的 -n 是无值开关。
+            takes_value = {
+                "env": {"-u", "--unset", "-C", "--chdir"},
+                "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from"},
+                "xargs": {"-n", "--max-args", "-I", "--replace", "-P", "--max-procs"},
+                "nice": {"-n", "--adjustment"},
+                "stdbuf": {"-i", "-o", "-e"},
+            }.get(wrapper, set())
+            if token in takes_value and index < len(tokens):
                 index += 1
     if index >= len(tokens):
         return True
@@ -607,13 +603,17 @@ def bare_constant(segment: str) -> bool:
         return bare_constant(inner_segments[0])
     if head in INTERPRETER_EXEC and "-c" in rest:
         body = " ".join(rest[rest.index("-c") + 1 :]).strip("'\"")
-        return not body or body in {"pass", "None", "0", "print()"} or body.startswith("raise SystemExit")
+        # 只认「什么也没做」的常量体：`raise SystemExit(pytest.main())` 真的跑测试，不判
+        return not body or body in {"pass", "None", "0", "print()"} or body == "raise SystemExit"
     if head in {"test", "[", "!["}:
+        if any(token.startswith(("-f", "-d", "-e", "-r", "-w", "-x", "-s", "-L", "-f")) for token in rest):
+            return False  # 读文件系统，不是常量判断
         operands = [token.strip("'\"") for token in rest if not token.startswith("-") and token != "]"]
         flags = [token for token in rest if token.startswith(("-n", "-z", "-N"))]
         if flags:
-            return all(operand == "" for operand in operands)
-        return len(operands) == 1 and operands[0] in {"", "x"}
+            return operands and all(operand == "" for operand in operands)
+        # 裸 `test` / `test ""`：没有操作数或操作数是空串，结论与仓库无关
+        return not operands or all(operand == "" for operand in operands)
     return False
 
 
@@ -671,7 +671,8 @@ def check_evidence_shape(item: dict[str, Any], where: str, reason_prefix: str, o
         if trivial_command(command):
             raise Refused(
                 f"{reason_prefix}bad-result",
-                f"{where} 用的是空转命令 {command!r}：它对任何代码都给同一个退出码，证明不了判据",
+                f"{where} 用的是裸常量命令 {command!r}：它不涉及仓库内容，证明不了判据"
+                "（只判没有算符的单条命令；复合命令不判）",
             )
         expect = item.get("expect", "success")
         if expect not in EXPECTS:
