@@ -789,6 +789,20 @@ class RepoManifestTest(unittest.TestCase):
         self.assertEqual(manifest.profiles["engineering"], ["mozi-mode", "mozi-improve"])
         for profile in ("unity", "skynet"):
             self.assertIn("mozi-mode", manifest.profiles[profile])
+        # Unity 项目默认也拿代码库改进技能（见 2026-10-25 的 profile 记录）；skynet 暂不扩散。
+        self.assertEqual(manifest.profiles["unity"], [
+            "mozi-mode",
+            "mozi-improve",
+            "unity-mode",
+            "unity-cli",
+            "unity-pipeline",
+            "ui-ugui",
+            "pdf",
+            "docx",
+            "xlsx",
+            "pptx",
+        ])
+        self.assertNotIn("mozi-improve", manifest.profiles["skynet"])
         self.assertEqual(set(manifest.profiles["all"]), set(sources))
 
     def test_real_manifest_declares_runtime_directories(self) -> None:

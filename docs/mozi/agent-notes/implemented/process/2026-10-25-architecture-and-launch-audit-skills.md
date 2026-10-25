@@ -30,7 +30,7 @@ Status: implemented
 
 **把两个技能放进 `core`。** 落选。`core` 的语义是「最小接入」，加两个审计技能会让每个目标默认多出两份长文档与两次可能的审计流程；需要的人用 `--profile engineering` 显式选择。
 
-**只放进 `all`，不设 `engineering`。** 落选。使用 `core`、`unity`、`skynet` 的项目拿不到两个技能，只能用 `all` 把 vendored 的 Unity/Office 技能一起拉进来；独立 profile 让「要审计但不要游戏与文档技能」成为可表达的状态。
+**只放进 `all`，不设 `engineering`。** 落选。使用 `core`、`unity`、`skynet` 的项目拿不到两个技能，只能用 `all` 把 vendored 的 Unity/Office 技能一起拉进来；独立 profile 让「要审计但不要游戏与文档技能」成为可表达的状态。（`unity` 已于同日纳入改进技能，见[Unity profile 纳入 mozi-improve](2026-10-25-unity-profile-carries-improve.md)。）
 
 ## 后果
 

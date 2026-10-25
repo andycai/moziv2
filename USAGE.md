@@ -146,6 +146,7 @@ python3 mozi.py link -t <目标> [--profile core|engineering|unity|skynet|all] [
 
 ```text
 $ python3 mozi.py link -t .agents --profile unity
+link: <目标>/.agents/skills/mozi-improve -> <墨子>/skills/mozi/mozi-improve
 link: <目标>/.agents/skills/unity-mode -> <墨子>/skills/mozi/unity-mode
 link: <目标>/.agents/skills/unity-cli -> <墨子>/skills/unity/unity-cli
 link: <目标>/.agents/skills/unity-pipeline -> <墨子>/skills/unity/unity-pipeline
@@ -154,7 +155,7 @@ link: <目标>/.agents/skills/pdf -> <墨子>/skills/office/pdf
 link: <目标>/.agents/skills/docx -> <墨子>/skills/office/docx
 link: <目标>/.agents/skills/xlsx -> <墨子>/skills/office/xlsx
 link: <目标>/.agents/skills/pptx -> <墨子>/skills/office/pptx
-done: 链接 8 项，跳过 1 项
+done: 链接 9 项，跳过 1 项
 ```
 
 从 `unity` 换回 `core` 时，profile 外的链接被清掉：
@@ -162,6 +163,7 @@ done: 链接 8 项，跳过 1 项
 ```text
 $ python3 mozi.py link -t .agents --profile core
 unlink (not in profile): <目标>/.agents/skills/docx
+unlink (not in profile): <目标>/.agents/skills/mozi-improve
 unlink (not in profile): <目标>/.agents/skills/pdf
 unlink (not in profile): <目标>/.agents/skills/pptx
 unlink (not in profile): <目标>/.agents/skills/ui-ugui
@@ -169,7 +171,7 @@ unlink (not in profile): <目标>/.agents/skills/unity-cli
 unlink (not in profile): <目标>/.agents/skills/unity-mode
 unlink (not in profile): <目标>/.agents/skills/unity-pipeline
 unlink (not in profile): <目标>/.agents/skills/xlsx
-done: 链接 0 项，跳过 1 项，清理 profile 外链接 8 项
+done: 链接 0 项，跳过 1 项，清理 profile 外链接 9 项
 ```
 
 目标位置被真实目录占着时（例如有人把技能拷了一份进去），不加 `--force` 会拒绝：
@@ -303,7 +305,7 @@ text 输出（stdout）只列**不健康**的项，汇总里 `same` 是全部健
 $ python3 mozi.py status -t .agents
 profile: unity（version 5.0.0，schema 5）
 differs  docs/mozi/AGENTS.md
-status: same 24、missing 0、differs 1、foreign 0、broken 0
+status: same 25、missing 0、differs 1、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：managed 会被上游版本覆盖，要保留本地改动先手工合并或加 --managed=preserve-local
 # 退出码 1
@@ -313,17 +315,16 @@ next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：manage
 
 ```text
 $ rm .agents/skills/ui-ugui && python3 mozi.py status -t .agents
-next: python3 mozi.py link -t <目标>/.agents --profile all（skills/mozi-improve、skills/skynet-mode、skills/ui-ugui）
+next: python3 mozi.py link -t <目标>/.agents --profile all（skills/skynet-mode、skills/ui-ugui）
 profile: custom（version 5.0.0，schema 5）
-missing  skills/mozi-improve
 missing  skills/skynet-mode
 missing  skills/ui-ugui
-status: same 24、missing 3、differs 0、foreign 0、broken 0
+status: same 25、missing 2、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 # 退出码 1
 ```
 
-注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode` 与 `mozi-improve`」。按提示跑一次 `link --profile unity` 就回到正常。
+注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按提示跑一次 `link --profile unity` 就回到正常。
 
 `profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
 
@@ -492,7 +493,7 @@ python3 $M doctor -t .agents          # 期望：结论：通过，退出码 0
 
 ```bash
 M=~/tools/mozi/mozi.py                        # 每个块都自带这一行，单独复制也能跑
-python3 $M link -t .agents --profile unity    # mozi-mode + unity-mode + unity-cli + unity-pipeline + ui-ugui + 4 个 office 技能
+python3 $M link -t .agents --profile unity    # mozi-mode + mozi-improve + unity-mode + unity-cli + unity-pipeline + ui-ugui + 4 个 office 技能
 python3 $M link -t .agents --profile skynet   # mozi-mode + skynet-mode + 4 个 office 技能
 python3 $M link -t .agents --profile engineering # mozi-mode + mozi-improve
 python3 $M status -t .agents                  # profile 行取决于最后一条 link 的 profile
@@ -700,7 +701,7 @@ check: 2 项违规（通过 … 项）
 | 技能 | 作用 | 属于哪些 profile |
 | --- | --- | --- |
 | `mozi-mode` | 工作流库：路由表、原则、13 个 playbook、`GATES.md`、`PARALLEL.md`、`scripts/` | 全部 |
-| `mozi-improve` | 代码库改进：按架构与质量/对标两条 lens 列出缺陷、能力缺失与深化候选，等确认后按切片执行 | `engineering`、`all` |
+| `mozi-improve` | 代码库改进：按架构与质量/对标两条 lens 列出缺陷、能力缺失与深化候选，等确认后按切片执行 | `engineering`、`unity`、`all` |
 | `unity-mode` | Unity 客户端模式：复用 playbook，叠加编辑器/真机验证增量 | `unity`、`all` |
 | `skynet-mode` | skynet 服务端模式：复用 playbook，叠加服务实跑验证增量 | `skynet`、`all` |
 | `unity-cli` | 命令行驱动 Unity Editor 与项目 | `unity`、`all` |

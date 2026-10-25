@@ -12,6 +12,7 @@
     ],
     "unity": [
       "mozi-mode",
+      "mozi-improve",
       "unity-mode",
       "unity-cli",
       "unity-pipeline",
