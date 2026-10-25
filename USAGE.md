@@ -533,7 +533,7 @@ python3 $M doctor  -t .agents
 
 升级后必须逐个处置 `stale:` 提示：要么接受旧副本（目标项目自己维护，无需动作），要么对照上游模板手工合并。**不要**为消灭提示而跑 `--seeded=overwrite`——那会丢掉你写过的全部本地知识。
 
-**5.0.0 破坏性变更：** `mozi-arch` 与 `mozi-ship` 已合并为 `mozi-improve`，`mozi-ship` 的上线检查清单不再存在。升级后重新跑 `link -t .agents --profile engineering`；`status` 会把旧技能链接报成 `broken`，`link` 会清理它们并建立 `mozi-improve` 链接。上线门禁改由项目自己的发布流程负责；`mozi-improve` 只做代码层质量证据与改进，不给上线批准。
+**5.0.0 破坏性变更：** `mozi-arch` 与 `mozi-ship` 已合并为 `mozi-improve`，`mozi-ship` 的上线检查清单不再存在。升级后重新跑 `link -t .agents --profile engineering`；`status` 会把旧技能链接报成 `broken`，`link` 会清理它们并建立 `mozi-improve` 链接。上线门禁改由项目自己的发布流程负责；`mozi-improve` 只做代码层质量证据与改进，不给上线批准。旧报告目录 `.mozi/artifacts/architecture-improvements/` 与 `.mozi/artifacts/ship-readiness/` 不再写入，历史文件保留。
 
 ### 3.5 本地改了 managed 文件
 

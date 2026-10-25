@@ -3,6 +3,7 @@
 Status: implemented
 
 > 被取代：[合并为 mozi-improve](2026-10-25-merge-audit-skills-into-mozi-improve.md) — 部分取代：技能形态与质量 lens；引入审计与确认门的决策仍有效。
+> 被取代：[收窄上线检查到代码层并改名两个审计技能](2026-10-25-rename-audit-skills-and-narrow-ship.md) — 部分取代：命名与上线清单范围；引入两个技能的决策仍有效。
 
 ## 问题
 

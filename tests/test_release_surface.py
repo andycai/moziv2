@@ -423,6 +423,7 @@ def routing_case_problems(root: Path) -> list[str]:
         return ["tests/routing_cases.tsv 不存在：每个 playbook 都需要一条路由用例"]
     problems: list[str] = []
     requests: dict[str, int] = {}
+    expected_by_request: dict[str, str] = {}
     covered: set[str] = set()
     rel = relative(case_file, root)
     for line_no, line in enumerate(case_file.read_text(encoding="utf-8").splitlines(), 1):
@@ -440,6 +441,7 @@ def routing_case_problems(root: Path) -> list[str]:
             problems.append(f"{rel}:{line_no} 请求重复（首次在第 {requests[request]} 行）：{request}")
             continue
         requests[request] = line_no
+        expected_by_request[request] = expected
         covered.add(expected)
     problems += [
         f"playbook 没有路由用例：skills/mozi/mozi-mode/playbooks/{name}.md" for name in sorted(on_disk - covered)
@@ -502,12 +504,12 @@ AUDIT_SKILLS = {
         "gate": ("停下等确认", "不改代码", "不等于通过", "全部执行", "不执行", "接受未审", "只做低风险"),
         "triggers": ("改善架构", "重构机会", "提升代码质量", "对标", "替换", "上线"),
         "neighbors": ("review", "refactor", "bug-fix"),
-        "verdict": {"path": "QUALITY.md", "terms": ("## 改进判定", "达标", "有条件达标", "未达标", "不自批")},
+        "verdict": {"path": "QUALITY.md", "terms": ("## 改进判定", "达标", "有条件达标", "未达标", "不自批", "未接受", "未审", "批准人", "未接受的 P0/P1", "目标指标", "parity")},
     },
 }
 AUDIT_SKILL_ROUTING = "tests/skill_routing_cases.tsv"
 # 两个用户场景是技能存在的理由：删掉对应用例会静默失去覆盖，所以单独钉住。
-AUDIT_ROUTING_REQUIRED = ("YooAsset", "UniTask", "架构", "质量", "上线")
+AUDIT_ROUTING_REQUIRED = (("YooAsset", "mozi-improve"), ("UniTask", "mozi-improve"), ("重构机会", "mozi-improve"), ("正确性", "mozi-improve"), ("能不能上线", "mozi-improve"))
 
 
 def audit_skill_contract_problems(root: Path) -> list[str]:
@@ -577,6 +579,7 @@ def skill_routing_case_problems(root: Path) -> list[str]:
         return [f"{AUDIT_SKILL_ROUTING} 不存在：审计技能需要技能级路由用例"]
     problems: list[str] = []
     requests: dict[str, int] = {}
+    expected_by_request: dict[str, str] = {}
     covered: set[str] = set()
     rel = relative(case_file, root)
     for line_no, line in enumerate(case_file.read_text(encoding="utf-8").splitlines(), 1):
@@ -594,18 +597,19 @@ def skill_routing_case_problems(root: Path) -> list[str]:
             problems.append(f"{rel}:{line_no} 请求重复（首次在第 {requests[request]} 行）：{request}")
             continue
         requests[request] = line_no
+        expected_by_request[request] = expected
         covered.add(expected)
     problems += [
         f"审计技能没有技能级路由用例：{name}" for name in sorted(set(AUDIT_SKILLS) - covered)
     ]
     missing_examples = [
-        keyword
-        for keyword in AUDIT_ROUTING_REQUIRED
-        if not any(keyword in request for request in requests)
+        (keyword, expected)
+        for keyword, expected in AUDIT_ROUTING_REQUIRED
+        if not any(keyword in request and routed == expected for request, routed in expected_by_request.items())
     ]
     problems += [
-        f"技能级路由缺少「{keyword}」场景：架构、质量对标与 YooAsset/UniTask 替换要有回归用例"
-        for keyword in missing_examples
+        f"技能级路由缺少「{keyword}」→「{expected}」场景：架构、质量对标、YooAsset/UniTask 替换与上线体检要有回归用例"
+        for keyword, expected in missing_examples
     ]
     return problems
 
@@ -1268,10 +1272,11 @@ class ReleaseSurfaceTest(unittest.TestCase):
             write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
         write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tmozi-improve\n")
         problems = "\n".join(skill_routing_case_problems(self.root))
-        self.assertIn("缺少「YooAsset」场景", problems)
-        self.assertIn("缺少「UniTask」场景", problems)
-        self.assertIn("缺少「质量」场景", problems)
-        self.assertIn("缺少「上线」场景", problems)
+        self.assertIn("缺少「YooAsset」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「UniTask」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「重构机会」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「正确性」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「能不能上线」→「mozi-improve」场景", problems)
 
     def test_audit_skill_routing_to_missing_skill_fails(self) -> None:
         for name in AUDIT_SKILLS:

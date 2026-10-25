@@ -31,7 +31,7 @@ disable-model-invocation: true
 | 只有模糊想法、想先聊聊把迷雾变清晰（头脑风暴） | [clarify](./playbooks/clarify.md)（探索模式） | 已有方向只是细节没定 → clarify 正常模式 |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
-改进类请求不按上表逐个 playbook 开工：架构改进、代码质量提升、对标顶级项目、替换同类库，或“能不能上线/上线前代码层体检” → `mozi-improve`。它用架构与质量/对标两条 lens 先列全候选、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。判别：要一份可批准的改进清单 → `mozi-improve`；只要解释、不要清单 → investigate。上线门禁（部署、容量、备份、值班等）不在技能内，归项目自己的发布流程；`mozi-improve` 只给代码层质量证据，不给 go/no-go。
+改进类请求不按上表逐个 playbook 开工：架构改进、代码质量提升、对标顶级项目、替换同类库，或“能不能上线/上线前代码层体检” → `mozi-improve`。它用架构与质量/对标两条 lens 先列全候选、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。判别：要一份可批准的改进清单 → `mozi-improve`；只要解释、不要清单 → investigate。上线门禁（部署、容量、备份、值班等）不在技能内，归项目自己的发布流程；`mozi-improve` 只给代码层质量证据，不给 go/no-go。只说“上线”而没提代码或质量时，仍归项目发布流程，不落到 `mozi-improve`。
 
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
