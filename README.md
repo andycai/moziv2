@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：三个技能（一个工作流库 + 两个模式）、十三个 playbook、四份知识文件、一套决策记录规范。执行者有六个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、技能里的 `scripts/gate.py`（交付证据一致性）、`tests/`（前四者的行为）、技能里的行数预算。
+给编码 agent 的轻量工作流加一层可执行的知识体系：五个技能（一个工作流库 + 两个模式 + 两个审计）、十三个 playbook、四份知识文件、一套决策记录规范。执行者有六个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、技能里的 `scripts/gate.py`（交付证据一致性）、`tests/`（前四者的行为）、技能里的行数预算。
 
 完整接口、逐条示例与故障排查见 [USAGE.md](USAGE.md)。
 
@@ -21,7 +21,7 @@ python3 mozi.py unlink -t <目标目录>                          # 只解除指
 
 ## profile 与升级策略
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（mozi-mode）、`unity`、`skynet`（各自加上 mozi-mode）、`all`。模式技能依赖共享的 `mozi-mode`，profile 定义缺了它就由 `doctor`、`status` 与 `link --profile` 一起报错；带 `--profile` 的 `link` 还会清掉本 checkout 在 profile 外的链接。不指定 profile 时行为与从前一致：全部链接。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（mozi-mode）、`engineering`（mozi-mode + 架构改进 + 上线就绪）、`unity`、`skynet`（各自加上 mozi-mode）、`all`。模式技能依赖共享的 `mozi-mode`，profile 定义缺了它就由 `doctor`、`status` 与 `link --profile` 一起报错；带 `--profile` 的 `link` 还会清掉本 checkout 在 profile 外的链接。不指定 profile 时行为与从前一致：全部链接。
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail`（冲突即失败）/ `preserve-local`（保留目标内容）/ `overwrite`（覆盖）。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`，不静默替换；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:` 提示——这是唯一能让目标看见模板演进的信号，重装用 `--seeded=overwrite`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的兼容别名，会连 seeded 一起覆盖。
 
@@ -53,6 +53,8 @@ python3 tests/gate_drill.py            # 交付门禁的 C0/C1/C2、豁免与预
 | --- | --- |
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office），发布为目标 `skills/<技能>` 的平铺链接，指向具体技能目录 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook、`GATES.md`（交付证据合同）与 `scripts/`（worktree、gate） |
+| `skills/mozi/mozi-improve/` | 架构改进：列出全部深化候选，等确认后按切片执行 |
+| `skills/mozi/mozi-production-readiness/` | 上线就绪：按清单比对生产条件，列出缺陷与功能缺失，等确认后修复 |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`、`scripts/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |

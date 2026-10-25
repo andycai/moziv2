@@ -784,8 +784,9 @@ class RepoManifestTest(unittest.TestCase):
         manifest = mozi_cli.load_manifest()
         sources = mozi_cli.skill_sources()
         self.assertEqual(mozi_cli.profile_problems(manifest, sources), [])
-        self.assertEqual(sorted(manifest.profiles), ["all", "core", "skynet", "unity"])
+        self.assertEqual(sorted(manifest.profiles), ["all", "core", "engineering", "skynet", "unity"])
         self.assertEqual(manifest.profiles["core"], ["mozi-mode"])
+        self.assertEqual(manifest.profiles["engineering"], ["mozi-mode", "mozi-improve", "mozi-production-readiness"])
         for profile in ("unity", "skynet"):
             self.assertIn("mozi-mode", manifest.profiles[profile])
         self.assertEqual(set(manifest.profiles["all"]), set(sources))

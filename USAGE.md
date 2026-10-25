@@ -66,13 +66,13 @@ done: 拷贝 16 项，跳过 0 项，创建目录 2 项
 
 ```text
 $ python3 ~/tools/mozi/mozi.py status -t .agents
-profile: core（version 4.3.0，schema 5）
+profile: core（version 4.4.0，schema 5）
 status: same 17、missing 0、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 
 $ python3 ~/tools/mozi/mozi.py doctor -t .agents
-OK   清单: schema 5，version 4.3.0，profile all/core/skynet/unity
-OK   源技能: 10 个技能可发布
+OK   清单: schema 5，version 4.4.0，profile all/core/engineering/skynet/unity
+OK   源技能: 12 个技能可发布
 OK   目标 profile: core
 OK   目标目录: 2 项存在
 OK   知识层: managed 8 项一致，seeded 8 项存在
@@ -127,7 +127,7 @@ OK   check: 全部通过（21 项）
 ### 2.1 `link` — 发布技能（符号链接）
 
 ```text
-python3 mozi.py link -t <目标> [--profile core|unity|skynet|all] [--force] [--dry-run]
+python3 mozi.py link -t <目标> [--profile core|engineering|unity|skynet|all] [--force] [--dry-run]
 ```
 
 | 参数 | 默认 | 含义 |
@@ -301,7 +301,7 @@ text 输出（stdout）只列**不健康**的项，汇总里 `same` 是全部健
 
 ```text
 $ python3 mozi.py status -t .agents
-profile: unity（version 4.3.0，schema 5）
+profile: unity（version 4.4.0，schema 5）
 differs  docs/mozi/AGENTS.md
 status: same 24、missing 0、differs 1、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
@@ -313,18 +313,20 @@ next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：manage
 
 ```text
 $ rm .agents/skills/ui-ugui && python3 mozi.py status -t .agents
-next: python3 mozi.py link -t <目标>/.agents --profile all（skills/skynet-mode、skills/ui-ugui）
-profile: custom（version 4.3.0，schema 5）
+next: python3 mozi.py link -t <目标>/.agents --profile all（skills/mozi-improve、skills/mozi-production-readiness、skills/skynet-mode、skills/ui-ugui）
+profile: custom（version 4.4.0，schema 5）
+missing  skills/mozi-improve
+missing  skills/mozi-production-readiness
 missing  skills/skynet-mode
 missing  skills/ui-ugui
-status: same 24、missing 2、differs 0、foreign 0、broken 0
+status: same 24、missing 4、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 # 退出码 1
 ```
 
-注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按提示跑一次 `link --profile unity` 就回到正常。
+注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`、`mozi-improve` 与 `mozi-production-readiness`」。按提示跑一次 `link --profile unity` 就回到正常。
 
-`profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`unity`/`skynet`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
+`profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
 
 状态取值：
 
@@ -346,7 +348,7 @@ python3 mozi.py status -t .agents --format json
 {
   "target": "<目标>/.agents",
   "schema": 5,
-  "version": "4.3.0",
+  "version": "4.4.0",
   "min_compatible": "3.0.0",
   "profile": "unity",
   "ok": true,
@@ -379,7 +381,7 @@ python3 mozi.py doctor -t <目标> [--dry-run]
 
 ```text
 $ python3 mozi.py doctor -t .agents      # 删掉目标上的 check.py 之后
-OK   清单: schema 5，version 4.3.0，profile all/core/skynet/unity
+OK   清单: schema 5，version 4.4.0，profile all/core/engineering/skynet/unity
 ...
 FAIL 知识层: 缺少 docs/mozi/scripts/check.py
      建议：python3 mozi.py copy -t <目标>/.agents
@@ -417,39 +419,39 @@ python3 mozi.py migrate -t <目标> --from <x.y.z> --to <x.y.z> --dry-run
 | `manual:` | 需要人工处理：foreign 占位、`--from` 低于 `min_compatible`、profile 不一致、sibling 死链 |
 
 ```text
-$ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.3.0 --dry-run
-overwrite: docs/mozi/agent-notes/README.md（目标内容与 4.3.0 不同，升级会覆盖；本地改动需先合并）
+$ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.4.0 --dry-run
+overwrite: docs/mozi/agent-notes/README.md（目标内容与 4.4.0 不同，升级会覆盖；本地改动需先合并）
 create: docs/mozi/agent-notes/proposed/AGENTS.md
 ...（此处省略 8 行 preserve:，seeded 条目归目标项目所有）
 mkdir: .mozi/handoff/
-migrate: 4.3.0（dry-run）将变更 3 项，需人工处理 0 项
+migrate: 4.4.0（dry-run）将变更 3 项，需人工处理 0 项
 # 退出码 0（存在 manual 项时为 1；用法错误为 2）
 ```
 
 典型用法错误：
 
 ```text
-$ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.3.0
+$ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.4.0
 error: migrate 目前只支持 --dry-run：只检测与报告，不改写文件          # 退出码 2
 
 $ python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.9.9 --dry-run
-error: --to 4.9.9 不是当前发布版本 4.3.0：本 checkout 只能预览到自己的版本   # 退出码 2
+error: --to 4.9.9 不是当前发布版本 4.4.0：本 checkout 只能预览到自己的版本   # 退出码 2
 
-$ python3 mozi.py migrate -t .agents --from 4.4.0 --to 4.3.0 --dry-run
+$ python3 mozi.py migrate -t .agents --from 4.5.0 --to 4.4.0 --dry-run
 error: --from 不能高于 --to                                          # 退出码 2
 
-$ python3 mozi.py migrate -t .agents --from 4.3.0 --to 4.3.0 --dry-run
-done: 无需迁移（--from 与 --to 都是 4.3.0）
+$ python3 mozi.py migrate -t .agents --from 4.4.0 --to 4.4.0 --dry-run
+done: 无需迁移（--from 与 --to 都是 4.4.0）
 # 退出码 0
 ```
 
 `--from` 低于 `min_compatible` 时退出 1，并列进 `manual:`：
 
 ```text
-$ python3 mozi.py migrate -t .agents --from 2.0.0 --to 4.3.0 --dry-run
+$ python3 mozi.py migrate -t .agents --from 2.0.0 --to 4.4.0 --dry-run
 ...
 manual: --from 2.0.0 低于最低兼容版本 3.0.0：需要人工迁移
-migrate: 4.3.0（dry-run）将变更 0 项，需人工处理 1 项
+migrate: 4.4.0（dry-run）将变更 0 项，需人工处理 1 项
 # 退出码 1
 ```
 
@@ -493,7 +495,8 @@ python3 $M doctor -t .agents          # 期望：结论：通过，退出码 0
 M=~/tools/mozi/mozi.py                        # 每个块都自带这一行，单独复制也能跑
 python3 $M link -t .agents --profile unity    # mozi-mode + unity-mode + unity-cli + unity-pipeline + ui-ugui + 4 个 office 技能
 python3 $M link -t .agents --profile skynet   # mozi-mode + skynet-mode + 4 个 office 技能
-python3 $M status -t .agents                  # profile 行应显示 unity / skynet
+python3 $M link -t .agents --profile engineering # mozi-mode + mozi-improve + mozi-production-readiness
+python3 $M status -t .agents                  # profile 行应显示 unity / skynet / engineering
 ```
 
 要点：模式技能没有自己的 playbook，跨技能引用 `../mozi-mode/playbooks/…` 要靠 `mozi-mode` 的 sibling 链接解析。`link` 用带模式技能的 profile 时会把 `mozi-mode` 一起链接；漏了它 `doctor` 会报 sibling 死链。
@@ -595,7 +598,7 @@ rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 | `schema` | 整数 | 清单结构版本 |
 | `version` | `x.y.z` | 发布版本；`migrate --to` 必须等于它 |
 | `min_compatible` | `x.y.z` | 最低兼容版本；`migrate --from` 低于它时报 `manual:` |
-| `profiles` | 对象 | 技能 bundle：`core` / `unity` / `skynet` / `all`，由 `link --profile` 消费 |
+| `profiles` | 对象 | 技能 bundle：`core` / `engineering` / `unity` / `skynet` / `all`，由 `link --profile` 消费 |
 | `managed` | 仓库相对路径数组 | 上游所有：`status` 比内容，`copy` 覆盖 |
 | `seeded` | 仓库相对路径数组 | 目标项目所有：只写一遍，`status` 只比存在性 |
 | `retired` | 仓库相对路径数组 | 退役的旧目标位置；`copy` 删目标上的旧副本，`status` 报残留 |
@@ -610,7 +613,7 @@ rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 - `seeded` 里的 `<!-- seed:cut -->` / `<!-- /seed:cut -->` 块是上游专有内容，`copy` 写入前剪掉；标记不配对时报错，不写半份。
 - profile 自洽由 `doctor`/`status`/`link --profile` 共同校验：引用的技能必须存在，模式技能依赖的 `mozi-mode` 必须同组，`all` 必须覆盖全部技能。
 
-当前清单发布 10 个技能、8 份 managed 文件、8 份 seeded 文件、2 个目录。改清单的正确姿势：改完先 `python3 mozi.py status -t .agents`（判双向一致）+ `python3 docs/mozi/scripts/check.py`，再 `copy` 到真实目标。
+当前清单发布 12 个技能、8 份 managed 文件、8 份 seeded 文件、2 个目录。改清单的正确姿势：改完先 `python3 mozi.py status -t .agents`（判双向一致）+ `python3 docs/mozi/scripts/check.py`，再 `copy` 到真实目标。
 
 ## 5 知识层怎么用（代理侧）
 
@@ -696,6 +699,8 @@ check: 2 项违规（通过 … 项）
 | 技能 | 作用 | 属于哪些 profile |
 | --- | --- | --- |
 | `mozi-mode` | 工作流库：路由表、原则、13 个 playbook、`GATES.md`、`PARALLEL.md`、`scripts/` | 全部 |
+| `mozi-improve` | 架构改进：按模块/接口/接缝/深度列出深化候选，等确认后按切片执行 | `engineering`、`all` |
+| `mozi-production-readiness` | 上线就绪：按清单比对生产条件，列出缺陷、功能缺失与未知项，等确认后修复 | `engineering`、`all` |
 | `unity-mode` | Unity 客户端模式：复用 playbook，叠加编辑器/真机验证增量 | `unity`、`all` |
 | `skynet-mode` | skynet 服务端模式：复用 playbook，叠加服务实跑验证增量 | `skynet`、`all` |
 | `unity-cli` | 命令行驱动 Unity Editor 与项目 | `unity`、`all` |
@@ -886,7 +891,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | --- | --- | --- |
 | `error: 目标已存在且与源不一致：<路径>` | 目标位置是真实文件/目录/指向别处的链接 | managed 加 `--managed=overwrite`；技能加 `--force`；先确认没丢本地内容 |
 | `error: 找不到技能目录 …/skills` / `找不到 …/manifest.json` | 在错误的 checkout 里执行 | 用 `<墨子>/mozi.py` 的绝对路径，或 `cd` 到 checkout |
-| `error: 未知 profile：xxx（可用：…）` | profile 名写错 | 取值只能是 `core`/`unity`/`skynet`/`all`，定义在 `manifest.json` |
+| `error: 未知 profile：xxx（可用：…）` | profile 名写错 | 取值只能是 `core`/`engineering`/`unity`/`skynet`/`all`，定义在 `manifest.json` |
 | `error: --seeded=… 与 --strategy=… 冲突` | 同时给了两组策略 | 只用一个；想按归属分别处理就用分组开关 |
 | `error: migrate 目前只支持 --dry-run` | 忘了 `--dry-run` | 补上；`migrate` 只预览，真正升级用 `copy` + `link` |
 | `error: --to x 不是当前发布版本 y` | 目标版本与 checkout 不一致 | `--to` 取 `manifest.json` 的 `version`；要升到别的版本先切 checkout |
@@ -937,7 +942,7 @@ python3 mozi.py link   -t .agents --profile core
 python3 mozi.py copy   -t .agents
 python3 mozi.py status -t .agents [--format json]
 python3 mozi.py doctor -t .agents
-python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.3.0 --dry-run   # --to 必须是 manifest.json 的 version
+python3 mozi.py migrate -t .agents --from 4.2.0 --to 4.4.0 --dry-run   # --to 必须是 manifest.json 的 version
 python3 mozi.py unlink -t .agents
 python3 docs/mozi/scripts/check.py [lessons|links|notes|knowledge|notes-candidates]
 python3 skills/mozi/mozi-mode/scripts/gate.py check --repo . --receipt -
