@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""并行切片的 Git 隔离辅助命令：前置检查、创建、状态、安全清理。
+"""并行切片的 Git 隔离辅助命令：前置检查、创建、审计、状态、安全清理。
 
 契约（verb、参数、退出码、JSON 字段、拒绝原因闭集）写在 Agent Note
 `parallel-slice-dispatch` 的「辅助命令契约」一节；本文件只填实现，不改契约。
@@ -291,6 +291,53 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+
+def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
+    """列出所有切片 worktree 的干净/合入状态，供交付后逐一清理。
+
+    `removable` 只表示机械条件成立（干净且 head 已合入当前 HEAD），
+    不等于验收；真正删除仍要 `remove --verified`。
+    """
+    repo = anchored_root(Path(args.repo))
+    base = resolve_base(repo, args.base)
+    head = head_sha(repo)
+    items: list[dict[str, Any]] = []
+    for entry in worktree_entries(repo):
+        path = Path(entry.get("worktree", "")).resolve()
+        if path == repo:
+            continue
+        branch = entry.get("branch", "").removeprefix("refs/heads/")
+        target_head = ""
+        ok, value = git_ok(path, "rev-parse", "HEAD")
+        if ok:
+            target_head = value
+        clean = bool(target_head) and not is_dirty(path)
+        merged = bool(target_head) and git_ok(repo, "merge-base", "--is-ancestor", target_head, head)[0]
+        ahead_ok, ahead = git_ok(repo, "rev-list", "--count", f"{base}..{target_head}") if target_head else (False, "")
+        items.append(
+            {
+                "path": str(path),
+                "slice": path.name,
+                "branch": branch,
+                "head": target_head,
+                "commits": int(ahead) if ahead_ok and ahead.isdigit() else 0,
+                "clean": clean,
+                "merged": merged,
+                "removable": clean and merged,
+            }
+        )
+    items.sort(key=lambda item: item["path"])
+    return {
+        "ok": True,
+        "verb": "audit",
+        "repo_root": str(repo),
+        "base": base,
+        "head": head,
+        "worktrees": items,
+        "cleanup": [item["path"] for item in items if item["removable"]],
+    }
+
+
 def detach_has_reachable_ref(repo: Path, head: str) -> bool:
     """游离 HEAD 的提交是否有分支可达：没有就等于删目录即丢提交。"""
     ok, out = git_ok(repo, "for-each-ref", "--contains", head, "--format=%(refname)", "refs/heads/")
@@ -367,6 +414,11 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--location", choices=("outside", "inside"), default="outside")
     create.set_defaults(func=cmd_create)
 
+    audit = verbs.add_parser("audit", help="列出所有切片 worktree 的干净/合入状态")
+    audit.add_argument("--repo", required=True)
+    audit.add_argument("--base", required=True)
+    audit.set_defaults(func=cmd_audit)
+
     status = verbs.add_parser("status", help="回报分支、基线、领先提交与脏状态")
     status.add_argument("--repo", required=True)
     status.add_argument("--path", required=True)
@@ -391,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             args = parser.parse_args(argv)
         except Usage as exc:
             verb = next((token for token in (argv or sys.argv[1:]) if not token.startswith("-")), "")
-            if verb not in {"check", "create", "status", "remove"}:
+            if verb not in {"check", "create", "status", "audit", "remove"}:
                 verb = ""
             print(json.dumps({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message}))
             return 2

@@ -300,6 +300,56 @@ class StatusTest(WorktreeCase):
         self.assertEqual(payload["reason"], "unknown-worktree")
 
 
+class AuditTest(WorktreeCase):
+    def setUp(self) -> None:
+        super().setUp()
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "a1", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.path1 = Path(payload["path"])
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "a2", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.path2 = Path(payload["path"])
+
+    def test_lists_slice_worktrees_and_excludes_main(self) -> None:
+        code, payload = run("audit", "--repo", str(self.repo), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["verb"], "audit")
+        paths = {Path(item["path"]).resolve() for item in payload["worktrees"]}
+        self.assertNotIn(self.repo.resolve(), paths)
+        self.assertEqual(paths, {self.path1.resolve(), self.path2.resolve()})
+        self.assertEqual(len(payload["cleanup"]), 2)
+        for item in payload["worktrees"]:
+            self.assertTrue({"path", "slice", "branch", "head", "commits", "clean", "merged", "removable"} <= set(item))
+            self.assertTrue(item["clean"])
+            self.assertTrue(item["merged"])
+            self.assertTrue(item["removable"])
+
+    def test_dirty_worktree_is_not_removable(self) -> None:
+        (self.path1 / "scratch.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("audit", "--repo", str(self.repo), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        item = next(item for item in payload["worktrees"] if Path(item["path"]).resolve() == self.path1.resolve())
+        self.assertFalse(item["clean"])
+        self.assertFalse(item["removable"])
+        self.assertNotIn(str(self.path1.resolve()), payload["cleanup"])
+
+    def test_unmerged_commit_is_not_removable(self) -> None:
+        (self.path2 / "work.txt").write_text("done\n", encoding="utf-8")
+        git(self.path2, "add", "work.txt")
+        git(self.path2, "commit", "-qm", "slice work")
+        code, payload = run("audit", "--repo", str(self.repo), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        item = next(item for item in payload["worktrees"] if Path(item["path"]).resolve() == self.path2.resolve())
+        self.assertEqual(item["commits"], 1)
+        self.assertFalse(item["merged"])
+        self.assertFalse(item["removable"])
+
+    def test_bad_base_is_refused(self) -> None:
+        code, payload = run("audit", "--repo", str(self.repo), "--base", "deadbeef")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "bad-base")
+
+
 class RemoveTest(WorktreeCase):
     def setUp(self) -> None:
         super().setUp()

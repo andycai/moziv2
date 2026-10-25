@@ -106,4 +106,5 @@ stdout 恒为一个 JSON 对象：成功时 `ok`、`verb`、`verdict`、`grade`�
 - 需要跨会话留证时写入 `.mozi/artifacts/`，落盘前确认 `.mozi/` 已在 `.gitignore`；未忽略时它算未跟踪脏改动，基线检查与 worktree 清理都会拒绝。
 - 单片派发 brief、执行清单与 worker report 仍默认不落盘；不要建立第二份需求合同。
 - `worktree.py remove --verified` 的 `--verified` 仍是调用方声明；接上门禁前它不等于可信验收。
+- 交付完成后按 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期收尾：`audit` 列出所有切片，`remove --verified --delete-branch` 逐片清理，最后 `git worktree prune`；门禁本身不合并、不清理。
 - push 到共享分支仍要用户确认，门禁绿灯不构成推送授权。

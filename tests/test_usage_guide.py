@@ -28,7 +28,7 @@ WORKTREE = REPO / "skills/mozi/mozi-mode/scripts/worktree.py"
 
 OPTION = re.compile(r"--[a-z0-9][a-z0-9-]*")
 MOZI_VERBS = ("doctor", "status", "link", "copy", "migrate", "unlink")
-WORKTREE_VERBS = ("check", "create", "status", "remove")
+WORKTREE_VERBS = ("check", "create", "audit", "status", "remove")
 # 会被读者整块复制执行的块：bash/sh/shell 语言标记与无语言围栏（GitHub 也按脚本读）。
 # `text`/`json`/`yaml` 是输出与配置样例，不在此列。
 COMMAND_LANGS = {"", "bash", "sh", "shell"}

@@ -185,6 +185,14 @@ def main() -> int:
         note(events, "verify", merged=merged, ok=merged == {"a": "from-a\n", "b": "from-b\n"})
         assert merged == {"a": "from-a\n", "b": "from-b\n"}, merged
 
+        # 收尾审计：先列出所有切片，确认干净且已合入，再逐片清理
+        code, audit = helper("audit", "--repo", str(repo), "--base", base)
+        cleanup = {Path(path).resolve() for path in audit.get("cleanup", [])}
+        say(f"收尾审计: exit={code} removable={len(cleanup)}")
+        note(events, "audit", code=code, removable=len(cleanup))
+        assert code == 0, audit
+        assert {path.resolve() for path in slices.values()} <= cleanup, audit
+
         # 清理：已验收且干净 → 安全删除 worktree 与已合入分支
         for slice_id, path in slices.items():
             started = time.perf_counter()
