@@ -15,7 +15,7 @@ Status: implemented
 
 两个技能的确认门都是硬门：列出候选或报告后停止当前回合，等用户明确回复；确认前不改代码、不提交、不部署。执行阶段复用 mozi-mode 的 `refactor`、`feature`、`bug-fix` playbook 与 `GATES.md`，不为审计另造一套交付合同。
 
-`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.4.0。README、USAGE 与仓库测试中的 profile 期望同步更新。
+`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.4.0。README、USAGE 与仓库测试中的 profile 期望同步更新。确认门、description 触发词与技能级路由由 `tests/test_release_surface.py` 与 `tests/skill_routing_cases.tsv` 检查；根目录规程的 200 行预算也接进发布面，新增 `CHECKLIST.md` 超限会让测试失败。
 
 ## 曾考虑的替代方案
 
@@ -46,6 +46,7 @@ Status: implemented
 - c5：`check.py`、`status -t .agents`、`unittest`、`usage_drill.py` 全部通过。
 - c6：两条真实请求分别命中 `mozi-improve` 与 `mozi-production-readiness`，不落到 bug-fix/refactor/feature。
 - c7：技能文档不含只在墨子仓库成立的 `tests/`、`mozi.py`、`manifest.json`，且技能树相对链接可解析。
+- c8：确认门、description 触发词与技能路由有可复跑的检查，删掉「停下等确认」或触发短语会让测试失败。
 
 ## 验证
 

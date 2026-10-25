@@ -5,7 +5,7 @@
 
   python3 mozi.py doctor -t <目标目录>
   python3 mozi.py status -t <目标目录> [--format json]
-  python3 mozi.py link   -t <目标目录> [--profile core|unity|skynet|all]
+  python3 mozi.py link   -t <目标目录> [--profile core|engineering|unity|skynet|all]
   python3 mozi.py copy   -t <目标目录> [--managed|--seeded fail|preserve-local|overwrite]
   python3 mozi.py migrate -t <目标目录> --from <版本> --to <版本> --dry-run
   python3 mozi.py unlink -t <目标目录>
@@ -29,8 +29,8 @@ manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数
 
 清单元数据：`schema`（清单结构版本）、`version`（发布版本）、`min_compatible`（最低兼容
 版本）、`profiles`（技能 bundle）。profile 只决定 link 哪些技能；知识层各 profile 相同。
-profile 定义由 `doctor`、`status` 与 `link --profile` 共同校验：引用的技能必须存在，模式技能
-依赖的 `mozi-mode` 必须同组发布，`all` 必须覆盖全部技能。
+profile 定义由 `doctor`、`status` 与 `link --profile` 共同校验：引用的技能必须存在，有
+`../<技能>/playbooks/` 引用的技能其依赖必须同组发布，`all` 必须覆盖全部技能。
 
 升级策略（`copy --managed` 与 `copy --seeded`）：`fail` 发现冲突即失败；`preserve-local`
 保留目标内容并报告上游已变；`overwrite` 覆盖。默认值按归属分开：managed 归上游所有，默认
@@ -111,7 +111,7 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
 易错开关：
 
   --dry-run    只打印将要做的动作，不落盘（发布命令与 migrate 都接受；migrate 必须带）
-  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / unity / skynet / all；
+  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / engineering / unity / skynet / all；
                模式 profile 自动校验共享的 mozi-mode 在其组内，all 必须覆盖全部技能
   --managed    fail | preserve-local | overwrite；默认 overwrite。managed 归上游所有，
                覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
@@ -1086,7 +1086,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         for message in profile_problems(manifest, sources):
             problem("清单", message, "修好 profile 定义：技能存在、共享依赖同组、all 覆盖全部技能")
     else:
-        problem("清单", "缺少 profiles 定义", "在 manifest.json 声明 core/unity/skynet/all")
+        problem("清单", "缺少 profiles 定义", "在 manifest.json 声明 core/engineering/unity/skynet/all")
     seen: set[Path] = set()
     for rel in managed_files + seeded_files:
         if rel in seen:
@@ -1292,7 +1292,7 @@ def main() -> int:
     status.add_argument("--format", choices=("text", "json"), default="text", help="输出格式（默认 text）")
     add("link", "先把技能符号链接进去；带 --profile 时只链接该 bundle")
     link = sub.choices["link"]
-    link.add_argument("--profile", help="技能 bundle：core / unity / skynet / all（默认全部）")
+    link.add_argument("--profile", help="技能 bundle：core / engineering / unity / skynet / all（默认全部）")
     link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
     copy = add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径")
     copy.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")

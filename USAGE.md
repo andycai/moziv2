@@ -496,7 +496,7 @@ M=~/tools/mozi/mozi.py                        # 每个块都自带这一行，�
 python3 $M link -t .agents --profile unity    # mozi-mode + unity-mode + unity-cli + unity-pipeline + ui-ugui + 4 个 office 技能
 python3 $M link -t .agents --profile skynet   # mozi-mode + skynet-mode + 4 个 office 技能
 python3 $M link -t .agents --profile engineering # mozi-mode + mozi-improve + mozi-production-readiness
-python3 $M status -t .agents                  # profile 行应显示 unity / skynet / engineering
+python3 $M status -t .agents                  # profile 行取决于最后一条 link 的 profile
 ```
 
 要点：模式技能没有自己的 playbook，跨技能引用 `../mozi-mode/playbooks/…` 要靠 `mozi-mode` 的 sibling 链接解析。`link` 用带模式技能的 profile 时会把 `mozi-mode` 一起链接；漏了它 `doctor` 会报 sibling 死链。

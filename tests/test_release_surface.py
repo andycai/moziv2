@@ -495,10 +495,100 @@ def commit_push_gate_problems(root: Path) -> list[str]:
     return problems
 
 
+# 审计技能的最小契约：确认门、触发词与相邻技能边界。只写文字没有失败信号，
+# 所以把三条承诺变成可复跑的检查；删掉任一条，测试必须变红。
+AUDIT_SKILLS = {
+    "mozi-improve": {
+        "gate": ("停下等确认", "不改代码"),
+        "triggers": ("改善架构", "重构机会"),
+        "neighbors": ("review", "refactor"),
+    },
+    "mozi-production-readiness": {
+        "gate": ("停下等确认", "不改代码", "不等于通过"),
+        "triggers": ("能不能上线", "生产就绪"),
+        "neighbors": ("review", "bug-fix"),
+    },
+}
+AUDIT_SKILL_ROUTING = "tests/skill_routing_cases.tsv"
+
+
+def audit_skill_contract_problems(root: Path) -> list[str]:
+    """两个审计技能的核心承诺必须有失败信号。
+
+    确认门与路由只写在描述里时，删掉一句没有任何测试会红；这里钉住三件事：
+    流程里有「停下等确认 / 不改代码」，description 含用户会说的触发词，边界
+    至少点到最容易混淆的相邻技能。
+    """
+    problems: list[str] = []
+    for name, contract in AUDIT_SKILLS.items():
+        skill = root / "skills/mozi" / name / "SKILL.md"
+        if not skill.is_file():
+            continue
+        text = skill.read_text(encoding="utf-8")
+        rel = relative(skill, root)
+        problems += [
+            f"{rel} 缺少确认门「{literal}」：审计技能必须先列全再等确认"
+            for literal in contract["gate"]
+            if literal not in text
+        ]
+        description = (read_frontmatter(text) or {}).get("description", "")
+        problems += [
+            f"{rel} 的 description 缺少触发词「{literal}」：模型看不到这条能力"
+            for literal in contract["triggers"]
+            if literal not in description
+        ]
+        problems += [
+            f"{rel} 的边界没有点到相邻技能「{literal}」：两条路由会互相抢"
+            for literal in contract["neighbors"]
+            if literal not in text
+        ]
+    return problems
+
+
+def skill_routing_case_problems(root: Path) -> list[str]:
+    """技能级路由回归集：每个审计技能至少一条真实请求，请求不重复。
+
+    这张表判的是「skill 而不是 playbook」的分流；playbook 路由仍由
+    `routing_case_problems` 判。目标项目没有审计技能时无可判对象。
+    """
+    if not any((root / "skills/mozi" / name / "SKILL.md").is_file() for name in AUDIT_SKILLS):
+        return []
+    case_file = root / AUDIT_SKILL_ROUTING
+    if not case_file.is_file():
+        return [f"{AUDIT_SKILL_ROUTING} 不存在：审计技能需要技能级路由用例"]
+    problems: list[str] = []
+    requests: dict[str, int] = {}
+    covered: set[str] = set()
+    rel = relative(case_file, root)
+    for line_no, line in enumerate(case_file.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 2:
+            problems.append(f"{rel}:{line_no} 必须是「请求<TAB>期望技能」两列")
+            continue
+        request, expected = (part.strip() for part in parts)
+        if not list((root / "skills").glob(f"*/{expected}/SKILL.md")):
+            problems.append(f"{rel}:{line_no} 指向不存在的技能：{expected}")
+            continue
+        if request in requests:
+            problems.append(f"{rel}:{line_no} 请求重复（首次在第 {requests[request]} 行）：{request}")
+            continue
+        requests[request] = line_no
+        covered.add(expected)
+    problems += [
+        f"审计技能没有技能级路由用例：{name}" for name in sorted(set(AUDIT_SKILLS) - covered)
+    ]
+    return problems
+
+
 def release_surface_problems(root: Path) -> list[str]:
     links = check_cli.link_failures(unpublished_markdown(root), root)
     return (
         skill_problems(root)
+        + root_doc_problems(root)
+        + audit_skill_contract_problems(root)
+        + skill_routing_case_problems(root)
         + budget_statement_problems(root)
         + publish_leak_problems(root)
         + manifest_layer_problems(root)
@@ -557,8 +647,10 @@ GATES_REFERENCES = (
     "skills/mozi/mozi-mode/playbooks/authoring-a-skill.md",
     "skills/mozi/mozi-mode/playbooks/correct.md",
     "skills/mozi/mozi-mode/PARALLEL.md",
+    "skills/mozi/mozi-improve/SKILL.md",
+    "skills/mozi/mozi-production-readiness/SKILL.md",
 )
-GATES_LINK = re.compile(r"\]\((?:(\.\./)|\./)?GATES\.md\)")
+GATES_LINK = re.compile(r"\]\((?:(\.\./mozi-mode/)|\.\./|\./)?GATES\.md\)")
 
 
 def gate_reasons(root: Path) -> list[str] | None:
@@ -1092,6 +1184,43 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_root_doc_within_budget_passes(self) -> None:
         write(self.root / "skills/misc/demo/PARALLEL.md", "\n".join(f"第 {i} 行" for i in range(120)) + "\n")
         self.assertEqual(root_doc_problems(self.root), [])
+
+    def test_root_doc_budget_is_wired_into_release_surface(self) -> None:
+        """根目录规程超预算必须让真实仓库的发布面失败，而不是只被单测直接调用。"""
+        write(self.root / "skills/misc/demo/LONG.md", "\n".join(f"第 {i} 行" for i in range(201)) + "\n")
+        self.assertIn("超过 200", "\n".join(release_surface_problems(self.root)))
+
+    def test_audit_skill_missing_confirmation_gate_fails(self) -> None:
+        write(
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n边界：review、refactor。\n",
+        )
+        problems = audit_skill_contract_problems(self.root)
+        self.assertIn("缺少确认门「停下等确认」", "\n".join(problems))
+        self.assertIn("缺少确认门「不改代码」", "\n".join(problems))
+
+    def test_audit_skill_missing_trigger_fails(self) -> None:
+        write(
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 一个审计技能。\n---\n\n# x\n\n停下等确认、不改代码；边界 review、refactor。\n",
+        )
+        self.assertIn("description 缺少触发词「改善架构」", "\n".join(audit_skill_contract_problems(self.root)))
+
+    def test_audit_skill_routing_coverage_fails(self) -> None:
+        for name in AUDIT_SKILLS:
+            write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
+        write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tmozi-improve\n")
+        self.assertIn("审计技能没有技能级路由用例：mozi-production-readiness", "\n".join(skill_routing_case_problems(self.root)))
+
+    def test_audit_skill_routing_to_missing_skill_fails(self) -> None:
+        for name in AUDIT_SKILLS:
+            write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
+        write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tghost\n")
+        self.assertIn("指向不存在的技能：ghost", "\n".join(skill_routing_case_problems(self.root)))
+
+    def test_real_audit_skills_pass_their_contracts(self) -> None:
+        self.assertEqual(audit_skill_contract_problems(REPO), [])
+        self.assertEqual(skill_routing_case_problems(REPO), [])
 
     def test_parallel_doc_missing_brief_fields_fails(self) -> None:
         """brief 七项或状态机被删：规程只剩「可以并行」，没有可执行的工作单元与验收。"""
