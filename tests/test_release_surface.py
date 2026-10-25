@@ -499,12 +499,15 @@ def commit_push_gate_problems(root: Path) -> list[str]:
 # 所以把三条承诺变成可复跑的检查；删掉任一条，测试必须变红。
 AUDIT_SKILLS = {
     "mozi-improve": {
-        "gate": ("停下等确认", "不改代码", "不等于通过", "全部执行", "不执行"),
-        "triggers": ("改善架构", "重构机会", "提升代码质量", "对标", "替换"),
+        "gate": ("停下等确认", "不改代码", "不等于通过", "全部执行", "不执行", "接受未审", "只做低风险"),
+        "triggers": ("改善架构", "重构机会", "提升代码质量", "对标", "替换", "上线"),
         "neighbors": ("review", "refactor", "bug-fix"),
+        "verdict": {"path": "QUALITY.md", "terms": ("## 改进判定", "达标", "有条件达标", "未达标", "不自批")},
     },
 }
 AUDIT_SKILL_ROUTING = "tests/skill_routing_cases.tsv"
+# 两个用户场景是技能存在的理由：删掉对应用例会静默失去覆盖，所以单独钉住。
+AUDIT_ROUTING_REQUIRED = ("YooAsset", "UniTask", "架构", "质量", "上线")
 
 
 def audit_skill_contract_problems(root: Path) -> list[str]:
@@ -545,6 +548,19 @@ def audit_skill_contract_problems(root: Path) -> list[str]:
         # 审计技能必须能被模型发现；写成显式调用等于永远不触发。
         if fields.get("disable-model-invocation", "false") != "false":
             problems.append(f"{rel} 的 disable-model-invocation 必须是 false：审计技能要被模型发现")
+        # 结论名字不能代替判定逻辑：删掉判定表，报告会退回“作者说了算”。
+        verdict = contract.get("verdict")
+        if verdict:
+            doc = root / "skills/mozi" / name / verdict["path"]
+            if not doc.is_file():
+                problems.append(f"{relative(doc, root)} 不存在：改进判定需要可引用的判定表")
+            else:
+                body = doc.read_text(encoding="utf-8")
+                problems += [
+                    f"{relative(doc, root)} 缺少判定要素「{literal}」：结论不能只写名字"
+                    for literal in verdict["terms"]
+                    if literal not in body
+                ]
     return problems
 
 
@@ -581,6 +597,15 @@ def skill_routing_case_problems(root: Path) -> list[str]:
         covered.add(expected)
     problems += [
         f"审计技能没有技能级路由用例：{name}" for name in sorted(set(AUDIT_SKILLS) - covered)
+    ]
+    missing_examples = [
+        keyword
+        for keyword in AUDIT_ROUTING_REQUIRED
+        if not any(keyword in request for request in requests)
+    ]
+    problems += [
+        f"技能级路由缺少「{keyword}」场景：架构、质量对标与 YooAsset/UniTask 替换要有回归用例"
+        for keyword in missing_examples
     ]
     return problems
 
@@ -1222,11 +1247,31 @@ class ReleaseSurfaceTest(unittest.TestCase):
         )
         self.assertIn("disable-model-invocation 必须是 false", "\n".join(audit_skill_contract_problems(self.root)))
 
+    def test_audit_skill_verdict_table_fails(self) -> None:
+        write(
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会、提升代码质量、对标、替换。\n---\n\n# x\n\n### 6 停下等确认\n\n不改代码、不等于通过、全部执行、不执行；边界 review、refactor、bug-fix。\n",
+        )
+        write(self.root / "skills/mozi/mozi-improve/QUALITY.md", "# 质量\n\n## 改进判定\n\n达标。\n")
+        problems = "\n".join(audit_skill_contract_problems(self.root))
+        self.assertIn("缺少判定要素「有条件达标」", problems)
+        self.assertIn("缺少判定要素「不自批」", problems)
+
     def test_audit_skill_routing_coverage_fails(self) -> None:
         for name in AUDIT_SKILLS:
             write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
         write(self.root / AUDIT_SKILL_ROUTING, "# 空表\n")
         self.assertIn("审计技能没有技能级路由用例：mozi-improve", "\n".join(skill_routing_case_problems(self.root)))
+
+    def test_audit_skill_routing_required_scenarios_fail(self) -> None:
+        for name in AUDIT_SKILLS:
+            write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
+        write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tmozi-improve\n")
+        problems = "\n".join(skill_routing_case_problems(self.root))
+        self.assertIn("缺少「YooAsset」场景", problems)
+        self.assertIn("缺少「UniTask」场景", problems)
+        self.assertIn("缺少「质量」场景", problems)
+        self.assertIn("缺少「上线」场景", problems)
 
     def test_audit_skill_routing_to_missing_skill_fails(self) -> None:
         for name in AUDIT_SKILLS:
