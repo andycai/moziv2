@@ -498,22 +498,17 @@ def commit_push_gate_problems(root: Path) -> list[str]:
 # 审计技能的最小契约：确认门、触发词与相邻技能边界。只写文字没有失败信号，
 # 所以把三条承诺变成可复跑的检查；删掉任一条，测试必须变红。
 AUDIT_SKILLS = {
-    "mozi-arch": {
-        "gate": ("停下等确认", "不改代码", "全部执行", "不执行"),
-        "triggers": ("改善架构", "重构机会"),
-        "neighbors": ("review", "refactor"),
-    },
-    "mozi-ship": {
+    "mozi-improve": {
         "gate": ("停下等确认", "不改代码", "不等于通过", "全部执行", "不执行"),
-        "triggers": ("能不能上线", "上线前检查"),
-        "neighbors": ("review", "bug-fix"),
+        "triggers": ("改善架构", "重构机会", "提升代码质量", "对标", "替换"),
+        "neighbors": ("review", "refactor", "bug-fix"),
     },
 }
 AUDIT_SKILL_ROUTING = "tests/skill_routing_cases.tsv"
 
 
 def audit_skill_contract_problems(root: Path) -> list[str]:
-    """两个审计技能的核心承诺必须有失败信号。
+    """审计技能的核心承诺必须有失败信号。
 
     确认门与路由只写在描述里时，删掉一句没有任何测试会红；这里钉住三件事：
     流程里有「停下等确认 / 不改代码」，description 含用户会说的触发词，边界
@@ -655,8 +650,7 @@ GATES_REFERENCES = (
     "skills/mozi/mozi-mode/playbooks/authoring-a-skill.md",
     "skills/mozi/mozi-mode/playbooks/correct.md",
     "skills/mozi/mozi-mode/PARALLEL.md",
-    "skills/mozi/mozi-arch/SKILL.md",
-    "skills/mozi/mozi-ship/SKILL.md",
+    "skills/mozi/mozi-improve/SKILL.md",
 )
 GATES_LINK = re.compile(r"\]\((?:(\.\./mozi-mode/)|\.\./|\./)?GATES\.md\)")
 
@@ -1200,8 +1194,8 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_audit_skill_missing_confirmation_gate_fails(self) -> None:
         write(
-            self.root / "skills/mozi/mozi-arch/SKILL.md",
-            "---\nname: mozi-arch\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n边界：review、refactor。\n",
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n边界：review、refactor。\n",
         )
         problems = audit_skill_contract_problems(self.root)
         self.assertIn("缺少确认门「停下等确认」", "\n".join(problems))
@@ -1209,30 +1203,30 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_audit_skill_missing_trigger_fails(self) -> None:
         write(
-            self.root / "skills/mozi/mozi-arch/SKILL.md",
-            "---\nname: mozi-arch\ndescription: 一个审计技能。\n---\n\n# x\n\n停下等确认、不改代码；边界 review、refactor。\n",
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 一个审计技能。\n---\n\n# x\n\n停下等确认、不改代码；边界 review、refactor。\n",
         )
         self.assertIn("description 缺少触发词「改善架构」", "\n".join(audit_skill_contract_problems(self.root)))
 
     def test_audit_skill_needs_confirmation_section(self) -> None:
         write(
-            self.root / "skills/mozi/mozi-arch/SKILL.md",
-            "---\nname: mozi-arch\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n这是硬门，会停下等确认、不改代码；边界 review、refactor。\n",
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n这是硬门，会停下等确认、不改代码；边界 review、refactor。\n",
         )
         self.assertIn("缺少「停下等确认」小节标题", "\n".join(audit_skill_contract_problems(self.root)))
 
     def test_audit_skill_must_be_model_invocable(self) -> None:
         write(
-            self.root / "skills/mozi/mozi-arch/SKILL.md",
-            "---\nname: mozi-arch\ndescription: 改善架构、找重构机会。\ndisable-model-invocation: true\n---\n\n# x\n\n### 5 停下等确认\n\n不改代码；边界 review、refactor。\n",
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\ndisable-model-invocation: true\n---\n\n# x\n\n### 5 停下等确认\n\n不改代码；边界 review、refactor。\n",
         )
         self.assertIn("disable-model-invocation 必须是 false", "\n".join(audit_skill_contract_problems(self.root)))
 
     def test_audit_skill_routing_coverage_fails(self) -> None:
         for name in AUDIT_SKILLS:
             write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
-        write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tmozi-arch\n")
-        self.assertIn("审计技能没有技能级路由用例：mozi-ship", "\n".join(skill_routing_case_problems(self.root)))
+        write(self.root / AUDIT_SKILL_ROUTING, "# 空表\n")
+        self.assertIn("审计技能没有技能级路由用例：mozi-improve", "\n".join(skill_routing_case_problems(self.root)))
 
     def test_audit_skill_routing_to_missing_skill_fails(self) -> None:
         for name in AUDIT_SKILLS:

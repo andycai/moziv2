@@ -224,18 +224,18 @@ def main() -> int:
             and "条目不符合格式：- [YYYY-MM-DD｜来源] **标题：** 现象 -> 做法 ｜ 执行者: <check|test|type|doc|无>" in output,
         )
         check("check.py：末行为「2 项违规」", re.search(r"^check: 2 项违规（通过 \d+ 项）$", output, re.M) is not None)
-        # 16 engineering profile：两个审计技能的发布、依赖解析与计数
+        # 16 engineering profile：改进技能与 mozi-mode 的发布、依赖解析与计数
         engineering = work / "engineering" / ".agents"
         run("link", "-t", str(engineering), "--profile", "engineering", label="engineering：link")
         run("copy", "-t", str(engineering), label="engineering：copy")
         engineering_status = run("status", "-t", str(engineering), label="engineering：status 干净")
         check("engineering：profile 行为 engineering", "profile: engineering" in engineering_status.stdout)
         check(
-            "engineering：3 个技能与知识层全部就位",
-            "status: same 19、missing 0、differs 0、foreign 0、broken 0" in engineering_status.stdout,
+            "engineering：2 个技能与知识层全部就位",
+            "status: same 18、missing 0、differs 0、foreign 0、broken 0" in engineering_status.stdout,
         )
         check(
-            "engineering：审计技能经 sibling 链接解析 mozi-mode playbook",
+            "engineering：改进技能经 sibling 链接解析 mozi-mode playbook",
             (engineering / "skills/mozi-mode/playbooks/refactor.md").is_file(),
         )
         # 17 事实对账
