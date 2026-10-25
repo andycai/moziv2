@@ -112,7 +112,7 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
 
   --dry-run    只打印将要做的动作，不落盘（发布命令与 migrate 都接受；migrate 必须带）
   --profile    技能 bundle，定义在 manifest.json 的 profiles：core / engineering / unity / skynet / all；
-               模式 profile 自动校验共享的 mozi-mode 在其组内，all 必须覆盖全部技能
+               profile 自动校验共享依赖在其组内，all 必须覆盖全部技能
   --managed    fail | preserve-local | overwrite；默认 overwrite。managed 归上游所有，
                覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
   --seeded     fail | preserve-local | overwrite；默认 preserve-local。seeded 归目标项目

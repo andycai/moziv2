@@ -611,7 +611,7 @@ rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 - 技能不进清单——`link` 按 `skills/<分类>/<技能>/SKILL.md` 自动发现。跨分类重名会报错。
 - `seeded` 的知识文件必须放在 `docs/mozi/local/` 下（目标项目靠目录判断「这里归我改」）；`retired` 不能与现行条目重叠。
 - `seeded` 里的 `<!-- seed:cut -->` / `<!-- /seed:cut -->` 块是上游专有内容，`copy` 写入前剪掉；标记不配对时报错，不写半份。
-- profile 自洽由 `doctor`/`status`/`link --profile` 共同校验：引用的技能必须存在，模式技能依赖的 `mozi-mode` 必须同组，`all` 必须覆盖全部技能。
+- profile 自洽由 `doctor`/`status`/`link --profile` 共同校验：引用的技能必须存在，有 `../<技能>/playbooks/` 引用的技能其依赖必须同组，`all` 必须覆盖全部技能。
 
 当前清单发布 12 个技能、8 份 managed 文件、8 份 seeded 文件、2 个目录。改清单的正确姿势：改完先 `python3 mozi.py status -t .agents`（判双向一致）+ `python3 docs/mozi/scripts/check.py`，再 `copy` 到真实目标。
 

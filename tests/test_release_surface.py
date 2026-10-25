@@ -531,7 +531,8 @@ def audit_skill_contract_problems(root: Path) -> list[str]:
             for literal in contract["gate"]
             if literal not in text
         ]
-        description = (read_frontmatter(text) or {}).get("description", "")
+        fields = read_frontmatter(text) or {}
+        description = fields.get("description", "")
         problems += [
             f"{rel} 的 description 缺少触发词「{literal}」：模型看不到这条能力"
             for literal in contract["triggers"]
@@ -542,6 +543,13 @@ def audit_skill_contract_problems(root: Path) -> list[str]:
             for literal in contract["neighbors"]
             if literal not in text
         ]
+        # 导语里的一句话不能代替流程小节：删掉整节、只留一句「会停下」必须失败。
+        headings = [line.strip() for line in text.splitlines() if line.startswith("### ")]
+        if not any("停下等确认" in heading for heading in headings):
+            problems.append(f"{rel} 缺少「停下等确认」小节标题：导语不能代替流程")
+        # 审计技能必须能被模型发现；写成显式调用等于永远不触发。
+        if fields.get("disable-model-invocation", "false") != "false":
+            problems.append(f"{rel} 的 disable-model-invocation 必须是 false：审计技能要被模型发现")
     return problems
 
 
@@ -1205,6 +1213,20 @@ class ReleaseSurfaceTest(unittest.TestCase):
             "---\nname: mozi-improve\ndescription: 一个审计技能。\n---\n\n# x\n\n停下等确认、不改代码；边界 review、refactor。\n",
         )
         self.assertIn("description 缺少触发词「改善架构」", "\n".join(audit_skill_contract_problems(self.root)))
+
+    def test_audit_skill_needs_confirmation_section(self) -> None:
+        write(
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\n---\n\n# x\n\n这是硬门，会停下等确认、不改代码；边界 review、refactor。\n",
+        )
+        self.assertIn("缺少「停下等确认」小节标题", "\n".join(audit_skill_contract_problems(self.root)))
+
+    def test_audit_skill_must_be_model_invocable(self) -> None:
+        write(
+            self.root / "skills/mozi/mozi-improve/SKILL.md",
+            "---\nname: mozi-improve\ndescription: 改善架构、找重构机会。\ndisable-model-invocation: true\n---\n\n# x\n\n### 5 停下等确认\n\n不改代码；边界 review、refactor。\n",
+        )
+        self.assertIn("disable-model-invocation 必须是 false", "\n".join(audit_skill_contract_problems(self.root)))
 
     def test_audit_skill_routing_coverage_fails(self) -> None:
         for name in AUDIT_SKILLS:

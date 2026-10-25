@@ -31,7 +31,7 @@ disable-model-invocation: true
 | 只有模糊想法、想先聊聊把迷雾变清晰（头脑风暴） | [clarify](./playbooks/clarify.md)（探索模式） | 已有方向只是细节没定 → clarify 正常模式 |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
-审计类请求不按上表逐个 playbook 开工：全库架构改进 → `mozi-improve`；上线前条件体检 → `mozi-production-readiness`。这两个技能要求先列全候选或条件、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。
+审计类请求不按上表逐个 playbook 开工：架构改进（可指定目录或模块）→ `mozi-improve`；上线前条件体检 → `mozi-production-readiness`。这两个技能要求先列全候选或条件、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。
 
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
