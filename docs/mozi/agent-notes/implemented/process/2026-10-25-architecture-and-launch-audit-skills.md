@@ -1,21 +1,21 @@
-# Agent Note: 新增架构改进与上线就绪两个审计技能
+# Agent Note: 新增架构审计与代码层上线检查两个技能
 
 Status: implemented
 
 ## 问题
 
-现有 mozi-mode 的 playbook 覆盖修缺陷、加功能、重构、复审、调查等单步任务，但没有一类工作流是「先对全库做一次审计，列出全部候选或缺口，停下来等用户确认，再按批准的切片执行」。用户提出两类这样的需求：架构改进（找出可深化的模块并排序）与上线生产环境检查（把上线条件逐项比对，找出缺陷与功能缺失）。直接套 refactor 或 feature 会在没确认范围前就动手，套 investigate 又不会落到执行；把两者写进现有 playbook 会让 40 行预算与路由表同时膨胀。
+现有 mozi-mode 的 playbook 覆盖修缺陷、加功能、重构、复审、调查等单步任务，但没有一类工作流是「先对全库做一次审计，列出全部候选或缺口，停下来等用户确认，再按批准的切片执行」。用户提出两类这样的需求：架构改进（找出可深化的模块并排序）与代码层上线检查（把代码相关上线条件逐项比对，找出缺陷与能力缺失）。直接套 refactor 或 feature 会在没确认范围前就动手，套 investigate 又不会落到执行；把两者写进现有 playbook 会让 40 行预算与路由表同时膨胀。
 
 ## 决策
 
 新增两个技能，放在 `skills/mozi/`：
 
-- `mozi-improve`：用模块、接口、实现、深度、接缝、适配器、杠杆、局部性这套词汇找深化机会；`SKILL.md` 规定「列全部候选 → 停下等确认 → 按切片执行」，另带 `LANGUAGE.md`（词汇与原则）、`DEEPENING.md`（依赖类别与测试策略）、`INTERFACE-DESIGN.md`（设计两次的并行比较）。项目知识入口改为 `docs/mozi/local/ARCHITECTURE.md`，不沿用上游的 `.mozi/knowledge/rules/ARCHITECTURE.md`。
-- `mozi-production-readiness`：`SKILL.md` 规定「建检查表 → 收证据 → 分级 → 出报告并停下 → 按批准项修复 → 复验并给 go/no-go」；`CHECKLIST.md` 按发布定义、构建制品、配置密钥、安全合规、数据迁移、可靠性、可观测性、容量、部署回滚、产品完整性、文档运营、上线决策分组，每条给判定与证据。状态只能取 `通过 / 缺陷 / 缺失 / 不适用(理由) / 未知(缺什么证据)`；没有证据不得写通过，代理不自批 P0 豁免。
+- `mozi-arch`：用模块、接口、实现、深度、接缝、适配器、杠杆、局部性这套词汇找深化机会；`SKILL.md` 规定「列全部候选 → 停下等确认 → 按切片执行」，另带 `LANGUAGE.md`（词汇与原则）、`DEEPENING.md`（依赖类别与测试策略）、`INTERFACE-DESIGN.md`（设计两次的并行比较）。项目知识入口改为 `docs/mozi/local/ARCHITECTURE.md`，不沿用上游的 `.mozi/knowledge/rules/ARCHITECTURE.md`。
+- `mozi-ship`：`SKILL.md` 规定「建检查表 → 收证据 → 分级 → 出报告并停下 → 按批准项修复 → 复验并给 go/no-go」；`CHECKLIST.md` 只判代码层，按构建与依赖、配置与密钥、安全、数据迁移、错误与资源、可观测性、测试、API 兼容性、上线判定 9 组分组，每条给判定与证据；部署、DNS、容量、值班、客服、法务与产品范围不在内。状态只能取 `通过 / 缺陷 / 缺失 / 不适用(理由) / 未知(缺什么证据)`；没有证据不得写通过，代理不自批 P0 豁免。
 
 两个技能的确认门都是硬门：列出候选或报告后停止当前回合，等用户明确回复；确认前不改代码、不提交、不部署。执行阶段复用 mozi-mode 的 `refactor`、`feature`、`bug-fix` playbook 与 `GATES.md`，不为审计另造一套交付合同。
 
-`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.4.0。README、USAGE 与仓库测试中的 profile 期望同步更新。确认门、description 触发词与技能级路由由 `tests/test_release_surface.py` 与 `tests/skill_routing_cases.tsv` 检查；根目录规程的 200 行预算也接进发布面，新增 `CHECKLIST.md` 超限会让测试失败。早停审计的未审组与 `未知` 一样进入判定表：没有逐组具名接受就不能给「可上线」；批准菜单把修复、P0/P1 豁免与 `未知`/未审接受分开，`全部执行` 不隐含后两类。
+`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.5.0。README、USAGE 与仓库测试中的 profile 期望同步更新。确认门、description 触发词与技能级路由由 `tests/test_release_surface.py` 与 `tests/skill_routing_cases.tsv` 检查；根目录规程的 200 行预算也接进发布面，新增 `CHECKLIST.md` 超限会让测试失败。早停审计的未审条目与 `未知` 一样进入判定表：没有逐项或逐组具名接受就不能给「可上线」；批准菜单把修复、P0/P1 豁免与 `未知`/未审接受分开，`全部执行` 不隐含后两类。
 
 ## 曾考虑的替代方案
 
@@ -40,11 +40,11 @@ Status: implemented
 ## 判据
 
 - c1：两个技能的 `SKILL.md` 存在，frontmatter 的 name 与目录一致，description 说明何时使用。
-- c2：`mozi-improve` 的流程包含「列出全部候选 → 停下等确认 → 按切片执行」，并指向 mozi-mode 的 refactor/feature/bug-fix 与 GATES。
-- c3：`mozi-production-readiness` 的流程包含「建检查表 → 收集证据 → 分级 → 报告并停下 → 确认后修复 → go/no-go」，`CHECKLIST.md` 覆盖 12 组上线条件。
+- c2：`mozi-arch` 的流程包含「列出全部候选 → 停下等确认 → 按切片执行」，并指向 mozi-mode 的 refactor/feature/bug-fix 与 GATES。
+- c3：`mozi-ship` 的流程包含「建检查表 → 收集证据 → 分级 → 报告并停下 → 确认后修复 → go/no-go」，`CHECKLIST.md` 覆盖 9 组代码层条件。
 - c4：清单新增 `engineering` profile（含 mozi-mode 与两个技能），`all` 覆盖全部技能，`core` 仍只有 mozi-mode。
 - c5：`check.py`、`status -t .agents`、`unittest`、`usage_drill.py` 全部通过。
-- c6：两条真实请求分别命中 `mozi-improve` 与 `mozi-production-readiness`，不落到 bug-fix/refactor/feature。
+- c6：两条真实请求分别命中 `mozi-arch` 与 `mozi-ship`，不落到 bug-fix/refactor/feature。
 - c7：技能文档不含只在墨子仓库成立的 `tests/`、`mozi.py`、`manifest.json`，且技能树相对链接可解析。
 - c8：确认门、description 触发词与技能路由有可复跑的检查，删掉「停下等确认」或触发短语会让测试失败。
 

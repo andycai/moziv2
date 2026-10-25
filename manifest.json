@@ -1,6 +1,6 @@
 {
   "schema": 5,
-  "version": "4.4.0",
+  "version": "4.5.0",
   "min_compatible": "3.0.0",
   "profiles": {
     "core": [
@@ -8,8 +8,8 @@
     ],
     "engineering": [
       "mozi-mode",
-      "mozi-improve",
-      "mozi-production-readiness"
+      "mozi-arch",
+      "mozi-ship"
     ],
     "unity": [
       "mozi-mode",
@@ -32,8 +32,8 @@
     ],
     "all": [
       "mozi-mode",
-      "mozi-improve",
-      "mozi-production-readiness",
+      "mozi-arch",
+      "mozi-ship",
       "unity-mode",
       "skynet-mode",
       "unity-cli",

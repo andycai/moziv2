@@ -28,7 +28,7 @@
 - **检查权划分：** `docs/mozi/scripts/check.py` 随知识层发布，只判目标上 `docs/mozi/` 那棵树。技能源树与仓库根文档不在它的管辖范围内，只在墨子仓库成立的检查不写进这里。
 - **依赖方向：** 仓库侧检查复用 `check.py` 的 `link_failures`；反向不成立——`check.py` 看不到技能源树，不得为它添加检查项。
 - **技能复用结构：** 工作流 playbook 只在 `skills/mozi/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，与 mozi-mode 同分类，触发表经 `../mozi-mode/playbooks/<name>.md` 跨技能引用。
-- **审计技能边界：** `mozi-improve` 与 `mozi-production-readiness` 只负责「列全部候选或条件 → 等用户确认 → 按批准项切片」；执行阶段复用 mozi-mode 的 `refactor`/`feature`/`bug-fix` 与 `GATES.md`，不另造交付合同。二者与 mozi-mode 同属 `engineering` profile；`core` 保持最小接入。
+- **审计技能边界：** `mozi-arch` 与 `mozi-ship` 只负责「列全部候选或代码层条件 → 等用户确认 → 按批准项切片」；执行阶段复用 mozi-mode 的 `refactor`/`feature`/`bug-fix` 与 `GATES.md`，不另造交付合同。二者与 mozi-mode 同属 `engineering` profile；`core` 保持最小接入。
 - **技能分类布局：** 技能一律放在一层分类目录下（`skills/<分类>/<技能>/SKILL.md`）；`link` 在目标 `skills/` 下建立平铺链接（`skills/<技能>` → 具体技能目录，不镜像分类层级，harness 的技能发现只扫目标 skills/ 顶层）；同分类跨技能引用 `../<技能>/playbooks/…` 经平铺链接在源树与目标树解析到同一路径。
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 平铺链接解析，单独 link 模式技能时其触发表全是死链。
 - **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本（来源见 Agent Note），不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这两个分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。
