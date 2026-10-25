@@ -509,7 +509,7 @@ AUDIT_SKILLS = {
 }
 AUDIT_SKILL_ROUTING = "tests/skill_routing_cases.tsv"
 # 两个用户场景是技能存在的理由：删掉对应用例会静默失去覆盖，所以单独钉住。
-AUDIT_ROUTING_REQUIRED = (("YooAsset", "mozi-improve"), ("UniTask", "mozi-improve"), ("重构机会", "mozi-improve"), ("正确性", "mozi-improve"), ("能不能上线", "mozi-improve"))
+AUDIT_ROUTING_REQUIRED = (("参考", "mozi-improve"), ("替换", "mozi-improve"), ("重构机会", "mozi-improve"), ("正确性", "mozi-improve"), ("能不能上线", "mozi-improve"))
 
 
 def audit_skill_contract_problems(root: Path) -> list[str]:
@@ -608,7 +608,7 @@ def skill_routing_case_problems(root: Path) -> list[str]:
         if not any(keyword in request and routed == expected for request, routed in expected_by_request.items())
     ]
     problems += [
-        f"技能级路由缺少「{keyword}」→「{expected}」场景：架构、质量对标、YooAsset/UniTask 替换与上线体检要有回归用例"
+        f"技能级路由缺少「{keyword}」→「{expected}」场景：架构、质量对标、同类项目参考/替换与上线体检要有回归用例"
         for keyword, expected in missing_examples
     ]
     return problems
@@ -1272,8 +1272,8 @@ class ReleaseSurfaceTest(unittest.TestCase):
             write(self.root / f"skills/mozi/{name}/SKILL.md", f"---\nname: {name}\ndescription: 示例。\n---\n")
         write(self.root / AUDIT_SKILL_ROUTING, "帮我改善架构\tmozi-improve\n")
         problems = "\n".join(skill_routing_case_problems(self.root))
-        self.assertIn("缺少「YooAsset」→「mozi-improve」场景", problems)
-        self.assertIn("缺少「UniTask」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「参考」→「mozi-improve」场景", problems)
+        self.assertIn("缺少「替换」→「mozi-improve」场景", problems)
         self.assertIn("缺少「重构机会」→「mozi-improve」场景", problems)
         self.assertIn("缺少「正确性」→「mozi-improve」场景", problems)
         self.assertIn("缺少「能不能上线」→「mozi-improve」场景", problems)

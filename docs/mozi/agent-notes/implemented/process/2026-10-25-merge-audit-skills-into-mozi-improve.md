@@ -42,7 +42,7 @@ Status: implemented
 - e2：`SKILL.md` 有架构与质量/对标两条 lens、统一清单格式、硬确认门；执行映射到 refactor/feature/bug-fix 与 GATES。
 - e3：`CHECKLIST.md` 为 9 组 45 条，覆盖正确性、稳定性、可靠性、可用性与自诊断、性能与资源、兼容与迁移、可维护与可测试、安全、对标判定。
 - e4：`BENCHMARK.md` 含参照固定、公平性、workload、parity/差异化、差分测试与宿主回归；技能不再有上线检查清单。
-- e5：路由回归集包含架构改进、YooAsset 对标、UniTask 替换、质量审查，均期望 `mozi-improve`。
+- e5：路由回归集包含架构改进、同类项目参考、替换、质量审查，均期望 `mozi-improve`。
 - e6：`check.py`、`status -t .agents`、`doctor -t .agents`、`unittest`、`usage_drill.py` 全部通过。
 - e7：两份旧 Note 与新 Note 交叉链接；旧 Note 保留历史决策，新 Note 说明合并与删除范围。
 - e8：技能文档不含只在墨子仓库成立的 `tests/`、`mozi.py`、`manifest.json`；相对链接可解析；SKILL.md ≤150 行，reference ≤200 行。
@@ -54,4 +54,4 @@ Status: implemented
 - `python3 mozi.py doctor -t .agents`：清单、技能树与发布面。
 - `python3 -m unittest discover -s tests`：技能契约、路由、确认门、profile 与预算。
 - `python3 tests/usage_drill.py`：USAGE 示例与事实行复跑。
-- 人工复核：9 组 45 条逐条看证据是否能在代码/CI 取得；YooAsset/UniTask 两个场景是否能按 BENCHMARK 落成 workload 与 parity 矩阵。
+- 人工复核：9 组 45 条逐条看证据是否能在代码/CI 取得；参考/替换场景是否能按 BENCHMARK 落成 workload 与 parity 矩阵。
