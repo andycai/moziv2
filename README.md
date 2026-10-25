@@ -43,7 +43,7 @@ python3 -m unittest discover -s tests  # 自检器、发布器与证据门禁的
 python3 tests/gate_drill.py            # 交付门禁的 C0/C1/C2、豁免与预算行为试跑
 ```
 
-`check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面契约在本仓库侧执行：清单与文件双向一致、profile 定义与 sibling 依赖由 `mozi.py status` / `doctor` 判，技能 frontmatter、行数预算、playbook 契约（不适用 / 完成判据 / 证据）与根文档链接由 `tests/test_release_surface.py` 判。
+`check.py` 随知识层发布，目标项目跑同一条命令即可自查；正因为它跑在别人的仓库里，它只判 `docs/mozi/` 这棵树——目标项目自己的 `manifest.json`、`skills/` 与根文档不归它判。发布面契约在本仓库侧执行：清单与文件双向一致、profile 定义与 sibling 依赖由 `mozi.py status` / `doctor` 判，技能 frontmatter、行数预算（含技能根目录规程）、playbook 契约（不适用 / 完成判据 / 证据）、审计技能的确认门与触发词、技能级路由用例与根文档链接由 `tests/test_release_surface.py` 判。
 
 `local/LESSONS.md` 的条目格式、来源与执行者闭集、活跃条数与单条长度也由 `check.py` 的 `lessons` 项执行——这套契约原本只写在文档里，靠写的人自觉；校验器把它变成了失败信号。仍然只留在文字里的，是「什么时候写」这类需要人的判断：条目值不值得写、该不该合并，复审时看。
 

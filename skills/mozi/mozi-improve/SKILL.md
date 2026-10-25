@@ -19,7 +19,7 @@ description: 在代码库里寻找架构改进机会：按模块、接口、接�
 
 ### 1 定范围与判据
 
-用户指定目录就只查那里；没指定时按顺序取：近期变更热区（`git log --stat`）、用户报告的摩擦、缺测试的模块。开工前复述范围与完成判据：**候选清单里每个候选都有文件、问题、方案、收益、风险、验证方式与证据**。判据缺失就先问，确认后再开始。
+用户指定目录就只查那里；没指定时按顺序取：近期变更热区（`git log --stat`）、用户报告的摩擦、缺测试的模块。开工前复述范围与完成判据：**候选清单里每个候选都有文件、问题、方案、收益、风险、验证方式、规模与证据，并分成建议执行/可选/不建议三组**。判据缺失就先问，确认后再开始。
 
 ### 2 读执行路径
 
@@ -49,7 +49,7 @@ description: 在代码库里寻找架构改进机会：按模块、接口、接�
 - 验证：执行后跑哪个命令、看什么信号
 - 规模：预计改动范围与顺序
 
-候选超过 5 个、或会跨会话时，把清单写到 `.mozi/artifacts/architecture-improvements/<yyyy-mm-dd>-improvements.md`，消息里只给摘要与文件路径。
+报告开头写覆盖范围：审了哪些入口与区域、没覆盖哪些（原因）；候选清单的完整性以此为边界。候选超过 5 个、或会跨会话时，把清单写到 `.mozi/artifacts/architecture-improvements/<yyyy-mm-dd>-improvements.md`，消息里只给摘要、覆盖范围与文件路径。
 
 ### 5 停下等确认
 
@@ -57,7 +57,7 @@ description: 在代码库里寻找架构改进机会：按模块、接口、接�
 
 ### 6 确认后按切片执行
 
-- 一个候选一片；先按 [DEEPENING.md](./DEEPENING.md) 判依赖类别，再决定测试穿过接口的方式与迁移顺序。零行为变化走 [refactor](../mozi-mode/playbooks/refactor.md)，改变行为走 [feature](../mozi-mode/playbooks/feature.md)，修缺陷走 [bug-fix](../mozi-mode/playbooks/bug-fix.md)。
+- 一个候选一片；先按 [DEEPENING.md](./DEEPENING.md) 判依赖类别，再决定测试穿过接口的方式与迁移顺序。片内按迁移顺序保留回退点（多个提交可在交付前 squash），不把整片压成一次不可回退的写入。零行为变化走 [refactor](../mozi-mode/playbooks/refactor.md)，改变行为走 [feature](../mozi-mode/playbooks/feature.md)，修缺陷走 [bug-fix](../mozi-mode/playbooks/bug-fix.md)。
 - 接口有多种合理形态时，先按 [INTERFACE-DESIGN.md](./INTERFACE-DESIGN.md) 并行出 2–4 个方案，比较深度、局部性与接缝位置，再选。
 - 每片先留失败证据或等价的前后对比，再用同一命令复验；按 [GATES.md](../mozi-mode/GATES.md) 交付，一片一个本地提交。
 - 不顺手改未批准的候选；执行中发现新候选，停手记进清单，等下一次确认。
