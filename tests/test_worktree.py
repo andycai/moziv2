@@ -344,6 +344,27 @@ class AuditTest(WorktreeCase):
         self.assertFalse(item["merged"])
         self.assertFalse(item["removable"])
 
+    def test_ignored_files_are_not_removable(self) -> None:
+        exclude = self.repo / ".git" / "info" / "exclude"
+        exclude.write_text("report.md\n", encoding="utf-8")
+        (self.path1 / "report.md").write_text("evidence\n", encoding="utf-8")
+        code, payload = run("audit", "--repo", str(self.repo), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        item = next(item for item in payload["worktrees"] if Path(item["path"]).resolve() == self.path1.resolve())
+        self.assertTrue(item["ignored"])
+        self.assertFalse(item["removable"])
+        self.assertNotIn(str(self.path1.resolve()), payload["cleanup"])
+
+    def test_non_slice_worktree_is_not_managed_or_removable(self) -> None:
+        other = self.root / "review"
+        git(self.repo, "worktree", "add", "-q", str(other), "-b", "feature-x", "HEAD")
+        code, payload = run("audit", "--repo", str(self.repo), "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        item = next(item for item in payload["worktrees"] if Path(item["path"]).resolve() == other.resolve())
+        self.assertFalse(item["managed"])
+        self.assertFalse(item["removable"])
+        self.assertNotIn(str(other.resolve()), payload["cleanup"])
+
     def test_bad_base_is_refused(self) -> None:
         code, payload = run("audit", "--repo", str(self.repo), "--base", "deadbeef")
         self.assertEqual(code, 1)
@@ -397,6 +418,25 @@ class RemoveTest(WorktreeCase):
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "not-verified")
         self.assertTrue(self.path.is_dir())
+
+    def test_ignored_files_are_refused_without_allow(self) -> None:
+        exclude = self.repo / ".git" / "info" / "exclude"
+        exclude.write_text("report.md\n", encoding="utf-8")
+        (self.path / "report.md").write_text("evidence\n", encoding="utf-8")
+        code, payload = run("remove", "--repo", str(self.repo), "--path", str(self.path), "--verified")
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "ignored-files")
+        self.assertTrue(self.path.is_dir())
+
+    def test_ignored_files_can_be_removed_after_archive(self) -> None:
+        exclude = self.repo / ".git" / "info" / "exclude"
+        exclude.write_text("report.md\n", encoding="utf-8")
+        (self.path / "report.md").write_text("evidence\n", encoding="utf-8")
+        code, payload = run(
+            "remove", "--repo", str(self.repo), "--path", str(self.path), "--verified", "--allow-ignored"
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertFalse(self.path.exists())
 
     def test_unmerged_branch_is_refused_when_deleting(self) -> None:
         (self.path / "work.txt").write_text("done\n", encoding="utf-8")

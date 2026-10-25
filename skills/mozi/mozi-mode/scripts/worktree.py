@@ -116,6 +116,12 @@ def is_dirty(repo: Path) -> bool:
     return not ok or bool(out)
 
 
+def has_ignored_files(repo: Path) -> bool:
+    """被忽略的文件也算待回收成果：`git worktree remove` 会连它们一起删掉。"""
+    ok, out = git_ok(repo, "status", "--porcelain", "--ignored")
+    return not ok or any(line.startswith("!! ") for line in out.splitlines())
+
+
 def check_worktree_support(repo: Path) -> None:
     ok, _ = git_ok(repo, "worktree", "list", "--porcelain")
     if not ok:
@@ -312,7 +318,12 @@ def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
         if ok:
             target_head = value
         clean = bool(target_head) and not is_dirty(path)
+        ignored = bool(target_head) and has_ignored_files(path)
         merged = bool(target_head) and git_ok(repo, "merge-base", "--is-ancestor", target_head, head)[0]
+        managed = bool(branch) and branch == f"{BRANCH_PREFIX}{path.name}" and path.parent in {
+            repo.parent / f"{repo.name}{WORKTREE_DIR}",
+            repo / WORKTREE_DIR,
+        }
         ahead_ok, ahead = git_ok(repo, "rev-list", "--count", f"{base}..{target_head}") if target_head else (False, "")
         items.append(
             {
@@ -322,8 +333,10 @@ def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
                 "head": target_head,
                 "commits": int(ahead) if ahead_ok and ahead.isdigit() else 0,
                 "clean": clean,
+                "ignored": ignored,
                 "merged": merged,
-                "removable": clean and merged,
+                "managed": managed,
+                "removable": clean and merged and not ignored and managed,
             }
         )
     items.sort(key=lambda item: item["path"])
@@ -355,6 +368,11 @@ def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
         raise Refused("main-worktree", "主工作目录不是切片 worktree，拒绝清理")
     if is_dirty(target):
         raise Refused("dirty-worktree", f"{target} 有未提交改动或未跟踪文件：先回收成果")
+    if has_ignored_files(target) and not args.allow_ignored:
+        raise Refused(
+            "ignored-files",
+            f"{target} 含被忽略文件（如 .mozi/artifacts）：先归档，再加 --allow-ignored 才会删除",
+        )
     if not args.verified:
         raise Refused("not-verified", "父级尚未验收：确认范围检查、集成复验与审查都已通过后再加 --verified")
     branch = entry.get("branch", "").removeprefix("refs/heads/")
@@ -429,6 +447,7 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--repo", required=True)
     remove.add_argument("--path", required=True)
     remove.add_argument("--verified", action="store_true")
+    remove.add_argument("--allow-ignored", action="store_true")
     remove.add_argument("--delete-branch", action="store_true")
     remove.set_defaults(func=cmd_remove)
 

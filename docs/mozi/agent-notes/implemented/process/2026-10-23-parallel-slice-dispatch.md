@@ -72,13 +72,13 @@ worktree 路径、分支、基线 SHA、agent ID、交回提交与状态只在�
 | `create` | `--repo` `--slice` `--base` | `--location outside\|inside` | 在确定 SHA 上建分支与 worktree |
 | `audit` | `--repo` `--base` | — | 只读列出所有切片 worktree 的 clean/merged/removable |
 | `status` | `--repo` `--path` `--base` | — | 回报分支、基线、领先提交数与是否 dirty |
-| `remove` | `--repo` `--path` | `--verified` `--delete-branch` | 安全清理：脏目录、未验收、未合并分支一律拒绝 |
+| `remove` | `--repo` `--path` | `--verified` `--delete-branch` `--allow-ignored` | 安全清理：脏目录、未验收、未合并分支一律拒绝；忽略文件需先归档 |
 
 stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `reason`（闭集里的一个代码）与 `message`。
 
 - `check`：`repo_root`、`head`、`branch`、`dirty`、`problems`
 - `create`：`slice`、`path`、`branch`、`base`、`location`
-- `audit`：`repo_root`、`base`、`head`、`worktrees[]`（`path`、`slice`、`branch`、`head`、`commits`、`clean`、`merged`、`removable`）、`cleanup[]`
+- `audit`：`repo_root`、`base`、`head`、`worktrees[]`（`path`、`slice`、`branch`、`head`、`commits`、`clean`、`ignored`、`merged`、`managed`、`removable`）、`cleanup[]`
 - `status`：`path`、`branch`、`head`、`base`、`commits`、`dirty`
 - `remove`：`path`、`branch`、`branch_deleted`
 
@@ -86,11 +86,11 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 
 所有 verb 的锚点是**主工作树**：`--repo` 指向同一仓库的链接 worktree 时以 `not-main-worktree` 拒绝。否则脏主目录检查、`<仓库>.worktrees` 命名与清理判定会各自长出一套基准，隔离纪律被绕过。
 
-`audit` 只读，不改任何 worktree；`removable` 只表示「目录干净且 head 已合入当前 HEAD」的机械条件，不等于已验收，真正删除仍要 `remove --verified`。收尾时先 `audit` 列出，再逐片清理，最后 `git worktree prune`。
+`audit` 只读，不改任何 worktree；`removable` 只表示「目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`」的机械条件，不等于已验收，真正删除仍要 `remove --verified`。含 `.mozi/artifacts` 等被忽略文件时，先归档到主树再加 `--allow-ignored`；否则 `remove` 以 `ignored-files` 拒绝。收尾时先 `audit` 列出，再逐片清理，最后 `git worktree prune`。
 
 `check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 按契约顺序列出全部发现（无 HEAD 时也照实报告 `dirty`）。`create` 同样拒绝脏的主工作目录——基线必须无歧义；树外位置会按真实落点校验，`<仓库>.worktrees` 若是指向仓库的符号链接则以 `location-not-ignored` 拒绝，不把 worktree 写进工作树。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `dirty-worktree` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
 
-拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-argument`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-main-worktree`、`not-verified`、`not-slice-branch`、`branch-not-merged`。
+拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-argument`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-main-worktree`、`not-verified`、`ignored-files`、`not-slice-branch`、`branch-not-merged`。
 
 固定命名：分支 `mozi-<切片ID>`；树外路径 `<仓库父目录>/<仓库目录名>.worktrees/<切片ID>`；树内路径 `<仓库根>/.worktrees/<切片ID>`，且要求 `.worktrees/` 已被 Git 忽略（用子路径探测，因为目录尚不存在），否则以 `location-not-ignored` 拒绝。切片 ID 只允许 `[a-z0-9][a-z0-9-]*`。`remove` 的判定顺序：未知 worktree、主工作目录、脏目录、未带 `--verified`、`--delete-branch` 时的分支归属与合并判定。分支名必须等于 `mozi-<切片目录名>`，否则以 `not-slice-branch` 拒绝——别人的 `feature-x` 不能被顺手删掉。worktree 处于游离 HEAD 时，`--delete-branch` 要求 HEAD 至少被一个分支包含，否则以 `branch-not-merged` 拒绝：否则删目录就让这些提交只剩 reflog 可达。
 
@@ -117,7 +117,7 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 
 ## 验证
 
-- `tests/test_worktree.py` 覆盖前置检查（真实仓库根、无 HEAD、脏改动、链接 worktree 不能当基线、无 HEAD 时 `dirty` 仍如实）、创建（树外默认路径、树内需已忽略、符号链接落点、路径/分支已存在、非法基线、非法切片 ID、缺参数）、拒绝顺序、状态（分支、基线、领先提交数、dirty、未知路径）、审计（列出切片、排除主树、脏目录/未合入提交不可清理、非法基线）、清理（脏目录、未验收、未合入分支、非切片分支、游离 HEAD 无分支可达、主工作目录、符号链接到主树、跨仓库 worktree、未知路径、干净已验收可无需 force 删除）；全部跑在 `tempfile` 下的临时仓库。
+- `tests/test_worktree.py` 覆盖前置检查（真实仓库根、无 HEAD、脏改动、链接 worktree 不能当基线、无 HEAD 时 `dirty` 仍如实）、创建（树外默认路径、树内需已忽略、符号链接落点、路径/分支已存在、非法基线、非法切片 ID、缺参数）、拒绝顺序、状态（分支、基线、领先提交数、dirty、未知路径）、审计（列出切片、排除主树、脏目录/未合入提交/忽略文件/非切片树不可清理、非法基线）、清理（脏目录、未验收、忽略文件需 `--allow-ignored`、未合入分支、非切片分支、游离 HEAD 无分支可达、主工作目录、符号链接到主树、跨仓库 worktree、未知路径、干净已验收可无需 force 删除）；全部跑在 `tempfile` 下的临时仓库。
 - `tests/test_release_surface.py`：并行规程必须含两道准入、`派发决定`/`不派发原因`、四类降级与 `merge --no-ff`；`SKILL.md` 必须链接它；feature/refactor 必含「依赖检查 + 两道准入」；`SKILL.md` 的 description 不得退回「慎重」措辞。删掉 `## 两道准入` 与「修改串行」两句后该用例变红，恢复即绿。
 - `tests/parallel_drill.py`：一次行为试跑覆盖建树、双片提交、串行 `merge --no-ff`、集成后复验、安全清理、脏现场拒绝清理与收尾对账；脚本只报自己看得到的事实，派发次数由父级回复记录。
 - 首轮实测（2026-10-23）数值：见 `## 后果`，随每次重跑刷新命令输出而不是改写这里的计数。

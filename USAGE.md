@@ -838,7 +838,7 @@ python3 <技能目录>/scripts/worktree.py check  --repo <主工作树>
 python3 <技能目录>/scripts/worktree.py create --repo <主工作树> --slice <id> --base <SHA> [--location outside|inside]
 python3 <技能目录>/scripts/worktree.py audit  --repo <主工作树> --base <SHA>
 python3 <技能目录>/scripts/worktree.py status --repo <主工作树> --path <worktree> --base <SHA>
-python3 <技能目录>/scripts/worktree.py remove --repo <主工作树> --path <worktree> [--verified] [--delete-branch]
+python3 <技能目录>/scripts/worktree.py remove --repo <主工作树> --path <worktree> [--verified] [--delete-branch] [--allow-ignored]
 ```
 
 stdout 恒为一个 JSON 对象；退出码 `0` 就绪/成功、`1` 拒绝（带 `reason`）、`2` 用法错误。`--repo` 必须是**主工作树**，指到链接 worktree 会被拒（`not-main-worktree`）。
@@ -851,7 +851,7 @@ $ python3 .../worktree.py create --repo . --slice feat-a --base HEAD
 {"ok": true, "verb": "create", "slice": "feat-a", "path": "<仓库>.worktrees/feat-a", "branch": "mozi-feat-a", "base": "0ccfc1a5…", "location": "outside"}
 
 $ python3 .../worktree.py audit --repo . --base HEAD
-{"ok": true, "verb": "audit", "repo_root": "<仓库>", "base": "0ccfc1a5…", "head": "0ccfc1a5…", "worktrees": [{"path": "…/feat-a", "slice": "feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "commits": 0, "clean": true, "merged": true, "removable": true}], "cleanup": ["…/feat-a"]}
+{"ok": true, "verb": "audit", "repo_root": "<仓库>", "base": "0ccfc1a5…", "head": "0ccfc1a5…", "worktrees": [{"path": "…/feat-a", "slice": "feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "commits": 0, "clean": true, "ignored": false, "merged": true, "managed": true, "removable": true}], "cleanup": ["…/feat-a"]}
 
 $ python3 .../worktree.py status --repo . --path <仓库>.worktrees/feat-a --base HEAD
 {"ok": true, "verb": "status", "path": "…/feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "base": "0ccfc1a5…", "commits": 0, "dirty": false}
@@ -864,7 +864,7 @@ $ python3 .../worktree.py remove --repo . --path <仓库>.worktrees/feat-a --ver
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在 `<仓库>.worktrees/<id>`（树外），`--location inside` 落在 `<仓库>/.worktrees/<id>` 且要求该目录已被忽略。`audit` 只读列出所有切片 worktree 的 `clean`/`merged`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在 `<仓库>.worktrees/<id>`（树外），`--location inside` 落在 `<仓库>/.worktrees/<id>` 且要求该目录已被忽略。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含 `.mozi/artifacts` 等被忽略文件时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
 
 ## 8 自检与 CI
 
