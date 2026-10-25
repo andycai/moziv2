@@ -499,12 +499,12 @@ def commit_push_gate_problems(root: Path) -> list[str]:
 # 所以把三条承诺变成可复跑的检查；删掉任一条，测试必须变红。
 AUDIT_SKILLS = {
     "mozi-improve": {
-        "gate": ("停下等确认", "不改代码"),
+        "gate": ("停下等确认", "不改代码", "全部执行", "不执行"),
         "triggers": ("改善架构", "重构机会"),
         "neighbors": ("review", "refactor"),
     },
     "mozi-production-readiness": {
-        "gate": ("停下等确认", "不改代码", "不等于通过"),
+        "gate": ("停下等确认", "不改代码", "不等于通过", "全部执行", "不执行"),
         "triggers": ("能不能上线", "生产就绪"),
         "neighbors": ("review", "bug-fix"),
     },

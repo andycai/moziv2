@@ -18,7 +18,7 @@ disable-model-invocation: true
 | --- | --- | --- |
 | 缺陷：东西坏了、输出不对、报错、回归 | [bug-fix](./playbooks/bug-fix.md) | 带"慢"但没数字 → hillclimb；只要分析不要修 → investigate |
 | 新行为：加个 X、支持 Y、实现 Z | [feature](./playbooks/feature.md) | 纯结构调整且零行为变化 → refactor |
-| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；用户说了"别改代码" → 一律 investigate |
+| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；只要解释、不要候选清单、"别改代码" → investigate；要可批准的候选清单 → `mozi-improve` |
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
@@ -31,7 +31,7 @@ disable-model-invocation: true
 | 只有模糊想法、想先聊聊把迷雾变清晰（头脑风暴） | [clarify](./playbooks/clarify.md)（探索模式） | 已有方向只是细节没定 → clarify 正常模式 |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
-审计类请求不按上表逐个 playbook 开工：架构改进（可指定目录或模块）→ `mozi-improve`；上线前条件体检 → `mozi-production-readiness`。这两个技能要求先列全候选或条件、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。
+审计类请求不按上表逐个 playbook 开工：架构改进（可指定目录或模块）→ `mozi-improve`；上线前条件体检 → `mozi-production-readiness`。这两个技能要求先列全候选或条件、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。判别：要一份可批准的候选清单或条件报告 → 审计技能；只要解释、不要清单 → investigate。
 
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
