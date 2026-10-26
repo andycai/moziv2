@@ -37,9 +37,11 @@ Status: implemented
 
 ## 验证
 
-2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过（355 例）。
+2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过。
 
-反向验证，各自实测：把 `/.mozi/` 加回 `.gitignore`，仓库级用例 `test_this_repository_passes` 变红——夹具用例 `test_ignored_process_dir_fails` 自己造临时根目录，加回仓库的忽略规则不会让它变红，这里只记实际变红的那个；删掉 `docs/mozi/AGENTS.md` 的「过程产物」一节，同样只有仓库级用例变红（`process_artifact_problems` 的 `PROCESS_ENTRY` 分支没有自带夹具，属已知覆盖缺口）。`.mozi/*` 与 `/.mozi/artifacts/` 两种写法由新增夹具 `test_process_ignored_by_glob_fails` 覆盖。
+反向验证，各自实测：把 `/.mozi/` 加回 `.gitignore`，仓库级用例 `test_this_repository_passes` 变红——夹具用例自己造临时根目录，加回仓库的忽略规则不会让它变红，这里只记实际变红的那个；删掉 `docs/mozi/AGENTS.md` 的「过程产物」一节，同样只有仓库级用例变红（`process_artifact_problems` 的 `PROCESS_ENTRY` 分支没有自带夹具，属已知覆盖缺口）。
+
+忽略写法的覆盖按夹具逐个算：`.mozi/*` 由 `test_process_ignored_by_glob_fails`、`/.mozi/artifacts/` 由 `test_process_ignored_subdirectory_fails`、整行 `.mozi` 由 `test_ignored_process_dir_fails`。前两条各自单独存在，是因为把 `ignores_process_dir` 的子目录前缀判定删掉时，只写 `.mozi/*` 的夹具仍然全绿——它测不到子目录这一半。
 
 ## 相关内容
 

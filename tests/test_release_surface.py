@@ -1209,6 +1209,14 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / ".gitignore", ".mozi/*\n")
         self.assert_reports("忽略了 .mozi/")
 
+    def test_process_ignored_subdirectory_fails(self) -> None:
+        """只忽略 `.mozi/artifacts/` 同样让证据不跟仓库走：子目录前缀必须判到。
+
+        这条单独存在，是因为只写 `.mozi/*` 的夹具删掉前缀判定后仍然全绿——它测不到子目录。
+        """
+        write(self.root / ".gitignore", "/.mozi/artifacts/\n")
+        self.assert_reports("忽略了 .mozi/")
+
     def test_relay_not_linked_from_handoff_fails(self) -> None:
         """handoff 不指向 RELAY：交出方按旧 playbook 组包，跨 harness 时照旧有损。"""
         body = "# 转场\n\n" + "".join(f"{item}\n" for item in RELAY_BLOCKS)
