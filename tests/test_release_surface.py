@@ -17,6 +17,7 @@ import ast
 import importlib.util
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -921,9 +922,23 @@ def parallel_doc_problems(root: Path) -> list[str]:
 
 
 RELAY_DOC = "skills/mozi/mozi-mode/RELAY.md"
-# 转场包七块：接收方按块名找，缺一块就少一句该写的内容
-RELAY_BLOCKS = ("0 三十秒", "1 需求合同", "2 已落地", "3 进行中", "4 环境", "5 下一步", "6 缺口")
-# 收发两侧的门：没有「先提交」包会落进未提交的工作树，没有「声明缺口」接收方会用 PASS 掩盖跑不了的验证
+# 转场包七块：按行首编号定位，块名出现在别处不算写了模板（散文里提一句「缺口」很常见）
+RELAY_BLOCKS = {
+    "0": "三十秒",
+    "1": "需求合同",
+    "2": "已落地",
+    "3": "进行中",
+    "4": "环境",
+    "5": "下一步",
+    "6": "缺口",
+}
+RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (\S)", re.MULTILINE)
+# 步骤数按小节逐个判：整文件子串匹配时，删掉步骤 4 只要标题里还有那个词就通过
+RELAY_STEPS = (("## 交出方五步", 5), ("## 接收方四步门", 4))
+RELAY_STEP_LINE = re.compile(r"^(\d)\. ", re.MULTILINE)
+# 无技能时可复制的五行纪律：接收方拿不到本技能，这五行就是它全部的纪律
+RELAY_MINIMUM = ("判据必须可判定", "关键论断标", "先跑复验命令", "跑不了的验证", "push 到共享分支前先问")
+# 收发两侧的门
 RELAY_GATES = ("先提交", "复述", "声明缺口")
 RELAY_POINTERS = (
     "skills/mozi/mozi-mode/playbooks/handoff.md",
@@ -940,14 +955,30 @@ def relay_contract_problems(root: Path) -> list[str]:
     doc = root / RELAY_DOC
     skill = root / WORKFLOW_SKILL
     if not doc.is_file():
-        # 已经有入口引用它却没文件，就是缺件；整棵技能树都没有时不判
-        if skill.is_file() and "RELAY.md" in skill.read_text(encoding="utf-8"):
-            return [f"{RELAY_DOC} 不存在：{WORKFLOW_SKILL} 已经引用它"]
+        # 缺件判定不能只看指针：指针与文件一起删就静默通过了。只要技能树还带着
+        # handoff 或 session-pickup，转场就仍然会发生，规程必须在。
+        carries_transfer = any((root / rel).is_file() for rel in RELAY_POINTERS)
+        if carries_transfer or (skill.is_file() and "RELAY.md" in skill.read_text(encoding="utf-8")):
+            return [f"{RELAY_DOC} 不存在：转场仍会发生，规程必须在"]
         return []
     text = doc.read_text(encoding="utf-8")
+    found = {match.group(1) for match in RELAY_BLOCK_LINE.finditer(text)}
     problems = [
-        f"{RELAY_DOC} 缺转场包第「{item}」块：接收方会照着缺块组包"
-        for item in RELAY_BLOCKS
+        f"{RELAY_DOC} 缺转场包第「{number} {name}」块：接收方会照着缺块组包"
+        for number, name in RELAY_BLOCKS.items()
+        if number not in found
+    ]
+    for heading, expected in RELAY_STEPS:
+        section = markdown_section(text, heading)
+        if section is None:
+            problems.append(f"{RELAY_DOC} 缺「{heading[3:]}」一节：步骤没有落点")
+            continue
+        steps = len(RELAY_STEP_LINE.findall("\n".join(section)))
+        if steps != expected:
+            problems.append(f"{RELAY_DOC} 的「{heading[3:]}」有 {steps} 步，应为 {expected}")
+    problems += [
+        f"{RELAY_DOC} 缺内联纪律「{item}」：接收方没有本技能时，这五行就是它全部的纪律"
+        for item in RELAY_MINIMUM
         if item not in text
     ]
     problems += [f"{RELAY_DOC} 缺「{item}」：转场门少一侧，缺的活会静默落到接收方猜" for item in RELAY_GATES if item not in text]
@@ -967,6 +998,24 @@ PROCESS_ENTRY = "docs/mozi/AGENTS.md"
 PROCESS_RULE_WORDS = ("`.mozi/`", "入库", "检索")
 
 
+def ignores_process_dir(line: str) -> bool:
+    """`.gitignore` 的一行是否忽略 `.mozi` 或其子目录（不是只认「整行等于 .mozi」）。
+
+    忽略的写法至少有 `.mozi`、`/.mozi/`、`.mozi/*`、`.mozi/**`、`/.mozi/artifacts/`；
+    只判一种写法，等于只拦住一种拼法。
+    """
+    entry = line.strip()
+    if not entry or entry.startswith(("#", "!")):
+        return False
+    entry = entry.lstrip("/")
+    for suffix in ("/**", "/*"):
+        if entry.endswith(suffix):
+            entry = entry[: -len(suffix)]
+            break
+    entry = entry.rstrip("/")
+    return entry == ".mozi" or entry.startswith(".mozi/")
+
+
 def process_artifact_problems(root: Path) -> list[str]:
     """`.mozi/` 是入库的过程产物：忽略它等于交接包不跟仓库走。
 
@@ -977,8 +1026,18 @@ def process_artifact_problems(root: Path) -> list[str]:
     ignore = root / ".gitignore"
     if ignore.is_file():
         for line_no, line in enumerate(ignore.read_text(encoding="utf-8").splitlines(), 1):
-            if line.strip().strip("/") == ".mozi":
+            if ignores_process_dir(line):
                 problems.append(f".gitignore:{line_no} 忽略了 .mozi/：交接包与证据不会跟着仓库走")
+        # `.gitignore` 的写法不止一种：`*`、`**/artifacts` 这类规则只靠文本匹配看不出来。
+        # 仓库有 git 就按 git 自己的语义再问一次；临时夹具树没有 git 时退回上面的前缀判定。
+        if (root / ".git").exists() and not problems:
+            probe = subprocess.run(
+                ["git", "-C", str(root), "check-ignore", "-q", ".mozi/handoff/probe.md"],
+                capture_output=True,
+                check=False,
+            )
+            if probe.returncode == 0:
+                problems.append(".gitignore 的规则实际忽略了 .mozi/handoff/：交接包不会跟着仓库走")
     entry = root / PROCESS_ENTRY
     if entry.is_file():
         text = entry.read_text(encoding="utf-8")
@@ -1119,6 +1178,36 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
         write(self.root / RELAY_DOC, "# 转场\n\n0 三十秒。\n落成 `.mozi/handoff/`。\n")
         self.assert_reports("缺转场包第「1 需求合同」块")
+
+    def test_relay_block_mentioned_in_prose_does_not_count(self) -> None:
+        """散文里提一句「4 环境」不算写了第 4 块：模板按行首编号定位。"""
+        body = "".join(f"{number} {name}\n" for number, name in RELAY_BLOCKS.items() if number != "4")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
+        write(self.root / RELAY_DOC, "# 转场\n\n" + body + "交付方的 4 环境差别很大。\n落成 `.mozi/handoff/`。\n")
+        self.assert_reports("缺转场包第「4 环境」块")
+
+    def test_relay_step_count_fails(self) -> None:
+        """删掉五步里的一步，整文件子串匹配发现不了；按小节数步骤才行。"""
+        body = "\n".join(f"{number} {name}" for number, name in RELAY_BLOCKS.items())
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
+        write(
+            self.root / RELAY_DOC,
+            "# 转场\n\n" + body + "\n\n## 交出方五步\n\n1. 提交。\n2. 过界。\n3. 写包。\n"
+            "## 接收方四步门\n\n1. 复述。\n2. 重建。\n3. 声明缺口。\n4. 续作。\n"
+            "落成 `.mozi/handoff/`。\n",
+        )
+        self.assert_reports("「交出方五步」有 3 步，应为 5")
+
+    def test_relay_deleted_without_pointers_fails(self) -> None:
+        """整份规程连指针一起删：只看 SKILL 的引用就静默放行，转场照旧有损。"""
+        write(self.root / RELAY_POINTERS[0], "# 交接\n\n适用于：交接。\n")
+        write(self.root / WORKFLOW_SKILL, SKILL_OK)
+        self.assert_reports(f"{RELAY_DOC} 不存在")
+
+    def test_process_ignored_by_glob_fails(self) -> None:
+        """`.mozi/*` 与 `/.mozi/artifacts/` 是同一种失效，不能只拦住整行等于 `.mozi`。"""
+        write(self.root / ".gitignore", ".mozi/*\n")
+        self.assert_reports("忽略了 .mozi/")
 
     def test_relay_not_linked_from_handoff_fails(self) -> None:
         """handoff 不指向 RELAY：交出方按旧 playbook 组包，跨 harness 时照旧有损。"""
