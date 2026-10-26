@@ -20,7 +20,7 @@ Status: implemented
 - **内联五行最小纪律**：接收方 harness 可能没装这套技能。
 - **两条指针**：`handoff` 与 `session-pickup` 各加一行；`session-pickup` 第 1 步把 `.mozi/handoff/` 的包排到最前。
 
-护栏：`tests/routing_cases.tsv` 两条用例；`tests/test_release_surface.py` 钉七块块名、两侧门、落点、两条指针与 `.mozi/` 的入库纪律。
+护栏：`tests/test_release_surface.py` 按行首编号判七块、按小节判五步与四步、断言五行内联纪律、要求转场规程在 `handoff`/`session-pickup` 存在时不得缺件，并钉住落点、两条指针与 `.mozi/` 的入库纪律。`tests/routing_cases.tsv` 增两条路由样例——两个 playbook 在基线已各有一条用例，两行不构成新覆盖，只记录用户原话怎么落到这两个入口。
 
 ## 曾考虑的替代方案
 
@@ -35,12 +35,12 @@ Status: implemented
 ## 后果
 
 - **收益**：转场有了可判定的形状与双向门；接收方拿不到上下文时，缺口会被说出来，而不是用 PASS 掩盖。
-- **代价**：多一份按需规程、`SKILL.md` 多两处指针、路由用例多两条要维护。
+- **代价**：多一份按需规程、`SKILL.md` 多两处指针、路由样例多两行要维护。
 - **边界**：检查能判「七块写没写」，判不了「证据是不是真的」。包仍是文档，不是 receipt。
 - **分工**：`PARALLEL.md` 的切片 brief 在会话内传递、不落盘；包跨会话、跨执行者，必须落盘并入库。
 
 ## 验证
 
-2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过，新增用例覆盖「缺块失败」「指针缺失失败」「`.mozi/` 被忽略失败」。
+2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过。
 
-反向验证：从 `RELAY.md` 删掉「6 缺口」一行、从 `handoff.md` 删掉指向 `RELAY.md` 的那句，各自让对应用例变红；恢复后全绿。
+反向验证（逐个实测，恢复后全绿）：删掉 `RELAY.md` 的「6 缺口」行、删掉 `handoff.md` 指向 `RELAY.md` 的那句、只把块名写进散文而不写模板行、把交出方五步删成四步、整份 `RELAY.md` 连同指针一起删、把 `/.mozi/` 加回 `.gitignore`——各自让对应用例变红。其中「加回 `.gitignore`」只让仓库级用例变红，夹具用例自己造临时目录，见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)的「验证」。

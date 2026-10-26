@@ -37,6 +37,10 @@ Status: implemented
 
 ## 验证
 
-2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过，其中新增用例钉住「`.mozi/` 被忽略即失败」与「入口纪律存在」。
+2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过（355 例）。
 
-反向验证：把 `/.mozi/` 加回 `.gitignore`，`test_ignored_process_dir_fails` 与仓库自身那条 `test_this_repository_passes` 立刻变红；删掉 `docs/mozi/AGENTS.md` 的「过程产物」一节同样变红。
+反向验证，各自实测：把 `/.mozi/` 加回 `.gitignore`，仓库级用例 `test_this_repository_passes` 变红——夹具用例 `test_ignored_process_dir_fails` 自己造临时根目录，加回仓库的忽略规则不会让它变红，这里只记实际变红的那个；删掉 `docs/mozi/AGENTS.md` 的「过程产物」一节，同样只有仓库级用例变红（`process_artifact_problems` 的 `PROCESS_ENTRY` 分支没有自带夹具，属已知覆盖缺口）。`.mozi/*` 与 `/.mozi/artifacts/` 两种写法由新增夹具 `test_process_ignored_by_glob_fails` 覆盖。
+
+## 相关内容
+
+旧的两份验收判据仍写着「`.mozi/` 被忽略」：`acceptance/2026-10-24-evidence-gates.md` 的 c10 与 `acceptance/2026-10-24-usage-guide.md`。它们是历史证据，不改写；本记录取代其中关于忽略状态的结论，落盘顺序改由 `GATES.md` 的「先过 D 再提交」承担。
