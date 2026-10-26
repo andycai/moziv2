@@ -71,7 +71,7 @@ status: same 17、missing 0、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 
 $ python3 ~/tools/mozi/mozi.py doctor -t .agents
-OK   清单: schema 5，version 5.0.0，profile all/core/engineering/skynet/unity
+OK   清单: schema 5，version 5.0.0，profile all/core/engineering/photocraft/skynet/unity
 OK   源技能: 11 个技能可发布
 OK   目标 profile: core
 OK   目标目录: 2 项存在
@@ -127,7 +127,7 @@ OK   check: 全部通过（21 项）
 ### 2.1 `link` — 发布技能（符号链接）
 
 ```text
-python3 mozi.py link -t <目标> [--profile core|engineering|unity|skynet|all] [--force] [--dry-run]
+python3 mozi.py link -t <目标> [--profile core|engineering|unity|skynet|photocraft|all] [--force] [--dry-run]
 ```
 
 | 参数 | 默认 | 含义 |
@@ -326,7 +326,7 @@ status: same 25、missing 2、differs 0、foreign 0、broken 0
 
 注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按提示跑一次 `link --profile unity` 就回到正常。
 
-`profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
+`profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`photocraft`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
 
 状态取值：
 
@@ -381,7 +381,7 @@ python3 mozi.py doctor -t <目标> [--dry-run]
 
 ```text
 $ python3 mozi.py doctor -t .agents      # 删掉目标上的 check.py 之后
-OK   清单: schema 5，version 5.0.0，profile all/core/engineering/skynet/unity
+OK   清单: schema 5，version 5.0.0，profile all/core/engineering/photocraft/skynet/unity
 ...
 FAIL 知识层: 缺少 docs/mozi/scripts/check.py
      建议：python3 mozi.py copy -t <目标>/.agents
@@ -602,7 +602,7 @@ rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 | `schema` | 整数 | 清单结构版本 |
 | `version` | `x.y.z` | 发布版本；`migrate --to` 必须等于它 |
 | `min_compatible` | `x.y.z` | 最低兼容版本；`migrate --from` 低于它时报 `manual:` |
-| `profiles` | 对象 | 技能 bundle：`core` / `engineering` / `unity` / `skynet` / `all`，由 `link --profile` 消费 |
+| `profiles` | 对象 | 技能 bundle：`core` / `engineering` / `unity` / `skynet` / `photocraft` / `all`，由 `link --profile` 消费 |
 | `managed` | 仓库相对路径数组 | 上游所有：`status` 比内容，`copy` 覆盖 |
 | `seeded` | 仓库相对路径数组 | 目标项目所有：只写一遍，`status` 只比存在性 |
 | `retired` | 仓库相对路径数组 | 退役的旧目标位置；`copy` 删目标上的旧副本，`status` 报残留 |
@@ -710,6 +710,7 @@ check: 2 项违规（通过 … 项）
 | `unity-pipeline` | Unity Pipeline 包相关操作 | `unity`、`all` |
 | `ui-ugui` | uGUI 界面开发 | `unity`、`all` |
 | `pdf` / `docx` / `xlsx` / `pptx` | 办公文档读写 | `unity`、`skynet`、`all` |
+| `photocraft` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP | `photocraft`、`all` |
 
 ### 6.2 一次任务的最小流程
 
@@ -899,7 +900,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | --- | --- | --- |
 | `error: 目标已存在且与源不一致：<路径>` | 目标位置是真实文件/目录/指向别处的链接 | managed 加 `--managed=overwrite`；技能加 `--force`；先确认没丢本地内容 |
 | `error: 找不到技能目录 …/skills` / `找不到 …/manifest.json` | 在错误的 checkout 里执行 | 用 `<墨子>/mozi.py` 的绝对路径，或 `cd` 到 checkout |
-| `error: 未知 profile：xxx（可用：…）` | profile 名写错 | 取值只能是 `core`/`engineering`/`unity`/`skynet`/`all`，定义在 `manifest.json` |
+| `error: 未知 profile：xxx（可用：…）` | profile 名写错 | 取值只能是 `core`/`engineering`/`unity`/`skynet`/`photocraft`/`all`，定义在 `manifest.json` |
 | `error: --seeded=… 与 --strategy=… 冲突` | 同时给了两组策略 | 只用一个；想按归属分别处理就用分组开关 |
 | `error: migrate 目前只支持 --dry-run` | 忘了 `--dry-run` | 补上；`migrate` 只预览，真正升级用 `copy` + `link` |
 | `error: --to x 不是当前发布版本 y` | 目标版本与 checkout 不一致 | `--to` 取 `manifest.json` 的 `version`；要升到别的版本先切 checkout |

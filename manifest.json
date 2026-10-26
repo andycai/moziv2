@@ -30,6 +30,10 @@
       "xlsx",
       "pptx"
     ],
+    "photocraft": [
+      "mozi-mode",
+      "photocraft"
+    ],
     "all": [
       "mozi-mode",
       "mozi-improve",
@@ -41,7 +45,8 @@
       "pdf",
       "docx",
       "xlsx",
-      "pptx"
+      "pptx",
+      "photocraft"
     ]
   },
   "managed": [

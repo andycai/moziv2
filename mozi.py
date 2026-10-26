@@ -111,7 +111,7 @@ EXAMPLES = """常用命令（六条命令互相独立，必须分开调用）：
 易错开关：
 
   --dry-run    只打印将要做的动作，不落盘（发布命令与 migrate 都接受；migrate 必须带）
-  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / engineering / unity / skynet / all；
+  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / engineering / unity / skynet / photocraft / all；
                profile 自动校验共享依赖在其组内，all 必须覆盖全部技能
   --managed    fail | preserve-local | overwrite；默认 overwrite。managed 归上游所有，
                覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
@@ -1292,7 +1292,7 @@ def main() -> int:
     status.add_argument("--format", choices=("text", "json"), default="text", help="输出格式（默认 text）")
     add("link", "先把技能符号链接进去；带 --profile 时只链接该 bundle")
     link = sub.choices["link"]
-    link.add_argument("--profile", help="技能 bundle：core / engineering / unity / skynet / all（默认全部）")
+    link.add_argument("--profile", help="技能 bundle：core / engineering / unity / skynet / photocraft / all（默认全部）")
     link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
     copy = add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径")
     copy.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
