@@ -1,6 +1,6 @@
 ---
 name: photocraft
-description: 用 PhotoCraft 改图与批处理——无头转换、动作批处理、命令行跑引擎命令、驱动已打开的应用窗口并截图取证，或给客户端接 MCP。用户提到 PhotoCraft、photocraft-cli、PSD 图层/滤镜/调整层编辑、--control 端口时使用。
+description: 用 PhotoCraft 改图与批处理——无头转换、动作批处理、命令行跑引擎命令、驱动已打开的应用窗口并截图取证，或给客户端接 MCP。用户提到 PhotoCraft、photocraft-cli、PhotoCraft 的 PSD 图层/滤镜/调整层编辑、--control 端口时使用。
 ---
 
 # PhotoCraft
@@ -29,7 +29,7 @@ PhotoCraft 是 ArtCraft 的 Rust 图像编辑器：图层、蒙版、文字与�
 
   控制通道与 `serve` 用 `engine.commands`，MCP 用 `command_list`。三者回同一份注册表，带 `enabled` / `disabledReason` / `needsDocument`。
 - `params` 必须是 JSON 对象。数组、字符串、数字在**每个**传输里都被拒绝，并报出命令名。
-- `enabled: false` 是有原因的（没文档、模态对话框挡着、当前工具不支持）。读 `disabledReason`，不要重试到超时。
+- `enabled: false` 有两种意思，不要混用。**服务端会话的真实状态**（`engine.commands`、`command_list`）反映当前窗口或会话：模态对话框挡着、当前工具不支持，就读 `disabledReason` 换个做法。但 `photocraft-cli commands` 跑在**空会话**上，几乎每条编辑类命令都会回 `enabled:false, needsDocument:true`（`no document open`）——这**不妨碍** `run --cmd <同一个 id>`：`run` 先开文档。不要拿 CLI 的 `enabled` 列当能力清单筛。
 - 上游文档里的面板、菜单名会随版本漂移；命令 id 不会。写脚本用 id，不用菜单路径。
 
 ## 成功不等于正确
@@ -44,12 +44,12 @@ photocraft-cli info out.png --compact        # 尺寸、模式、位深、图层
 
 ## 两条不同的信任模型
 
-| 入口 | 文件路径怎么算 | 用哪个命令开/存 |
+| 入口 | 文件路径怎么算 | 怎么开/存 |
 | --- | --- | --- |
-| `photocraft-cli convert` / `run` / `batch` / `droplet` | 普通 OS 路径，**不受根目录限制** | `file.open` / `file.save*` 可用 |
+| `photocraft-cli convert` / `run` / `batch` / `droplet` | 普通 OS 路径，**不受根目录限制**；headless 注册表里根本没有 `file.open`/`file.save`/`file.saveAs`（它们桌面专属）——路径直接交给子命令旗标 | `run <file>` / `--out` / `convert in out`；另有 `file.openAs`、`file.saveACopy` |
 | `serve` / MCP / `--control` | 只认 `--automation-read-root` 与 `--automation-write-root` 之下的路径；缺省即拒绝 | `app.open` / `app.save`（桌面）、`doc.open` / `doc.save`（headless） |
 
-后三者拒绝一切「用环境文件路径」的命令：`file.*` 里除 `file.new`、`file.close*` 与少数无路径命令外全部失败，报 `uses ambient filesystem paths and is disabled`。桌面端还额外拒绝 `image.mode.*`。**看到一个路径类命令莫名被拒，先看是不是这条，而不是换写法重试。**
+后三者拒绝一切「用环境文件路径」的命令：`file.*` 里除 `file.new`、`file.close*` 与少数无路径命令外全部失败，报 `automation command \`…\` uses ambient filesystem paths and is disabled`。桌面端还额外拒绝 `image.mode.*`。**看到一个路径类命令莫名被拒（或“不存在”），先看是不是这条，而不是换写法重试。**
 
 read root 与 write root 分别授权：只给 read root 时存取会被拒并明确说缺哪个方向（`automation filesystem access is not granted: write authority is absent`）；跑出根目录的绝对路径报 `automation path rejected: absolute paths must be inside the automation root`。看到这两句不要重试，改权限或改路径。
 

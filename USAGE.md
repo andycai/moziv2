@@ -72,7 +72,7 @@ status: same 17、missing 0、differs 0、foreign 0、broken 0
 
 $ python3 ~/tools/mozi/mozi.py doctor -t .agents
 OK   清单: schema 5，version 5.0.0，profile all/core/engineering/photocraft/skynet/unity
-OK   源技能: 11 个技能可发布
+OK   源技能: 12 个技能可发布
 OK   目标 profile: core
 OK   目标目录: 2 项存在
 OK   知识层: managed 8 项一致，seeded 8 项存在
@@ -315,16 +315,17 @@ next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：manage
 
 ```text
 $ rm .agents/skills/ui-ugui && python3 mozi.py status -t .agents
-next: python3 mozi.py link -t <目标>/.agents --profile all（skills/skynet-mode、skills/ui-ugui）
+next: python3 mozi.py link -t <目标>/.agents --profile unity（skills/ui-ugui）
 profile: custom（version 5.0.0，schema 5）
+missing  skills/photocraft
 missing  skills/skynet-mode
 missing  skills/ui-ugui
-status: same 25、missing 2、differs 0、foreign 0、broken 0
+status: same 25、missing 3、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 # 退出码 1
 ```
 
-注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按提示跑一次 `link --profile unity` 就回到正常。
+注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode` 与 `photocraft`」。按提示跑一次 `link --profile unity` 就回到正常。
 
 `profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`photocraft`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
 
@@ -617,7 +618,7 @@ rm -rf .agents/docs/mozi .agents/AGENTS.md .agents/CLAUDE.md .agents/.mozi
 - `seeded` 里的 `<!-- seed:cut -->` / `<!-- /seed:cut -->` 块是上游专有内容，`copy` 写入前剪掉；标记不配对时报错，不写半份。
 - profile 自洽由 `doctor`/`status`/`link --profile` 共同校验：引用的技能必须存在，有 `../<技能>/playbooks/` 引用的技能其依赖必须同组，`all` 必须覆盖全部技能。
 
-当前清单发布 11 个技能、8 份 managed 文件、8 份 seeded 文件、2 个目录。改清单的正确姿势：改完先 `python3 mozi.py status -t .agents`（判双向一致）+ `python3 docs/mozi/scripts/check.py`，再 `copy` 到真实目标。
+当前清单发布 12 个技能、8 份 managed 文件、8 份 seeded 文件、2 个目录。改清单的正确姿势：改完先 `python3 mozi.py status -t .agents`（判双向一致）+ `python3 docs/mozi/scripts/check.py`，再 `copy` 到真实目标。
 
 ## 5 知识层怎么用（代理侧）
 

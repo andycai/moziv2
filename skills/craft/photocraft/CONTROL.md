@@ -31,7 +31,9 @@ photocraft --control 7878 --control-token-file .private/control.token \
 
 每条回复带同 `id`：`{"id":1,"ok":true,"result":{…}}` 或 `{"id":1,"ok":false,"error":"…"}`。token 文件不存在时由应用生成一个 256 位 token（Unix 权限 0600）；不要把 token 写进命令行——`argv` 全机器可见。
 
-每次 `--control` 启动都是独立进程：不会把请求转给已经在跑的窗口，所以两个实例可以各占一个端口；端口被占用时启动失败，先用 `nc -z 127.0.0.1 <port>` 探测。`app.quit` 关闭控制端口并退出该实例。
+每次 `--control` 启动都是独立进程：不会把请求转给已经在跑的窗口，所以两个实例可以各占一个端口。**端口被占用不是启动失败**：控制服务器绑不上时只往 stderr 打一行 `control server failed to bind 127.0.0.1:<port>`，应用照常开窗口、退出码仍是 `0`。所以连不上先看这条 stderr，或用 `nc -z 127.0.0.1 <port>` 确认有人在监听，再分下一步。
+
+两个偏好开关会改变同上行为（也就是这张假成功的常见成因）：Preferences › Integrations › `Allow Agent Control` 关闭时，`--control` 只警告、不监听；反过来 `Control Port` 非 0 时，**不给 `--control`** 应用自己就会监听那个端口。连不上先查这两项，不要重试连接。`app.quit` 关闭控制端口并退出该实例。
 
 **超时要分辨两种**：`timeout: not run` 表示还没派发，可安全重发；`timeout: no reply in 60s` 表示已派发、可能仍在跑并仍会生效——先查文档状态再决定重发。
 
@@ -42,7 +44,7 @@ macOS 不渲染被遮挡的窗口；`ui.screenshot` 默认 `focus: true` 会先�
 | 组 | 方法 |
 | --- | --- |
 | 执行 | `engine.execute {command, params?, wait?}`、`engine.commands`、`ui.menu.invoke {id, params?, wait?}`、`ui.menu.list` |
-| 观察 | `ui.inspect`、`ui.screenshot {path?, focus?}`、`doc.render` |
+| 观察 | `ui.inspect`、`ui.screenshot {path?, focus?}`（`doc.render` / `doc.inspect` 是 headless 方法，在控制通道上报 `unknown method`） |
 | 输入 | `ui.pointer {events, tool?, modifiers?, button?}`、`ui.click`、`ui.move`、`ui.key`、`ui.type {text}` |
 | 窗口与状态 | `ui.window.open/close`、`ui.resize`、`ui.focus`、`ui.set {…}`、`ui.dialog.open {kind, fields?}` |
 | 文件 | `app.open {path}`、`app.save {path?, …}`、`app.quit` |
@@ -61,10 +63,9 @@ macOS 不渲染被遮挡的窗口；`ui.screenshot` 默认 `focus: true` 会先�
 Camera Raw 和全窗口工作区（Liquify、Content-Aware Fill、Filter Gallery、Adaptive Wide Angle）打开期间，`ui.menu.invoke` 只会接受该工作区自己的 `{"ui": {…}}` 请求。用 `{"ui":{"commit":true}}` 或 `{"ui":{"cancel":true}}` 收尾，或 `ui.dialog.open` 里对应的 `{"kind":…}`。被拒的操作要先解决阻塞状态，不要重试。`engine.execute` 不受这条门禁约束。
 
 `ui.menu.list` 会把当前被拒的项标成 `enabled: false`——这是最省事的状态探测。
-
 ## 文件权限：根目录才是权限边界
 
-`serve` / MCP / 控制通道只允许 `--automation-read-root` 与 `--automation-write-root` 之下的路径。缺省即该方向无权限。路径类命令（`file.open`、`file.save*`、`layer.exportAs {path}`、`filter.distort.displace {mapPath}`、预设导入、插件安装/重载）一律被拒并报 `uses ambient filesystem paths and is disabled`；改用 `app.open` / `app.save`（桌面）或 `doc.open` / `doc.save` / `doc.exportLayers`（headless）。桌面端还拒 `image.mode.*`（它能加载偏好里的颜色配置）。
+`serve` / MCP / 控制通道只允许 `--automation-read-root` 与 `--automation-write-root` 之下的路径。缺省即该方向无权限。路径类命令（`file.open`、`file.save*`、`layer.exportAs {path}`、`filter.distort.displace {mapPath}`、预设导入、插件安装/重载）一律被拒并报 `automation command … uses ambient filesystem paths and is disabled; use capability-scoped document methods`；改用 `app.open` / `app.save`（桌面）或 `doc.open` / `doc.save` / `doc.exportLayers`（headless）。桌面端还拒 `image.mode.*`（它能加载偏好里的颜色配置）。
 
 MCP bridge 模式下根目录配在**桌面应用**上；给 `mcp --bridge` 传根目录旗标是用法错误。
 
@@ -83,7 +84,7 @@ photocraft-cli serve --automation-read-root "$PWD" --automation-write-root "$PWD
 photocraft-cli serve --port 7878 --control-token-file .private/control.token
 ```
 
-stdio 不需要 token（权限来自进程管道）；`--port` 是 TCP，握手与控制通道一样。方法：`engine.execute`、`engine.commands`、`batch`、`session.list`、`doc.open/new/place/inspect/render/save/close`、`doc.exportLayers/exportDataSets/importDataSets`、`jobs.list/cancel`、`methods`。
+stdio 不需要 token（权限来自进程管道）；`--port` 是 TCP，握手与控制通道一样。方法（主要）：`engine.execute`、`engine.commands`、`batch`、`session.list`、`doc.open/new/place/replaceSmartObject/inspect/select/render/save/close`、`doc.exportLayers/exportDataSets/importDataSets`、`jobs.list/cancel`、`methods`——`methods` 回当前实例的完整表，比这份清单权威。
 
 TCP 模式空闲 30 分钟自动退出并释放端口；活着时连接不断就不会退出。要长期用就由调用方负责重启。
 
@@ -96,7 +97,7 @@ claude mcp add photocraft -- photocraft-cli mcp \
 photocraft-cli mcp --bridge 127.0.0.1:7878 --control-token-file .private/control.token
 ```
 
-客户端配置里用**绝对**根路径（相对路径按客户端启动目录解析）。工具：`command_list`、`command_run`、`command_batch`、`doc_inspect`、`doc_new`、`doc_open`、`doc_save`、`render_preview`，bridge 下另有 `ui_inspect`、`ui_screenshot`、`ui_pointer`、`ui_menu_invoke`、`ui_set`、`control_call`。资源 `photocraft://document`、`photocraft://commands`。
+客户端配置里用**绝对**根路径（相对路径按客户端启动目录解析）。工具（主要）：`command_list`、`command_run`、`command_batch`、`doc_inspect`、`doc_new`、`doc_open`、`doc_save`、`render_preview`，bridge 下另有 `ui_inspect`、`ui_screenshot`、`ui_pointer`、`ui_menu_invoke`、`ui_set`、`control_call`。资源 `photocraft://document`、`photocraft://commands`。ui_* 在 headless 模式也注册但调用被拒（提示改用 bridge），不是不存在。
 
 客户端报 `ENOENT` / 找不到可执行文件：先在**该客户端的环境**里跑 `command -v photocraft-cli`，改完环境要重启客户端。用绝对路径，不要写 `~` 或 `$HOME` 表达式。
 

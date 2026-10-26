@@ -58,7 +58,7 @@ photocraft-cli run in.psd --cmd file.automate.batch \
   --params '{"input":["a.png","b.png"],"output":"exports","steps":[["image.adjustments.invert",{}]],"format":"png","naming":"{name}_{serial}","startingSerial":7}'
 ```
 
-模板 token：`{name}` 原文件名去扩展名、`{serial}` 序号（至少三位，从 `startingSerial` 起）、`{date}` 批次开始时的 UTC 日期。模板留空则沿用源文件名，撞名逐个报错。
+模板 token：`{name}` 原文件名去扩展名、`{serial}` 序号（输入位置加上 `startingSerial`，至少三位）、`{date}` 批次开始时的 UTC 日期。模板留空则沿用源文件名，撞名逐个报错。CLI 的 `batch` 子命令**没有**命名旗标：模板只能走 `file.automate.batch`（GUI 的 File › Automate › Batch 面板用同一组选项，可以直接拿它校模板）。
 
 ## 退出码与常见误判
 
@@ -73,4 +73,4 @@ photocraft-cli run in.psd --cmd file.automate.batch \
 - 值以 `-` 开头时写 `--out=-image.png` 或 `./-image.png`；`--filter -1` 这类负数仍然可用。
 - `--version` / `-V` 有，没有 `version` 子命令。
 - `convert`/`run` 遇到缺字体把警告写到 stderr 并继续导出；`info --compact` 把它放进 `warnings` 数组。别把回退渲染当成精确匹配——要么装字体，要么用 `type.resolveMissingFonts` 显式处理。
-- `batch` 逐文件失败会进结果的 `errors`，整体退出码不为 0 时先看是哪几个文件。
+- `batch` 逐文件失败写 `FAIL  <file>: <原因>` 到 **stderr**，stdout 末尾给 `<n> succeeded, <m> failed`，有失败即退出 `1`；没有 JSON 输出，也没有 `errors` 字段（那个字段属于 `file.automate.batch` 与 droplet 的引擎结果）。
