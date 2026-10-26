@@ -3,7 +3,7 @@
 适用于：在已打开的应用里做 UI 级操作与截图取证、长会话编辑、给客户端接 MCP。
 
 不适用：一次性转换/批处理 → [CLI.md](./CLI.md)。
-完成判据：请求回 `ok: true`，且 `ui.inspect`（控制通道/bridge）或 `doc.inspect`（`serve`/headless）或截图确认状态是期望的。
+完成判据：请求回 `ok: true`，且状态已被核实：控制通道/bridge 用 `ui.inspect`（MCP 工具名 `ui_inspect`），`serve`/headless 用 `doc.inspect`（MCP 工具名 `doc_inspect`），或用截图。
 证据：请求行、回复行、截图路径。
 
 ## 三个入口的关系
@@ -31,9 +31,9 @@ photocraft --control 7878 --control-token-file .private/control.token \
 
 每条回复带同 `id`：`{"id":1,"ok":true,"result":{…}}` 或 `{"id":1,"ok":false,"error":"…"}`。token 文件不存在时由应用生成一个 256 位 token（Unix 权限 0600）；不要把 token 写进命令行——`argv` 全机器可见。
 
-每次 `--control` 启动都是独立进程：不会把请求转给已经在跑的窗口，所以两个实例可以各占一个端口。**端口被占用不是启动失败**：控制服务器绑不上时只往 stderr 打一行 `control server failed to bind 127.0.0.1:<port>`，应用照常开窗口、退出码仍是 `0`。所以连不上先看这条 stderr，或用 `nc -z 127.0.0.1 <port>` 确认有人在监听，再分下一步。
+每次 `--control` 启动都是独立进程：不会把请求转给已经在跑的窗口，所以两个实例可以各占一个端口。**端口被占用不是启动失败**：控制服务器绑不上时只往 stderr 打一行 `photocraft: control server failed to bind 127.0.0.1:<port>: Address already in use …`，应用照常开窗口、退出码仍是 `0`。所以“起没起来”不看退出码，看 stderr 那一行与 `nc -z 127.0.0.1 <port>`。
 
-两个偏好开关会改变同上行为（也就是这张假成功的常见成因）：`Allow Agent Control` **关**时 `--control` 只警告、不监听，而且 `Control Port` 也跟着被静默忽略（连警告都没有）；**开**着时 `Control Port` 非 0，则不给 `--control` 应用自己就会监听那个端口。连不上先查这两项，不要重试连接。`app.quit` 关闭控制端口并退出该实例。
+Preferences › Integrations 里的 `Allow Agent Control` 与 `Control Port` **在不同版本里作用不同**（0.16.0 实测：`Allow Agent Control` 关着也拦不住 `--control`，`Control Port` 非 0 也不会自己监听；当前 main 两种行为都已实现）。不要按文档猜这两个开关的效果：连不上就先用 `nc -z` 与 stderr 确认到底在不在听、听在哪个端口。`app.quit` 关闭控制端口并退出该实例。
 
 **超时要分辨两种**：`timeout: not run` 表示还没派发，可安全重发；`timeout: no reply in 60s` 表示已派发、可能仍在跑并仍会生效——先查文档状态再决定重发。
 
@@ -74,7 +74,7 @@ MCP bridge 模式下根目录配在**桌面应用**上；给 `mcp --bridge` 传�
 
 单行请求 1 MiB、单条 JSON 回复 8 MiB、每监听器 16 个并发连接、30 秒 socket 超时、headless `batch`/MCP `command_batch` 最多 256 步。
 
-批处理不是事务：前面的成功步骤不回滚。回复预算耗尽时报错会说明「当前步可能已执行」——先看状态（`doc.inspect` 或控制通道的 `ui.inspect`）再决定重试或 `edit.undo`（每个可撤销的历史条目一次）。撤销不回滚已经写到磁盘的文件。
+批处理不是事务：前面的成功步骤不回滚。回复预算耗尽时报错会说明「当前步可能已执行」——先看状态（headless 用 `doc.inspect`/`doc_inspect`，控制通道用 `ui.inspect`/`ui_inspect`）再决定重试或 `edit.undo`（每个可撤销的历史条目一次）。撤销不回滚已经写到磁盘的文件。
 
 预览（`doc.render` / `doc_render_preview`）最长边上限 2048，源文档上限 67,108,864 像素，PNG 结果上限 5 MiB。
 
