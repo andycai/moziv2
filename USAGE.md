@@ -536,6 +536,8 @@ python3 $M doctor  -t .agents
 
 **5.0.0 破坏性变更：** `mozi-arch` 与 `mozi-ship` 已合并为 `mozi-improve`，`mozi-ship` 的上线检查清单不再存在。升级后重新跑 `link -t .agents --profile engineering`；`status` 会把旧技能链接报成 `broken`，`link` 会清理它们并建立 `mozi-improve` 链接。上线门禁改由项目自己的发布流程负责；`mozi-improve` 只做代码层质量证据与改进，不给上线批准。旧报告目录 `.mozi/artifacts/architecture-improvements/` 与 `.mozi/artifacts/ship-readiness/` 不再写入，历史文件保留。
 
+**`.mozi/` 改为入库：** 交接包与证据要跟着仓库走，升级后检查目标项目的 `.gitignore`——仍含 `/.mozi/` 或 `.mozi/*` 就删掉该行，再 `git add .mozi`；否则 `handoff` 写出的交接包会被 git 拒绝，换机器就整包消失。`copy` 不改目标项目的 `.gitignore`，这一步要手工做。
+
 ### 3.5 本地改了 managed 文件
 
 managed 归上游，`copy` 默认覆盖。两条正路：

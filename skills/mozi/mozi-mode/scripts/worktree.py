@@ -371,7 +371,7 @@ def cmd_remove(args: argparse.Namespace) -> dict[str, Any]:
     if has_ignored_files(target) and not args.allow_ignored:
         raise Refused(
             "ignored-files",
-            f"{target} 含被忽略文件（如 .mozi/artifacts）：先归档，再加 --allow-ignored 才会删除",
+            f"{target} 含被忽略文件（构建产物、本地缓存）：先归档，再加 --allow-ignored 才会删除",
         )
     if not args.verified:
         raise Refused("not-verified", "父级尚未验收：确认范围检查、集成复验与审查都已通过后再加 --verified")

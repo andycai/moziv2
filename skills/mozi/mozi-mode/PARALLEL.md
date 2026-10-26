@@ -116,13 +116,13 @@ python3 "$SKILL/scripts/worktree.py" status --repo <仓库> --path <worktree> --
 python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --verified [--delete-branch] [--allow-ignored]
 ```
 
-1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [RELAY.md](./RELAY.md)），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
+1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [RELAY.md](./RELAY.md)），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的任务简报与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
 2. **分配。** 父 agent 串行建唯一 worktree 与分支，基线用确定 SHA。默认树外同级 `<仓库名>.worktrees/<切片ID>`；退到树内 `.worktrees/` 时要求它已被忽略，否则命令拒绝。两者都不覆盖既有目录，切片 ID 只用小写字母、数字与连字符。
 3. **环境准备。** 未跟踪、被忽略的必要配置不会随 worktree 出现（依赖目录、密钥文件）。只按明确清单准备；需要网络安装、或单次准备预计超过 5 分钟时该片不并行——改串行，或先做一次共享准备。
 4. **实现。** worker 只在自己的 worktree 内读写与执行检查，按对应 playbook 保留 TDD 或可见的 skip；精确暂存、逐片本地提交，回报基线与提交 SHA。
 5. **回收。** worker 停止写入后，父级核对实际 diff、越界、未跟踪产物、提交集合与验证证据。缺证据、越界或阻塞都不算完成。
 6. **集成。** 父级在目标分支串行集成，默认 `git merge --no-ff`：报告的 SHA 在目标分支上保持可见，事后对账不丢。禁止 squash 与「cherry-pick 后 SHA 对不上」。随后跑跨切片验证，冻结最终候选后派发 B/C 并跑证据门禁；冲突时形成定界的修复任务，不盲选一边。
-7. **清理。** 交付后先跑 `audit`，逐个看 `clean`、`ignored`、`merged`、`managed` 与 `removable`；只对 `removable` 且成果已验收的 worktree 逐片 `remove --verified --delete-branch`。`removable` 只是机械条件（目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`），不是验收；`--verified` 的依据是证据门禁通过，不是 worker 自报的 PASS。含 `.mozi/artifacts` 等被忽略文件时，先归档到主树，再加 `--allow-ignored` 删除。全部处理完再跑 `git worktree prune`，核对 `git worktree list` 只剩主工作树，加上报告里明确列出的保留现场。脏目录、未验收成果、未合入分支、游离 HEAD 且提交无分支可达的现场一律保留，写明恢复位置；不用 force、不强删未集成分支、不盲目 prune。
+7. **清理。** 交付后先跑 `audit`，逐个看 `clean`、`ignored`、`merged`、`managed` 与 `removable`；只对 `removable` 且成果已验收的 worktree 逐片 `remove --verified --delete-branch`。`removable` 只是机械条件（目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`），不是验收；`--verified` 的依据是证据门禁通过，不是 worker 自报的 PASS。含被忽略文件（构建产物、本地缓存）时先归档到主树再加 `--allow-ignored`；`.mozi/` 里的过程产物不是被忽略文件，未提交就先提交。全部处理完再跑 `git worktree prune`，核对 `git worktree list` 只剩主工作树，加上报告里明确列出的保留现场。脏目录、未验收成果、未合入分支、游离 HEAD 且提交无分支可达的现场一律保留，写明恢复位置；不用 force、不强删未集成分支、不盲目 prune。
 
 实现可并行，目标分支集成始终串行。上游有新成果时先集成验收，再为后继创建新基线；在途 worktree 不必跟着移动，父级负责在最终组合上复验。worktree 共享仓库对象与管理状态：worker 不得操作公共引用、配置或其他 worktree。它也不隔离外部服务、绝对路径输出与符号链接——这些资源另行隔离或串行。
 
