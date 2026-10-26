@@ -700,7 +700,7 @@ check: 2 项违规（通过 … 项）
 
 | 技能 | 作用 | 属于哪些 profile |
 | --- | --- | --- |
-| `mozi-mode` | 工作流库：路由表、原则、13 个 playbook、`GATES.md`、`PARALLEL.md`、`scripts/` | 全部 |
+| `mozi-mode` | 工作流库：路由表、原则、13 个 playbook、`GATES.md`、`PARALLEL.md`、`RELAY.md`、`scripts/` | 全部 |
 | `mozi-improve` | 代码库改进：按架构与质量/对标两条 lens 列出缺陷、能力缺失与深化候选，等确认后按切片执行 | `engineering`、`unity`、`all` |
 | `unity-mode` | Unity 客户端模式：复用 playbook，叠加编辑器/真机验证增量 | `unity`、`all` |
 | `skynet-mode` | skynet 服务端模式：复用 playbook，叠加服务实跑验证增量 | `skynet`、`all` |
@@ -728,7 +728,7 @@ check: 2 项违规（通过 … 项）
 | `hillclimb` | 某个数字必须变好（帧率、耗时、内存、包体） |
 | `refactor` | 零行为变化的结构调整 |
 | `handoff` | 把半路工作交给下一个会话 |
-| `session-pickup` | 接手别人的半路工作 |
+| `session-pickup` | 接手别人的半路工作（跨 harness/跨机器时先读 `RELAY.md`） |
 | `commit` | 整理提交 |
 | `correct` | 同一类错误第二次，把教训变成结构 |
 | `eval` | 验证路由表是否把请求落到对的 playbook |
@@ -737,10 +737,11 @@ check: 2 项违规（通过 … 项）
 
 路由冲突时按**完成条件的归属**选：用户要的是「能用的修复」还是「可核验的解释」。选定后用一行话说明理由。
 
-### 6.4 两份按需规程
+### 6.4 三份按需规程
 
 - `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、receipt、预算）。交付行为或结构变更时**必须**读。
 - `skills/mozi/mozi-mode/PARALLEL.md`：并行切片的七项 brief、两道准入、隔离与清理。
+- `skills/mozi/mozi-mode/RELAY.md`：跨执行者转场（换 harness、换机器、换人）的七块转场包与双向门。交出方与接收方不是同一个执行者时读。
 
 子 agent 的四种委托（只读调查、可并行切片、独立验收 `B`、冷眼审查 `C`）与三种不委托（同文件并发写、连续调试、纯检索）都写在 `SKILL.md`。
 
@@ -865,7 +866,7 @@ $ python3 .../worktree.py remove --repo . --path <仓库>.worktrees/feat-a --ver
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在 `<仓库>.worktrees/<id>`（树外），`--location inside` 落在 `<仓库>/.worktrees/<id>` 且要求该目录已被忽略。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含 `.mozi/artifacts` 等被忽略文件时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在 `<仓库>.worktrees/<id>`（树外），`--location inside` 落在 `<仓库>/.worktrees/<id>` 且要求该目录已被忽略。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
 
 ## 8 自检与 CI
 
@@ -911,7 +912,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `gate.py` 返回 `stale-candidate` | 旧 receipt 对新候选 | 旧证据只是历史，重跑 A/B/C/D |
 | `gate.py` 返回 `bad-criteria` / `criteria-hash-mismatch` | 判据被改写或 hash 不是候选里的内容哈希 | 用 `git cat-file blob <SHA>:<路径> \| shasum -a 256` 重取 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
-| `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；未跟踪的 `.mozi/` 也算脏（确认已进 `.gitignore`） |
+| `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
 | `worktree.py` 返回 `location-not-ignored` | 树内 worktree 目录没被忽略 | 把 `.worktrees/` 加进 `.gitignore`，或改用默认的树外位置 |
 
 ## 10 速查表

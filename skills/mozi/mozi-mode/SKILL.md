@@ -22,8 +22,8 @@ disable-model-invocation: true
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
-| 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup |
-| 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook |
+| 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup；换 harness/换机器/换人 → 先按 [RELAY.md](./RELAY.md) 组包 |
+| 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先读 [RELAY.md](./RELAY.md) |
 | 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
 | 同一类错误犯了第二次，要把教训变成结构 | [correct](./playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
 | 改完触发表，想知道请求会不会落到对的 playbook | [eval](./playbooks/eval.md) | 只是用现有技能做事 → 其他 playbook |
@@ -38,7 +38,7 @@ disable-model-invocation: true
 ## 上下文预算
 
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
-- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`、`SKILL.md → GATES.md`，不再往下一层追。
+- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`、`SKILL.md → GATES.md`、`SKILL.md → RELAY.md`，不再往下一层追。
 - 读代码按「入口 → 执行路径 → 相关测试」的顺序，不做全仓通读；搜索先窄后宽。
 - 知识文件按项目入口文档给的顺序加载；`docs/mozi/local/LESSONS.md` 超容量时先合并相近条目再加。
 
@@ -62,7 +62,7 @@ disable-model-invocation: true
 
 1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后不 push，收尾汇总给出提交号与「未纳入」的改动。
 2. **过证据门禁**：交付类任务按 [GATES.md](./GATES.md) 冻结候选、派发 B/C、跑 `scripts/gate.py`；报告带候选 SHA、四段结果、finding 处置与缺口。
-3. **清理 worktree**：交付后按 [PARALLEL.md](./PARALLEL.md) 第 7 步先用 `worktree.py audit` 列出 `clean/ignored/merged/managed`，再对已验收且已合入的切片 `remove --verified --delete-branch`；含 `.mozi/artifacts` 等被忽略文件时先归档再加 `--allow-ignored`。未验收、未合入、脏目录或保留现场不删；最后 `git worktree prune`，核对只剩主工作树与报告列出的保留现场。
+3. **清理 worktree**：交付后按 [PARALLEL.md](./PARALLEL.md) 第 7 步先用 `worktree.py audit` 列出 `clean/ignored/merged/managed`，再对已验收且已合入的切片 `remove --verified --delete-branch`；含被忽略文件（构建产物、本地缓存）时先归档再加 `--allow-ignored`。未验收、未合入、脏目录或保留现场不删；最后 `git worktree prune`，核对只剩主工作树与报告列出的保留现场。
 4. **结论带标签**：`实测`（跑过）、`推断`（追溯得出）、`猜测`（明说）。
 
 ## 证据输出

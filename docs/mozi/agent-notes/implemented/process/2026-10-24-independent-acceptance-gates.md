@@ -50,7 +50,7 @@ Status: implemented
 
 ### 落盘边界
 
-默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt、原始日志或证据索引写入 `.mozi/artifacts/`，落盘前必须确认该仓库已把 `.mozi/` 写进 `.gitignore`——未忽略时它算未跟踪脏改动，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理。单片派发 brief、执行清单与 worker report 仍默认不落盘。
+默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt、原始日志或证据索引写入 `.mozi/artifacts/`；该目录入库，落盘后按切片提交，未提交的证据同样算脏，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理（归属见[把 `.mozi/` 过程产物纳入版本库](../architecture/2026-10-26-process-artifacts-committed.md)）。单片派发 brief、执行清单与 worker report 仍默认不落盘。
 
 ### 辅助命令契约
 
@@ -84,7 +84,7 @@ finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）
 
 **把门禁塞进 `mozi.py status/doctor` 或 `check.py`。** 不采用。前者判发布状态，后者判知识形态；任务级门禁混入会让两者都失去单一职责。
 
-**让 `copy` 自动把 `.mozi/` 写进目标项目 `.gitignore`。** 第一版不做。那是目标项目拥有的文件，写入规则需要单独决策；先要求父级在 receipt 落盘前确认忽略状态，未忽略时 `.mozi/` 算未跟踪脏改动，`worktree.py check` 会拒绝基线，失败可见。
+**让 `copy` 自动把 `.mozi/` 写进目标项目 `.gitignore`。** 不采用：那是目标项目拥有的文件，写入规则需要单独决策。当时按「先要求父级在 receipt 落盘前确认忽略状态」实施，后续改为 `.mozi/` 入库、不忽略，见[把 `.mozi/` 过程产物纳入版本库](../architecture/2026-10-26-process-artifacts-committed.md)。
 
 **第一版做 patch-id / 构建等价性的跨 SHA 复用。** 延后。等价性无法机械证明时，把它当成豁免是给「差不多还是同一份代码」开口子；出现真实需求后另行决策。
 
