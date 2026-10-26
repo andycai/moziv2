@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个模式、一个改进技能，加上 vendored 的 Unity/Office 技能；十三个 playbook、四份知识文件、一套决策记录规范。执行者有六个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、技能里的 `scripts/gate.py`（交付证据一致性）、`tests/`（前四者的行为）、技能里的行数预算。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个模式、一个改进技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 craft 技能；十三个 playbook、四份知识文件、一套决策记录规范。执行者有六个：`mozi.py doctor`（发布状态诊断）、`mozi.py status`（发布面门禁）、`docs/mozi/scripts/check.py`（知识层形态）、技能里的 `scripts/gate.py`（交付证据一致性）、`tests/`（前四者的行为）、技能里的行数预算。
 
 完整接口、逐条示例与故障排查见 [USAGE.md](USAGE.md)。
 

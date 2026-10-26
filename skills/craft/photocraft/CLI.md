@@ -51,7 +51,7 @@ photocraft-cli commands --filter blur          # 查命令 id 与参数
 
 Actions 集含多个动作时必须用 `--action <NAME>` 指定播放哪个，否则退出 `1` 并列出可选名字。这些文件会被当代码执行——来源不可信就在隔离账户里跑。
 
-同一份动作也能作为引擎命令调，命名模板只在这里生效：
+同一份动作也能作为引擎命令调，命名模板只能这样传给引擎（CLI 的 `batch` 子命令没有对应旗标）：
 
 ```bash
 photocraft-cli run in.psd --cmd file.automate.batch \

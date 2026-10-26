@@ -3,7 +3,7 @@
 适用于：在已打开的应用里做 UI 级操作与截图取证、长会话编辑、给客户端接 MCP。
 
 不适用：一次性转换/批处理 → [CLI.md](./CLI.md)。
-完成判据：请求回 `ok: true`，且 `ui.inspect` / `doc.inspect`（或截图）确认状态是期望的。
+完成判据：请求回 `ok: true`，且 `ui.inspect`（控制通道/bridge）或 `doc.inspect`（`serve`/headless）或截图确认状态是期望的。
 证据：请求行、回复行、截图路径。
 
 ## 三个入口的关系
@@ -33,7 +33,7 @@ photocraft --control 7878 --control-token-file .private/control.token \
 
 每次 `--control` 启动都是独立进程：不会把请求转给已经在跑的窗口，所以两个实例可以各占一个端口。**端口被占用不是启动失败**：控制服务器绑不上时只往 stderr 打一行 `control server failed to bind 127.0.0.1:<port>`，应用照常开窗口、退出码仍是 `0`。所以连不上先看这条 stderr，或用 `nc -z 127.0.0.1 <port>` 确认有人在监听，再分下一步。
 
-两个偏好开关会改变同上行为（也就是这张假成功的常见成因）：Preferences › Integrations › `Allow Agent Control` 关闭时，`--control` 只警告、不监听；反过来 `Control Port` 非 0 时，**不给 `--control`** 应用自己就会监听那个端口。连不上先查这两项，不要重试连接。`app.quit` 关闭控制端口并退出该实例。
+两个偏好开关会改变同上行为（也就是这张假成功的常见成因）：`Allow Agent Control` **关**时 `--control` 只警告、不监听，而且 `Control Port` 也跟着被静默忽略（连警告都没有）；**开**着时 `Control Port` 非 0，则不给 `--control` 应用自己就会监听那个端口。连不上先查这两项，不要重试连接。`app.quit` 关闭控制端口并退出该实例。
 
 **超时要分辨两种**：`timeout: not run` 表示还没派发，可安全重发；`timeout: no reply in 60s` 表示已派发、可能仍在跑并仍会生效——先查文档状态再决定重发。
 
@@ -63,6 +63,7 @@ macOS 不渲染被遮挡的窗口；`ui.screenshot` 默认 `focus: true` 会先�
 Camera Raw 和全窗口工作区（Liquify、Content-Aware Fill、Filter Gallery、Adaptive Wide Angle）打开期间，`ui.menu.invoke` 只会接受该工作区自己的 `{"ui": {…}}` 请求。用 `{"ui":{"commit":true}}` 或 `{"ui":{"cancel":true}}` 收尾，或 `ui.dialog.open` 里对应的 `{"kind":…}`。被拒的操作要先解决阻塞状态，不要重试。`engine.execute` 不受这条门禁约束。
 
 `ui.menu.list` 会把当前被拒的项标成 `enabled: false`——这是最省事的状态探测。
+
 ## 文件权限：根目录才是权限边界
 
 `serve` / MCP / 控制通道只允许 `--automation-read-root` 与 `--automation-write-root` 之下的路径。缺省即该方向无权限。路径类命令（`file.open`、`file.save*`、`layer.exportAs {path}`、`filter.distort.displace {mapPath}`、预设导入、插件安装/重载）一律被拒并报 `automation command … uses ambient filesystem paths and is disabled; use capability-scoped document methods`；改用 `app.open` / `app.save`（桌面）或 `doc.open` / `doc.save` / `doc.exportLayers`（headless）。桌面端还拒 `image.mode.*`（它能加载偏好里的颜色配置）。
@@ -73,7 +74,7 @@ MCP bridge 模式下根目录配在**桌面应用**上；给 `mcp --bridge` 传�
 
 单行请求 1 MiB、单条 JSON 回复 8 MiB、每监听器 16 个并发连接、30 秒 socket 超时、headless `batch`/MCP `command_batch` 最多 256 步。
 
-批处理不是事务：前面的成功步骤不回滚。回复预算耗尽时报错会说明「当前步可能已执行」——先 `doc.inspect` 看状态再决定重试或 `edit.undo`（每个可撤销的历史条目一次）。撤销不回滚已经写到磁盘的文件。
+批处理不是事务：前面的成功步骤不回滚。回复预算耗尽时报错会说明「当前步可能已执行」——先看状态（`doc.inspect` 或控制通道的 `ui.inspect`）再决定重试或 `edit.undo`（每个可撤销的历史条目一次）。撤销不回滚已经写到磁盘的文件。
 
 预览（`doc.render` / `doc_render_preview`）最长边上限 2048，源文档上限 67,108,864 像素，PNG 结果上限 5 MiB。
 
