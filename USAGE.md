@@ -76,7 +76,7 @@ OK   源技能: 12 个技能可发布
 OK   目标 profile: core
 OK   目标目录: 2 项存在
 OK   知识层: managed 8 项一致，seeded 8 项存在
-OK   check: 全部通过（21 项）
+OK   check: 全部通过（25 项）
 结论：通过
 证据等级：实测
 证据：python3 mozi.py doctor -t <目标>/.agents；清单、源技能树、目标链接、知识层与 check.py 的上述检查
