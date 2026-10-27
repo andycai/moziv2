@@ -13,9 +13,9 @@
 ## 判据
 
 - c1：`create` 默认落点等于 `<仓库根>/.worktrees/<切片ID>`，`location` 字段为 `inside`，`git worktree list` 登记该路径；`--location outside` 才落在 `<仓库父目录>/<仓库名>.worktrees/<切片ID>`
-- c2：容器不存在时自动创建；仓库没有忽略容器时工具写 `<仓库根>/.worktrees/.gitignore`，此后 `git status --porcelain` 仍为空
-- c3：`ignored_by` 按 `git check-ignore -v` 报出的来源文件判定：仓库规则忽略容器时为 `repository`，容器自己的忽略文件生效时为 `container`
+- c2：容器不存在时自动创建；仓库没有忽略容器时工具写 `<仓库根>/.worktrees/.gitignore`，此后 `git status --porcelain` 仍为空，且 `git add -A` 不会把切片当嵌入式仓库提交
+- c3：`ignored_by` 说明最终是谁让**这个切片路径**被忽略，以建完后 `git check-ignore -v` 的来源文件判定：仓库规则（`.gitignore`、`.git/info/exclude`、全局排除文件）为 `repository`，容器自己的 `.gitignore` 为 `container`
 - c4：容器里已存在的忽略文件不被覆盖；它没有覆盖整个容器时 `create` 以 `location-not-ignored` 拒绝，且文件内容与工作区状态不变
-- c5：容器是符号链接或被同名文件占用时以 `location-not-ignored` 拒绝，不建分支、不写目标目录
+- c5：容器是符号链接、被同名文件占用、或目录不可写时以 `location-not-ignored` 拒绝；`git worktree add` 失败时以 `worktree-unsupported` 拒绝。两者都回滚：不留分支、不留目录
 - c6：`python3 -m unittest tests.test_worktree`、`python3 -m unittest tests.test_usage_guide`、`python3 docs/mozi/scripts/check.py`、`python3 tests/parallel_drill.py` 全部通过
 - c7：`PARALLEL.md`、`docs/USAGE.md`（§7.4 与排障表）与 `docs/mozi/agent-notes/implemented/process/2026-10-23-parallel-slice-dispatch.md` 的「辅助命令契约」一致描述默认树内容器、`ignored_by` 与新增拒绝条件，不再有「默认树外」的残留表述

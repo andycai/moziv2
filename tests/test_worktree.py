@@ -286,7 +286,11 @@ class CreateTest(WorktreeCase):
         self.assertEqual(git(self.repo, "status", "--porcelain", "--ignored"), "!! .worktrees/")
 
     def test_symlink_loop_at_the_outside_parent_is_refused_not_crashed(self) -> None:
-        """outside 的父目录成环或被同名文件占着：仍是 JSON 拒绝，不是未捕获异常。"""
+        """outside 的父目录成环或被同名文件占着：仍是 JSON 拒绝，不是未捕获异常。
+
+        成环本身由 `mkdir` 的 EEXIST/ELOOP 兜住，不是 `lands_inside` 解析出来的——
+        Python ≥3.13 的 `resolve()` 对成环不再抛异常。
+        """
         loop = self.root / "proj.worktrees"
         loop.symlink_to(loop)
         code, payload = run(
@@ -304,6 +308,79 @@ class CreateTest(WorktreeCase):
         self.assertEqual(code, 1, payload)
         self.assertEqual(payload["reason"], "location-not-ignored")
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-occ"), "")
+
+    def test_dir_only_negation_in_repository_rule_is_repaired(self) -> None:
+        """`!.worktrees/keep/`（仅目录负则）在建之前看不见：靠建后的 `git status` 兜住并自动补忽略。
+
+        只按 `git check-ignore` 预检会判「仓库已忽略」并跳过写容器忽略文件，切片一落地就是
+        未跟踪目录，`git add -A` 会把在途切片当嵌入式仓库提交成 gitlink。
+        """
+        (self.repo / ".gitignore").write_text(".worktrees/*\n!.worktrees/keep/\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "rules")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container", "仓库规则不管这个切片，容器接手")
+        self.assertTrue((self.repo / ".worktrees" / ".gitignore").is_file())
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "切片不能进版本控制")
+        git(self.repo, "add", "-A")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "`git add -A` 不能吞进切片")
+
+    def test_dir_only_negation_in_container_rule_is_refused(self) -> None:
+        """容器自己的 `!keep/` 把切片重新纳入：不覆写用户文件，回滚干净并拒绝。"""
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*\n!keep/\n", encoding="utf-8")
+        git(self.repo, "add", "-f", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "keep")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n!keep/\n")
+        self.assertFalse((container / "keep").exists(), "回滚必须收掉目录")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-keep"), "", "回滚必须收掉分支")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_repository_dir_only_rule_for_the_slice_is_not_misrefused(self) -> None:
+        """仓库规则写着 `.worktrees/keep/` 时切片真的被忽略：预检看不到它也不能误拒。"""
+        (self.repo / ".gitignore").write_text(".worktrees/keep/\n", encoding="utf-8")
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "add", "-f", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "rules")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "repository")
+        self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*.log\n")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_unwritable_container_is_refused_with_json(self) -> None:
+        """容器目录只读时 `os.open` 抛 PermissionError：必须转成 JSON 拒绝，不带 traceback。"""
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        container.chmod(0o555)
+        try:
+            code, payload = run("create", "--repo", str(self.repo), "--slice", "ro", "--base", self.head)
+        finally:
+            container.chmod(0o755)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertIn("写不了", payload["message"])
+        self.assertFalse((container / "ro").exists())
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-ro"), "")
+
+    def test_worktree_add_failure_leaves_no_branch(self) -> None:
+        """`git worktree add` 失败时不能留下只有分支没有目录的现场。"""
+        (self.repo / ".git" / "worktrees").write_text("occupied\n", encoding="utf-8")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "wf", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "worktree-unsupported")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-wf"), "")
 
     def test_inside_location_uses_the_repository_ignore_rule(self) -> None:
         """仓库已有忽略规则时不再多写容器忽略文件。"""
