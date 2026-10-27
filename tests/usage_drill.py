@@ -31,7 +31,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 MOZI = REPO / "mozi.py"
-GUIDE = REPO / "USAGE.md"
+GUIDE = REPO / "docs" / "USAGE.md"
 MANIFEST = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))
 VERSION = MANIFEST["version"]
 # 事实行前缀：这些是「读者照着做会看到」的断言，不是叙述。

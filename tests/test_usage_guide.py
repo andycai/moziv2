@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-GUIDE = REPO / "USAGE.md"
+GUIDE = REPO / "docs" / "USAGE.md"
 MOZI = REPO / "mozi.py"
 CHECK = REPO / "docs/mozi/scripts/check.py"
 GATE = REPO / "skills/mozi/mozi-mode/scripts/gate.py"
@@ -109,7 +109,7 @@ class UsageGuideTest(unittest.TestCase):
     def test_guide_exists_and_is_linked_from_readme(self) -> None:
         self.assertTrue(GUIDE.is_file(), "缺少 USAGE.md")
         readme = (REPO / "README.md").read_text(encoding="utf-8")
-        self.assertIn("](USAGE.md)", readme, "README.md 没有链接到 USAGE.md：指南会变成孤儿")
+        self.assertIn("](docs/USAGE.md)", readme, "README.md 没有链接到 USAGE.md：指南会变成孤儿")
 
     def test_every_cli_option_is_documented(self) -> None:
         missing = sorted(real_options() - documented_options())
