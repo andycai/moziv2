@@ -17,7 +17,7 @@
 | 验证方式 | 命令或操作、通过条件、环境与资源 |
 | 集成检查 | 合入后要补跑的跨切片验证 |
 
-worktree 路径、分支、基线 SHA、交回提交与状态只在派发时记录在会话里。**执行清单、单片 brief、单片 report 一律不落盘**：主简报已是需求合同，第二份清单每次派发就过期；report 落盘还会让后来者把文件里的 PASS 当成已验收。跨会话恢复靠命令重建清单：
+worktree 路径、分支、基线 SHA、交回提交与状态只在派发时记录在会话里。**执行清单、单片 brief、单片 report 一律不落盘**：主简报已是需求合同，第二份清单每次派发就过期；report 落盘还会让后来者把文件里的 PASS 当成已验收，`worktree.py remove` 还会把落进切片目录的 report 当成「待归档的被忽略文件」再搬回主树。report、brief、执行清单一律只在会话内传递，交接靠下面的命令重建，不靠文件。跨会话恢复靠命令重建清单：
 
 ```bash
 git worktree list --porcelain
@@ -122,7 +122,7 @@ python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --
 4. **实现。** worker 只在自己的 worktree 内读写与执行检查，按对应 playbook 保留 TDD 或可见的 skip；精确暂存、逐片本地提交，回报基线与提交 SHA。
 5. **回收。** worker 停止写入后，父级核对实际 diff、越界、未跟踪产物、提交集合与验证证据。缺证据、越界或阻塞都不算完成。
 6. **集成。** 父级在目标分支串行集成，默认 `git merge --no-ff`：报告的 SHA 在目标分支上保持可见，事后对账不丢。禁止 squash 与「cherry-pick 后 SHA 对不上」。随后跑跨切片验证，冻结最终候选后派发 B/C 并跑证据门禁；冲突时形成定界的修复任务，不盲选一边。
-7. **清理。** 交付后先跑 `audit`，逐个看 `clean`、`ignored`、`merged`、`managed` 与 `removable`；只对 `removable` 且成果已验收的 worktree 逐片 `remove --verified --delete-branch`。`removable` 只是机械条件（目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`），不是验收；`--verified` 的依据是证据门禁通过，不是 worker 自报的 PASS。含被忽略文件（构建产物、本地缓存）时先归档到主树再加 `--allow-ignored`；`.mozi/` 里的过程产物不是被忽略文件，未提交就先提交。全部处理完再跑 `git worktree prune`，核对 `git worktree list` 只剩主工作树，加上报告里明确列出的保留现场。脏目录、未验收成果、未合入分支、游离 HEAD 且提交无分支可达的现场一律保留，写明恢复位置；不用 force、不强删未集成分支、不盲目 prune。
+7. **清理。** 交付后先跑 `audit`，逐个看 `clean`、`ignored`、`merged`、`managed` 与 `removable`；只对 `removable` 且成果已验收的 worktree 逐片 `remove --verified --delete-branch`。`removable` 只是机械条件（目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`），不是验收；`--verified` 的依据是证据门禁通过，不是 worker 自报的 PASS。含被忽略文件（构建产物、本地缓存）时先归档到主树再加 `--allow-ignored`；`.mozi/` 里的过程产物不是被忽略文件，未提交就先提交——worker report 按上一条本来就不该出现在切片目录里，`ignored` 出现在 `.mozi/` 下就是信号，不是待归档的成果。全部处理完再跑 `git worktree prune`，核对 `git worktree list` 只剩主工作树，加上报告里明确列出的保留现场。脏目录、未验收成果、未合入分支、游离 HEAD 且提交无分支可达的现场一律保留，写明恢复位置；不用 force、不强删未集成分支、不盲目 prune。
 
 实现可并行，目标分支集成始终串行。上游有新成果时先集成验收，再为后继创建新基线；在途 worktree 不必跟着移动，父级负责在最终组合上复验。worktree 共享仓库对象与管理状态：worker 不得操作公共引用、配置或其他 worktree。它也不隔离外部服务、绝对路径输出与符号链接——这些资源另行隔离或串行。
 

@@ -47,7 +47,7 @@ records{A,B,C} sources[] dispatch{B,C} findings[] budget
 ```bash
 git cat-file blob <候选SHA>:<判决载体路径> | shasum -a 256   # macOS
 ```
-- 判据载体可以就是需求文档。门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+- 判据载体是需求文档本身：任务简报（`.mozi/artifacts/<主题>/`）或该交付的 Agent Note。不存在专门的判据目录——为「装判据」新建一个目录就是旁路台账，它不在清单里、不归任何检查管、每交付一次多一份。门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
 - 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code` + 可选 `expect`（`success` 默认 / `failure`），或用 `observation`；再加 `evidence`。
@@ -103,7 +103,7 @@ stdout 恒为一个 JSON 对象：成功时 `ok`、`verb`、`verdict`、`grade`�
 完成声明固定包含：自测、验收、审查、门禁结果、候选 SHA、finding 处置、剩余缺口、降级或豁免。只有适用门禁通过才可称已完成。
 
 - receipt 默认走会话内结构化内容、stdout 或标准输入；父级可以组装输入，不得改写原始结果来伪造 `PASS`。
-- 需要跨会话留证时写入 `.mozi/artifacts/`：先跑 `gate.py` 让 D 通过，再提交——提交 receipt 本身就是新候选，`candidate.sha` 随即不等于 `HEAD`。已提交的 receipt 是当次交付的历史证据，复核按新 HEAD 重跑 A/B/C/D。`.mozi/` 入库，未提交的证据与交接包同样算脏，基线检查与 worktree 清理都会拒绝。
+- receipt 只在用户要求跨会话留证时才落盘，落点是该任务的 `.mozi/artifacts/<主题>/receipt.json`，与判据载体同目录；默认走会话内，不写文件。落盘时先跑 `gate.py` 让 D 通过，再提交——提交 receipt 本身就是新候选，`candidate.sha` 随即不等于 `HEAD`。复核在 receipt 记录的 `<candidate>` 上检出跑，结果留会话、不再提交；已提交的 receipt 是当次交付的历史证据。`.mozi/` 入库，未提交的证据与交接包同样算脏，基线检查与 worktree 清理都会拒绝。
 - 单片派发 brief、执行清单与 worker report 仍默认不落盘；不要建立第二份需求合同。
 - `worktree.py remove --verified` 的 `--verified` 仍是调用方声明；接上门禁前它不等于可信验收。
 - 交付完成后按 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期收尾：`audit` 列出所有切片，`remove --verified --delete-branch` 逐片清理；含被忽略文件（构建产物、本地缓存）时先归档再加 `--allow-ignored`，最后 `git worktree prune`。门禁本身不合并、不清理。

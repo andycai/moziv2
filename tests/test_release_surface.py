@@ -636,6 +636,8 @@ def release_surface_problems(root: Path) -> list[str]:
         + cross_skill_playbook_problems(root)
         + relay_contract_problems(root)
         + process_artifact_problems(root)
+        + legacy_dir_problems(root)
+        + tracked_forbidden_artifacts(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
@@ -1046,6 +1048,48 @@ def process_artifact_problems(root: Path) -> list[str]:
             problems.append(f"{PROCESS_ENTRY} 缺过程产物纪律：{'、'.join(missing)}")
     return problems
 
+# 曾经的专装判据的野目录：不在清单里、不归任何检查管、每交付一次多一份。
+# 判据载体是任务简报或 Agent Note，所以这个目录不该存在。
+LEGACY_DIRS = ("acceptance",)
+# `.mozi/` 里不该出现的执行态文件：worker report（`PARALLEL.md` 一律不落盘）、
+# 临时 receipt（跨会话留证才写，且落点是 `.mozi/artifacts/<主题>/receipt.json`）。
+# 它们落盘后会被后来者当成已验收的证据，所以连跟踪都不许。
+FORBIDDEN_ARTIFACT_PATTERNS = (r"-report\.md$", r"^delivery-receipt.*\.json$", r"-plan\.md$")
+
+
+def legacy_dir_problems(root: Path) -> list[str]:
+    """根目录不得出现 `acceptance/`：它的存在前提已经消失（判据载体可以是任务简报）。"""
+    return [
+        f"{name}/ 仍然存在：判据载体是任务简报或 Agent Note，这个目录不在清单里也不归任何检查管"
+        for name in LEGACY_DIRS
+        if (root / name).exists()
+    ]
+
+
+def tracked_forbidden_artifacts(root: Path) -> list[str]:
+    """`.mozi/artifacts/` 里被 Git 跟踪的 report / 临时 receipt / plan 文件。
+
+    `PARALLEL.md` 写「report 一律不落盘」，`clarify` 写「不写 FRD/设计/计划」，GATES 写
+    receipt 只在用户要求留证时写。落盘一旦进了提交，读者会把文件里的 PASS 当验收，
+    所以用 Git 的跟踪状态判，而不是扫描整个目录（磁盘上的临时稿不算违规）。
+    """
+    if not (root / ".git").exists():
+        return []  # 临时夹具树没有 Git：这里判不了，不猜
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", ".mozi"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return [f"git ls-files .mozi 失败：{result.stderr.strip()[:80]}"]
+    patterns = [re.compile(pattern) for pattern in FORBIDDEN_ARTIFACT_PATTERNS]
+    return [
+        f"{relative(root / path, root)} 被 Git 跟踪：执行态文件不落盘（report / 临时 receipt / plan）"
+        for path in result.stdout.split("\0")
+        if path and any(pattern.search(path) for pattern in patterns)
+    ]
+
 
 GATE_MINIMAL = (
     "MIN_EVIDENCE_CHARS = 12\n"
@@ -1208,6 +1252,29 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """`.mozi/*` 与 `/.mozi/artifacts/` 是同一种失效，不能只拦住整行等于 `.mozi`。"""
         write(self.root / ".gitignore", ".mozi/*\n")
         self.assert_reports("忽略了 .mozi/")
+
+    def test_legacy_acceptance_dir_fails(self) -> None:
+        """`acceptance/` 是专装判据的野目录：重建它就等于恢复旁路台账。"""
+        write(self.root / "acceptance/2026-01-01-x.md", "# 判据\n")
+        self.assert_reports("acceptance/ 仍然存在")
+
+    def test_tracked_worker_report_fails(self) -> None:
+        """worker report 被 Git 跟踪：后来者会把文件里的 PASS 当成已验收。"""
+        repo = self.root
+        for command in (
+            ("init", "-q"),
+            ("add", "."),
+            ("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "base"),
+        ):
+            subprocess.run(["git", "-C", str(repo), *command], capture_output=True, check=False)
+        write(repo / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
+        subprocess.run(["git", "-C", str(repo), "add", ".mozi"], capture_output=True, check=False)
+        self.assert_reports("b1-report.md 被 Git 跟踪")
+
+    def test_untracked_worker_report_passes(self) -> None:
+        """磁盘上的临时稿不算违规：判的是跟踪状态，不是目录内容。"""
+        write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
+        self.assertEqual(tracked_forbidden_artifacts(self.root), [])
 
     def test_process_ignored_subdirectory_fails(self) -> None:
         """只忽略 `.mozi/artifacts/` 同样让证据不跟仓库走：子目录前缀必须判到。
