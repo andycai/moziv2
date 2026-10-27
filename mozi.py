@@ -996,7 +996,6 @@ def report(
     cleaned: int = 0,
     kept: int = 0,
     kept_managed: int = 0,
-    removed: int = 0,
     pruned: int = 0,
     created: int = 0,
     replaced: int = 0,
@@ -1022,7 +1021,6 @@ def report(
         tail += f"（其中上游模板已变 {stale} 项）" if stale else ""
     tail += f"，managed 本地保留 {kept_managed} 项" if kept_managed else ""
     tail += f"，覆盖 {replaced} 项" if replaced else ""
-    tail += f"，清理退役位置 {removed} 项" if removed else ""
     tail += f"，创建目录 {created} 项" if created else ""
     print(f"done: {prefix}{verb} {actioned} 项，跳过 {skipped} 项{tail}")
     return 0
