@@ -47,7 +47,7 @@ Status: implemented
 ## 交付边界（本次的环境限制，不是设计的一部分）
 
 本次交付与另一个会话在同一分支上交替提交，因此候选提交是一个合成树：`base..candidate` 含 17 项改动，
-其中 12 项属于那边的交付（`gate.py` schema v2 收缩、`worktree.py` 容器落点、`PARALLEL.md` 与 `USAGE.md`
+其中 12 项属于那边的交付（`gate.py` schema v2 收缩、切片 worktree 的容器落点、`PARALLEL.md` 与 `USAGE.md`
 同步等），只有 5 项属本交付。作者用 `git add -A` 提交时把对方未提交的 9 个文件卷进了同一个提交（`983a113`）。
 
 - **为什么不改写历史**：对方已在此之上继续提交（`8ed0cf9`），rebase 会把它们一起搬走。

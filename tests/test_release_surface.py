@@ -64,9 +64,15 @@ PARALLEL_OK = (
     "```text\nGOAL：结果。\nSCOPE：路径。\nCONTEXT：基线。\nACCEPTANCE：判据。\n"
     "VERIFY：命令。\nFORBIDDEN：禁令。\nREPORT：回报。\n```\n\n"
     "未就绪 -> 待验收 -> 已验收；执行态信息一律不落盘。\n\n"
-    "mkdir -p .worktrees && printf '*\\n' > .worktrees/.gitignore\n"
-    "git worktree add -b mozi-<id> .worktrees/<id> <SHA>\n"
-    "git worktree remove .worktrees/<id>；切片里的被忽略文件要先归档。\n"
+    "## worktree 生命周期\n\n"
+    "```bash\n"
+    "test -L .worktrees && exit 1\n"
+    "mkdir -p .worktrees\n"
+    "[ -e .worktrees/.gitignore ] || printf '*\\n' > .worktrees/.gitignore\n"
+    "git worktree add -b mozi-<id> .worktrees/<id> <SHA> || { git worktree prune; exit 1; }\n"
+    "git worktree remove .worktrees/<id>\n"
+    "```\n\n"
+    "它**不提示**的是切片里的**被忽略文件**：先归档再删，判据是 git status --porcelain --ignored -uall。\n"
 )
 
 # playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
@@ -955,12 +961,20 @@ DISPATCH_PLAYBOOKS = ("feature.md", "refactor.md")
 
 # 隔离只用 git 原生命令：辅助脚本删掉时护栏一并消失，复活必须先改测试。
 REMOVED_WORKTREE_HELPER = "skills/mozi/mozi-mode/scripts/worktree.py"
-# 两条 git 不做、错了会静默出事的守卫；只留在散文里时，删掉对应句子必须变红。
+# 配方只在「worktree 生命周期」这一节里判，判整份文档时别处的同词能把删除掩盖掉
+# （实测：删掉「清理」整条，整份文档里仍有「被忽略文件」，旧断言照样全绿）。
+PARALLEL_RECIPE_SECTION = "## worktree 生命周期"
+# 每条守卫一个可执行标记，外加它是为哪个静默失败存在的。
 PARALLEL_RECIPE = (
-    ".worktrees/.gitignore",
-    "git worktree add",
-    "git worktree remove",
-    "被忽略文件",
+    (".worktrees/.gitignore", "容器必须先被忽略，否则 git add -A 把切片收成 gitlink"),
+    ("-e .worktrees/.gitignore", "容器里已有的忽略文件不能被覆写"),
+    ("test -L .worktrees", "符号链接容器会把切片建到仓库外"),
+    ("git worktree add", "创建命令本身"),
+    ("exit 1", "add 失败后那条收尾不能把失败吞成成功"),
+    ("git worktree remove", "删除命令本身"),
+    ("status --porcelain --ignored -uall", "判据缺 --ignored 就看不见被忽略文件，缺 -uall 则被 showUntrackedFiles=no 整体隐掉"),
+    ("它**不提示**的是切片里的**被忽略文件**", "这条守卫只写在命令里等于没说：remove 会静默删掉它们"),
+    ("归档", "看到被忽略文件时先归档"),
 )
 
 
@@ -976,9 +990,21 @@ def parallel_doc_problems(root: Path) -> list[str]:
     text = doc.read_text(encoding="utf-8")
     problems = [
         f"{PARALLEL_DOC} 缺「{item}」：并行规程必须自带准入与降级，不能只写在提示词里"
-        for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS, *PARALLEL_RECIPE)
+        for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS)
         if item not in text
     ]
+    if PARALLEL_RECIPE_SECTION in text:
+        recipe = text.split(PARALLEL_RECIPE_SECTION, 1)[1].split("\n## ", 1)[0]
+        problems += [
+            f"{PARALLEL_DOC} 的「{PARALLEL_RECIPE_SECTION[3:]}」缺「{item}」：{why}"
+            for item, why in PARALLEL_RECIPE
+            if item not in recipe
+        ]
+    else:
+        problems.append(
+            f"{PARALLEL_DOC} 缺「{PARALLEL_RECIPE_SECTION[3:]}」一节：隔离配方没有落点，"
+            "gitlink 与删掉被忽略文件这两条守卫会一起消失"
+        )
     if (root / REMOVED_WORKTREE_HELPER).is_file():
         problems.append(
             f"{REMOVED_WORKTREE_HELPER} 又出现了：隔离只保留 git 原生命令与两条散文守卫，"
@@ -1826,10 +1852,23 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertIn(f"{PARALLEL_DOC} 缺「当前未适配该项目的隔离工作副本机制」：", problems)
 
     def test_parallel_doc_missing_worktree_guard_fails(self) -> None:
-        """被忽略文件的警告被删：remove 会连构建产物一起删掉，且没有任何提示。"""
-        trimmed = PARALLEL_OK.replace("被忽略文件", "")
+        """被忽略文件的判据被删：remove 会连构建产物一起删掉，且没有任何提示。"""
+        trimmed = PARALLEL_OK.replace("--ignored -uall", "").replace("先归档再删", "直接删")
         write(self.root / PARALLEL_DOC, trimmed)
-        self.assertIn(f"{PARALLEL_DOC} 缺「被忽略文件」", "\n".join(parallel_doc_problems(self.root)))
+        problems = "\n".join(parallel_doc_problems(self.root))
+        self.assertIn("缺「status --porcelain --ignored -uall」", problems)
+        self.assertIn("缺「归档」", problems)
+
+    def test_parallel_doc_cleanup_bullet_cannot_hide_elsewhere(self) -> None:
+        """同词出现在别处不算数：删掉清理那一条，别处提过「被忽略文件」也救不了。"""
+        trimmed = PARALLEL_OK.replace("先归档再删", "见上一节")
+        write(self.root / PARALLEL_DOC, trimmed)
+        self.assertIn("缺「归档」", "\n".join(parallel_doc_problems(self.root)))
+
+    def test_parallel_doc_recipe_missing_section_fails(self) -> None:
+        """整节被删：配方没有落点，读者只会拿到一堆没有守卫的 git 命令。"""
+        write(self.root / PARALLEL_DOC, PARALLEL_OK.split("## worktree 生命周期")[0])
+        self.assertIn("缺「worktree 生命周期」一节", "\n".join(parallel_doc_problems(self.root)))
 
     def test_worktree_helper_must_stay_deleted(self) -> None:
         """辅助脚本复活：删掉一条 git 命令的前提是没有第二套契约，重新加回来必须先改测试。"""

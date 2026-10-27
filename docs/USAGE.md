@@ -769,7 +769,7 @@ check: 2 项违规（通过 … 项）
 | `review` | A+C+D | 结构复杂、行为面窄 |
 | `minimal` | A+D | 低风险、无行为变化 |
 
-`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过；没有持久载体时只能记 `skip: 无持久载体，未过 D`，报告写「已实现，未过 D」。
+`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过。判据默认只在会话内（receipt 的 `criteria`）；仓库里已有持久判据载体时用 `judgement` 绑定它。
 
 ### 7.2 receipt 形态
 
@@ -783,21 +783,21 @@ python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | he
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "task": "给 USAGE.md 补完整接口示例",
   "parent_session": "<父级会话 id>",
   "grade": "acceptance",
   "grade_reason": "文档交付，无行为变化",
   "downgrade_by": "<授权人>",
-  "judgement": "docs/mozi/agent-notes/implemented/<class>/<date>-<topic>.md",
+  "judgement": null,
   "base": {"sha": "<40 位>"},
   "candidate": {"sha": "<40 位>", "scope": ["docs/USAGE.md"]},
-  "criteria": [{"id": "c1", "text": "与载体的判据小节逐字一致"}],
+  "criteria": [{"id": "c1", "text": "会话内确认的判据原文"}],
   "records": {"A": {"stage": "final", "actor": "author", "base": "<40 位>", "candidate": "<40 位>",
                      "method": "…", "environment": "…",
                      "results": [{"id": "c1", "result": "PASS", "method": "command",
                                    "command": "python3 -m unittest discover -s tests",
-                                   "exit_code": 0, "evidence": "Ran 361 tests ... OK"}],
+                                   "exit_code": 0, "evidence": "Ran 340 tests ... OK"}],
                      "gaps": []},
               "B": {"stage": "acceptance", "…": "…"},
               "C": {"stage": "review", "coverage": ["docs/USAGE.md"], "residual_risk": "…", "…": "…"}},
@@ -811,7 +811,7 @@ python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | he
 关键判定点：
 
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 必须覆盖 `base..candidate` 的全部改动，范围内不能有未提交改动。
-- `judgement` 指向已入库的持久判据载体（Agent Note 决策小节或仓库内需求文档），是仓库内相对路径；判据取**候选提交里**那份内容并与 `criteria` 逐条比对，改写、放宽或删项即新判据。任务简报不落盘，不能当载体。
+- `judgement` 可选：省略或写 `null` 表示判据只在会话内，receipt 的 `criteria` 就是判据清单；写了就必须是仓库内相对路径，判据取**候选提交里**那份内容并与 `criteria` 逐条比对，改写、放宽或删项即新判据。
 - 证据至少 12 个字符，不能是 `PASS`/`OK`/`通过` 这类填充词，也不能与 `command` 相同。
 - 否定式检查（确认缺陷不再出现）用 `expect: "failure"` 表达「正常应以失败结束」，不必写 `false`。
 - `P0/P1` 必须带 `reproduction`（`reproduced: true` 表示已复现并修好；`舍弃` 要 `false` 且附 `reason`/`evidence`）。
@@ -823,7 +823,7 @@ python3 <技能目录>/scripts/gate.py check --repo . --receipt path/to/receipt.
 python3 <技能目录>/scripts/gate.py check --repo . --receipt -    # 从 stdin
 ```
 
-stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
+stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`judgement`（无载体时为 `null`）、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
 
 ```text
 $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
@@ -835,16 +835,30 @@ $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate
 
 ### 7.4 并行切片的隔离（git 原生命令）
 
-隔离不装辅助脚本：四条 git 命令，规程见 `skills/mozi/mozi-mode/PARALLEL.md`。
+隔离不装辅助脚本：四条命令 + 两条守卫，与 `skills/mozi/mozi-mode/PARALLEL.md` 的 worktree 生命周期是同一份。
 
 ```bash
-mkdir -p .worktrees && printf '*\n' > .worktrees/.gitignore      # 先忽略容器，再建切片
-git worktree add -b mozi-<id> .worktrees/<id> <基线SHA>
-git -C .worktrees/<id> status --porcelain -uall                   # 空才开工
-git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清理
+test -L .worktrees && { echo '.worktrees 是符号链接：换成仓库内的普通目录'; exit 1; }   # 容器必须是普通目录
+mkdir -p .worktrees
+[ -e .worktrees/.gitignore ] || printf '*\n' > .worktrees/.gitignore   # 已有就不覆写
+git worktree add -b mozi-<id> .worktrees/<id> <基线SHA> \
+  || { git worktree prune; git branch -D mozi-<id>; exit 1; }                  # add 失败：清掉它刚建的分支
+git -C .worktrees/<id> status --porcelain -uall                        # 空才开工
+git worktree remove .worktrees/<id> && git branch -d mozi-<id>         # 交付后清理
 ```
 
-规矩：建切片前先让 `.worktrees/` 被忽略——少了这一步，`git add -A` 会把切片收成 gitlink（mode `160000`），提交进去就成了嵌入式仓库；容器里已有你自己的忽略文件就不覆写。`git worktree remove` 拒绝脏目录与未跟踪文件，`git branch -d` 拒绝未合入分支，这两个硬失败不要用 `--force` 绕过；它**不提示**的是切片里的**被忽略文件**（构建产物、`.env`、本地缓存）——`remove` 会把它们连目录一起删掉，清理前先 `git -C .worktrees/<id> status --porcelain --ignored`，有输出就先归档。未验收、未合入或要保留的现场留下并写明恢复位置，全部处理完再 `git worktree prune`，核对 `git worktree list` 只剩主工作树。
+两条守卫，git 自己不会提醒：
+
+1. **先忽略容器、再建切片。** 少了 `.worktrees/.gitignore`，`git add -A` 会把切片收成 gitlink（mode `160000`），提交进去就是嵌入式仓库。命令用 `[ -e … ] ||` 而不是 `>`：容器里已有你自己的忽略文件时**不覆写**。容器是符号链接时第一条就拒绝——否则切片落到仓库外，`git add -A` 还会把那个绝对路径链接收进仓库。
+2. **`remove` 会连被忽略文件一起删。** 切片的 `.env`、构建产物在 `status` 里不算脏，`git worktree remove` 直接 exit 0 把它们删掉，没有任何提示。清理前先归档：
+
+```bash
+git -C .worktrees/<id> status --porcelain --ignored -uall    # 有输出：先归档到主树
+git -C .worktrees/<id> rev-list --count <基线>..HEAD         # 这片领先基线多少提交
+git merge-base --is-ancestor mozi-<id> HEAD; echo "已合入=$?" # 0 才是已合入，才可删分支
+```
+
+`-uall` 不能省：`status.showUntrackedFiles=no`（大仓库常见的省时设置）会把未跟踪项整体隐掉，守卫就报「没有可归档的」而 `remove` 照删。未验收、未合入或要保留的现场留下并写明恢复位置；全部处理完再 `git worktree prune`，核对 `git worktree list` 只剩主工作树。`git worktree list --porcelain` 只有路径、分支与 HEAD，没有 `commits`/`merged`/`dirty` 字段——上面三条就是原来 `audit` 的等价物。
 
 ## 8 自检与 CI
 
@@ -890,10 +904,6 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `gate.py` 返回 `stale-candidate` | 旧 receipt 对新候选 | 旧证据只是历史，重跑 A/B/C/D |
 | `gate.py` 返回 `bad-criteria` | `criteria` 与判据载体对不上（改写、放宽、删项），或载体不在候选提交树里 | 把载体的判据小节与 `criteria` 改成同一份文本，并让载体随候选提交；改判据即新版本，旧证据作废 |
 | `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
-| `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
-| 切片里的构建产物、`.env` 被删了 | `git worktree remove` 会连**被忽略文件**一起删，且不提示 | 清理前先 `git -C <切片> status --porcelain --ignored` 归档；已删的从归档恢复，别用 `--force` 补 |
-| `git add -A` 把 `.worktrees/<id>` 收成 gitlink | 建切片前没有让容器被忽略 | `git rm -r --cached .worktrees/<id>` 撤掉，补写 `.worktrees/.gitignore`（内容 `*`）后重建切片 |
-| `git worktree remove` 报 `contains modified or untracked files` | 切片有未提交改动或未跟踪产物 | 先回收成果（提交或归档），不要 `--force`；未验收的现场保留并写明位置 |
 
 ## 10 速查表
 

@@ -34,7 +34,7 @@ COMMAND_LANGS = {"", "bash", "sh", "shell"}
 AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR", "SHELL", "USER"}
 # 并行切片的隔离用的是 git 原生命令，它们的选项归 git：允许出现在指南里的就那么几个。
 # 只放行这一组，文档里冒出别的 `--xxx` 仍然是「发明了一个不存在的开关」。
-GIT_OPTIONS = {"--cached", "--force", "--ignored", "--no-ff", "--porcelain"}
+GIT_OPTIONS = {"--cached", "--count", "--force", "--ignored", "--is-ancestor", "--no-ff", "--porcelain"}
 
 
 def run_help(*args: str) -> str:

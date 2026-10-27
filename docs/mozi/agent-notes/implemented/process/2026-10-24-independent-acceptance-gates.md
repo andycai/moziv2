@@ -3,7 +3,7 @@
 Status: implemented
 
 > 取代：[开发任务采用先红、复验与独立审查闭环](./2026-10-21-development-closure.md) — 部分取代：独立审查从「父级自己执行一次 review」改为「父级派发两个非作者 agent 分别做验收 B 与审查 C，再由只读脚本判证据一致性 D」；先红、同命令复验、P0/P1 必修与 `skip` 显式降级仍然有效
-> 取代：[让独立切片走并行实现，而不是在一条队列里排队](./2026-10-23-parallel-slice-dispatch.md) — 部分取代：并行切片的验收与 `worktree.py remove --verified` 从父级自述改为派发加证据门禁；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
+> 取代：[让独立切片走并行实现，而不是在一条队列里排队](./2026-10-23-parallel-slice-dispatch.md) — 部分取代：并行切片的验收从父级自述改为派发加证据门禁；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
 > 被取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：「判据载体必须另建仓库侧目录」被取消，载体回到任务简报或 Agent Note；四段合同、分级与 receipt 字段仍然有效
 > 被取代：[任务简报只在会话内，判据由 receipt 承载](./2026-10-27-brief-stays-in-session.md) — 部分取代：判据载体不再是任务简报，改为已入库的 Agent Note 或仓库内需求文档，逐字比对不变
 > 被取代：[门禁只判结构，形态归 schema 自述](../simplification/2026-10-27-gate-structure-only.md) — 部分取代：四段角色、分级、候选 SHA 绑定与「声明级」独立性不变；判据哈希、`exemption` 对象、预算计数器与命令空转启发式被删除，receipt 字段表与拒绝原因改由 `gate.py schema` 自述
@@ -16,7 +16,7 @@ Status: implemented
 - 报告里的 `PASS` 与「真的跑了命令」在文本上不可区分；没有候选标识，rebase 或补一次提交后旧结论仍然被当作当前结论。
 - 修复与重派没有计数，同一条缺陷可以无限循环，而「换了个 agent」看起来像是新的开始。
 
-这条取舍不能只写在提示词里：项目已经有 `worktree.py` 这种「拒绝在不可靠基线上开工」的先例，验收同样需要一个会失败的信号。
+这条取舍不能只写在提示词里：项目已经有「拒绝在不可靠基线上开工」的先例（当时是辅助脚本，现由 `PARALLEL.md` 的配方承担），验收同样需要一个会失败的信号。
 
 ## 决策
 

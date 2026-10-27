@@ -40,6 +40,7 @@ python3 docs/mozi/scripts/check.py     # 知识层：链接、已移除机制、
 python3 mozi.py doctor -t <目标目录>    # 发布诊断：清单、技能树、链接（含 sibling 死链）、知识层、check.py
 python3 mozi.py status -t <目标目录>    # 发布面：清单与知识文件双向一致 + 目标漂移 + profile
 python3 -m unittest discover -s tests  # 自检器、发布器与证据门禁的行为
+python3 tests/parallel_drill.py        # 执行 PARALLEL.md 那段隔离配方，含四个失败现场
 python3 tests/gate_drill.py            # 交付门禁的 C0/C1/C2、豁免与预算行为试跑
 ```
 
