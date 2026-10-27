@@ -47,7 +47,7 @@ Status: implemented
 - c2：`PARALLEL.md` 的 worktree 生命周期给出四条 git 命令与两条守卫，`PARALLEL_RECIPE` 四个短语全部在场。
 - c3：`docs/USAGE.md` §7.4 是同一份配方，排障表覆盖被忽略文件被删、gitlink、脏目录三种症状；`test_usage_guide.py` 不再把 `worktree.py` 当 CLI 判。
 - c4：`python3 tests/parallel_drill.py` 全步通过，且包含「容器忽略先于创建」与「被忽略文件必须先归档」两步。
-- c5：`python3 -m unittest discover -s tests`、`python3 docs/mozi/scripts/check.py`、`python3 mozi.py status -t .agents` 全通过。
+- c5：`python3 -m unittest discover -s tests` 与 `python3 docs/mozi/scripts/check.py` 全通过。
 
 ## 验证
 

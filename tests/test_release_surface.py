@@ -27,7 +27,9 @@ REPO = Path(__file__).resolve().parents[1]
 CHECK = REPO / "docs/mozi/scripts/check.py"
 
 # 阈值只写在这里，文档只说明查什么
-SKILL_MAX_LINES = 150
+# 150 行曾让 SKILL.md 长到 102 行且没有向下压力：同一条规则在 SKILL / PARALLEL / GATES
+# 各写一份，改一处要改三处。收紧到 110，复述就放不下。
+SKILL_MAX_LINES = 110
 PLAYBOOK_MAX_LINES = 40
 DESCRIPTION_MAX_CHARS = 200
 # 技能根目录的按需规程（PARALLEL.md 这类）：不进 playbooks/、不占触发表，但不能因此免检。
@@ -1279,15 +1281,19 @@ class ReleaseSurfaceTest(unittest.TestCase):
             with self.subTest(playbook=name):
                 lines = text.splitlines()
                 self.assertTrue(any("失败" in line and "skip: <理由>" in line for line in lines))
-                self.assertTrue(any("非作者" in line and ("复审" in line or "review" in line) for line in lines))
+                self.assertTrue(any("非作者" in line for line in lines))
+                self.assertTrue(any("默认档" in line or "定档" in line for line in lines))
                 self.assertTrue(any("复验" in line for line in lines))
-        self.assertTrue(any("非作者" in line and "review" in line for line in refactor.splitlines()))
+        self.assertTrue(any("非作者" in line for line in refactor.splitlines()))
+        self.assertTrue(any("默认档" in line or "定档" in line for line in refactor.splitlines()))
         self.assertTrue(any("重跑" in line for line in refactor.splitlines()))
 
     def test_skill_declares_tdd_and_review_gate(self) -> None:
         text = (REPO / "skills/mozi/mozi-mode/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("默认走 TDD", text)
-        self.assertIn("无独立审查者时", text)
+        # 独立性不写在「审查者」上：默认档派一个非作者，独立角色缺失时如实记缺口。
+        self.assertIn("没有独立角色时", text)
+        self.assertIn("默认档", text)
 
     def test_playbook_missing_applicability_fails(self) -> None:
         write(
@@ -1722,6 +1728,14 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assertLessEqual(len(bloated.splitlines()), ROOT_DOC_MAX_LINES)
         write(self.root / "skills/misc/demo/LONG.md", bloated)
         self.assertIn(f"超过 {ROOT_DOC_MAX_CHARS}", "\n".join(root_doc_problems(self.root)))
+    def test_workflow_skill_does_not_restate_worktree_operations(self) -> None:
+        """运维细节只在 PARALLEL.md 的配方：SKILL 复述一遍，改一处就得改两处。"""
+        text = (REPO / WORKFLOW_SKILL).read_text(encoding="utf-8")
+        for token in ("--verified", "--allow-ignored", "worktree prune"):
+            self.assertNotIn(
+                token, text, f"{WORKFLOW_SKILL} 复述了 worktree 运维细节「{token}」：归 PARALLEL.md 的配方"
+            )
+
 
     def test_root_doc_budget_is_wired_into_release_surface(self) -> None:
         """根目录规程超预算必须让真实仓库的发布面失败，而不是只被单测直接调用。"""

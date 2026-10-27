@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import posixpath
 import re
 import subprocess
@@ -35,6 +34,12 @@ GRADES: dict[str, tuple[str, ...]] = {
     "review": ("A", "C"),
     "minimal": ("A",),
 }
+# 默认档由交付范围推出来，不靠自我申报：只改 `.md` 的交付默认 `minimal`，
+# 动代码的默认 `acceptance`。高于默认档随时可以（多做不算降级），
+# 低于默认档才需要 `downgrade_by`。`review` 与 `acceptance` 同级：
+# 两者都只提供一个非作者角色，只是验的东西不同。
+GRADE_RANK = {"minimal": 1, "review": 2, "acceptance": 2, "full": 3}
+DOCS_SUFFIX = ".md"
 RECORD_STAGES = {"A": "final", "B": "acceptance", "C": "review"}
 SOURCE_STAGE = "slice"
 RESULTS = ("PASS", "FAIL", "BLOCKED")
@@ -58,6 +63,9 @@ HOLLOW_EVIDENCE = {
     "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
+# 判据是验收面，不是改动清单：超过这个数就该合并成一条可判定的命令。
+# `clarify.md` 写「3-5 条可判定条件」，实际产物曾出现 29 条——删一个文件要 11 条。
+MAX_CRITERIA = 7
 # 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
 EXPECTS = ("success", "failure")
 
@@ -71,7 +79,7 @@ REVIEW_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "
 # 结果项按 `method` 二选一：`command` 要命令与退出码，`operation` 要观察记录。
 RESULT_KEYS = ("id", "result", "method", "command", "exit_code", "observation", "evidence")
 METHODS = ("command", "operation")
-DISPATCH_KEYS = ("run_id", "worktree", "dispatched_at")
+DISPATCH_KEYS = ("run_id", "dispatched_at")
 # 处置决定还带哪些键：`改` 要修复证据，`舍弃` 要误报三件套，`讨论`/`仅记录` 要理由。
 FINDING_KEYS = (
     "id", "location", "cause", "impact", "severity", "suggestion", "disposition", "resolved",
@@ -92,6 +100,7 @@ REASONS = (
     "missing-field",
     "bad-grade",
     "bad-criteria",
+    "criteria-too-many",
     "dirty-criteria",
     "bad-base",
     "bad-candidate",
@@ -249,21 +258,40 @@ def load_receipt(source: str) -> dict[str, Any]:
 # ---- 校验 -----------------------------------------------------------------
 
 
-def validate_grading(receipt: dict[str, Any]) -> str:
-    """分级 + 授权人：`full` 不写降级人，其余级别必须写清是谁授权的。"""
+def default_grade(scope: list[str]) -> str:
+    """范围的形状决定默认档：只改文档不需要独立角色，动代码默认一个独立验收。"""
+    if scope and all(path.endswith(DOCS_SUFFIX) for path in scope):
+        return "minimal"
+    return "acceptance"
+
+
+def validate_grading(receipt: dict[str, Any], scope: list[str]) -> str:
+    """分级 + 授权人：低于默认档才写降级人，高于等于默认档就不写。
+
+    `downgrade_by` 必须与事实一致：存在就说明真的降过档。它从前只在
+    `grade != full` 时必填，于是默认档恒为 `full`——分级表在实践里不可达。
+    """
     grade = receipt["grade"]
     if not isinstance(grade, str):
         raise Refused("bad-grade", f"grade 必须是字符串，实际是 {type(grade).__name__}")
     if grade not in GRADES:
         raise Refused("bad-grade", f"grade 必须是 {'、'.join(GRADES)} 之一，实际 {grade!r}")
     text_field(receipt, "grade_reason", "receipt", "bad-grade")
+    floor = default_grade(scope)
+    downgraded = GRADE_RANK[grade] < GRADE_RANK[floor]
     downgrade_by = receipt["downgrade_by"]
-    if grade == "full":
+    if not downgraded:
         if downgrade_by not in (None, ""):
-            raise Refused("bad-grade", "grade=full 不接受 downgrade_by：没有降级就不写降级人")
+            raise Refused(
+                "bad-grade",
+                f"grade={grade} 不低于默认档 {floor}：没有降级就不写 downgrade_by",
+            )
         return grade
     if not isinstance(downgrade_by, str) or not TEXT.search(downgrade_by):
-        raise Refused("bad-grade", "grade != full 必须写明降级授权人 downgrade_by")
+        raise Refused(
+            "bad-grade",
+            f"grade={grade} 低于默认档 {floor}（交付范围含非文档改动）：必须写明降级授权人 downgrade_by",
+        )
     return grade
 
 
@@ -411,6 +439,12 @@ def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> li
     criteria = receipt["criteria"]
     if not isinstance(criteria, list) or not criteria:
         raise Refused("bad-criteria", "criteria 必须是非空数组")
+    if len(criteria) > MAX_CRITERIA:
+        raise Refused(
+            "criteria-too-many",
+            f"判据 {len(criteria)} 条，超过上限 {MAX_CRITERIA}：判据是验收面，"
+            "把同类的并成一条可判定的命令，细节写进简报的切片与排除项",
+        )
     ids: list[str] = []
     for index, item in enumerate(criteria):
         if not isinstance(item, dict):
@@ -603,31 +637,26 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
         if role in actors and actors[role] == parent:
             raise Refused("role-conflict", f"{role} 不能是父级会话：独立角色必须由父级派发")
     needed = [role for role in GRADES[grade] if role in ("B", "C")]
-    entries: dict[str, tuple[str, str, datetime]] = {}
+    entries: dict[str, tuple[str, datetime]] = {}
     for role in needed:
         entry = dispatch.get(role)
         if not isinstance(entry, dict):
-            raise Refused("missing-field", f"dispatch.{role} 缺失：派发记录 id、worktree 路径与时间都必填")
+            raise Refused("missing-field", f"dispatch.{role} 缺失：派发记录 id 与时间都必填")
         run_id = identity(entry, "run_id", f"dispatch.{role}", "dispatch-conflict")
-        worktree = identity(entry, "worktree", f"dispatch.{role}", "dispatch-conflict")
         when_raw = text_field(entry, "dispatched_at", f"dispatch.{role}", "dispatch-conflict")
-        if not Path(worktree).is_absolute():
-            raise Refused("dispatch-conflict", f"dispatch.{role}.worktree 必须是绝对路径")
         try:
             when = datetime.fromisoformat(when_raw.replace("Z", "+00:00"))
         except ValueError as exc:
             raise Refused("dispatch-conflict", f"dispatch.{role}.dispatched_at 不是 ISO 8601 时间") from exc
-        for value in (run_id, worktree, when_raw):
+        for value in (run_id, when_raw):
             if value == parent:
                 raise Refused("dispatch-conflict", f"dispatch.{role} 的字段不能是父级会话")
-        entries[role] = (run_id, os.path.normpath(worktree), when)
+        entries[role] = (run_id, when)
     if "B" in entries and "C" in entries:
         b, c = entries["B"], entries["C"]
         if b[0] == c[0]:
             raise Refused("dispatch-conflict", "B 与 C 的派发记录 id 相同")
         if b[1] == c[1]:
-            raise Refused("dispatch-conflict", "B 与 C 使用同一个 worktree")
-        if b[2] == c[2]:
             raise Refused("dispatch-conflict", "B 与 C 的派发时间相同")
 
 
@@ -753,8 +782,8 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
         raise Refused("schema-unsupported", f"receipt schema 必须是 {SCHEMA}")
     parent = identity(receipt, "parent_session", "receipt", "bad-receipt")
     text_field(receipt, "task", "receipt", "bad-receipt")
-    grade = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
+    grade = validate_grading(receipt, scope)
     judgement, documented = validate_judgement(repo, receipt, candidate)
     if judgement_dirty(repo, judgement):
         raise Refused(
@@ -895,8 +924,8 @@ TEMPLATE: dict[str, Any] = {
     "records": {"A": _record("final", "author"), "B": _record("acceptance", "verifier"), "C": _review()},
     "sources": [],
     "dispatch": {
-        "B": {"run_id": "<B 的 run id>", "worktree": "/abs/path/b", "dispatched_at": "2026-01-01T00:00:00+08:00"},
-        "C": {"run_id": "<C 的 run id>", "worktree": "/abs/path/c", "dispatched_at": "2026-01-01T00:05:00+08:00"},
+        "B": {"run_id": "<B 的 run id>", "dispatched_at": "2026-01-01T00:00:00+08:00"},
+        "C": {"run_id": "<C 的 run id>", "dispatched_at": "2026-01-01T00:05:00+08:00"},
     },
     "findings": [],
 }
@@ -919,6 +948,11 @@ def schema_payload() -> dict[str, Any]:
             "reproduction": list(REPRODUCTION_KEYS),
         },
         "grades": {name: list(roles) for name, roles in GRADES.items()},
+        "default_grade": {
+            "docs": "minimal",
+            "code": "acceptance",
+            "rule": "交付范围只含 .md 时默认 minimal，其余默认 acceptance；低于默认档才写 downgrade_by",
+        },
         "enums": {
             "result": list(RESULTS),
             "severity": list(SEVERITIES),
@@ -928,6 +962,7 @@ def schema_payload() -> dict[str, Any]:
             "stage": [*RECORD_STAGES.values(), SOURCE_STAGE],
         },
         "evidence": {"min_chars": MIN_EVIDENCE_CHARS, "hollow": sorted(HOLLOW_EVIDENCE)},
+        "limits": {"criteria": MAX_CRITERIA},
         "conditional": {
             "result.method=command": ["command", "exit_code"],
             "result.method=operation": ["observation"],
