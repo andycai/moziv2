@@ -173,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     candidate_c0 = drill.candidate
 
     drill.run("C0 初次通过", drill.receipt(), "PASS")
+    # 默认形态：判据只在会话内，没有载体。模板就是这么给的，必须能过。
+    drill.run("无载体 receipt 通过", drill.receipt(judgement=None), "PASS")
 
     # C1：真实问题修复后产生新候选，旧 receipt 不得继续引用，重跑 A/B/C。
     c1 = drill.commit("fix: boundary", "src/app.py", "VALUE = 2\nGUARD = True\n")

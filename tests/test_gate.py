@@ -473,6 +473,12 @@ class CandidateFreshnessTest(GateCase):
         code, parsed = self.run_gate(self.receipt(judgement=None))
         self.assertEqual(code, 0, parsed)
 
+    def test_empty_judgement_is_treated_as_absent(self) -> None:
+        """空串不指向任何文件：按省略处理，不报一个会被误读成「载体有问题」的原因码。"""
+        code, parsed = self.run_gate(self.receipt(judgement=""))
+        self.assertEqual(code, 0, parsed)
+        self.assertIsNone(parsed["judgement"])
+
     def test_missing_criteria_still_rejected_without_judgement(self) -> None:
         """没有载体不等于判据可以缺：id 与记录的一一对应照判。"""
         payload = self.receipt(judgement=None)

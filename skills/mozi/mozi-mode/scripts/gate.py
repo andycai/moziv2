@@ -322,7 +322,7 @@ def validate_judgement(repo: Path, receipt: dict[str, Any], candidate: str) -> t
     `dirty-scope` 兜不住它，而作者取证时读的正是工作区那份：改宽了就出现「证据对着新判据、
     判定对着旧判据」。
     """
-    if receipt.get("judgement") is None:
+    if not receipt.get("judgement"):
         return None, {}
     relative = text_field(receipt, "judgement", "receipt", "bad-criteria")
     normalized = check_relative(repo, relative, "判据载体", "bad-criteria")
@@ -668,7 +668,7 @@ def validate_reproduction(finding: dict[str, Any], where: str, expected: bool) -
         )
     # 复现记录只校验形态：它用 `reproduced` 表达观察到什么，没有结果项的 result 语义。
     if not isinstance(reproduction.get("evidence"), str) or not TEXT.search(reproduction.get("evidence", "")):
-        raise Refused(f"{where}.reproduction 缺证据：只写结论不算复现记录")
+        raise Refused("finding-undisposed", f"{where}.reproduction 缺证据：只写结论不算复现记录")
     check_evidence_shape(reproduction, f"{where}.reproduction", "", None)
 
 

@@ -823,7 +823,7 @@ python3 <技能目录>/scripts/gate.py check --repo . --receipt path/to/receipt.
 python3 <技能目录>/scripts/gate.py check --repo . --receipt -    # 从 stdin
 ```
 
-stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
+stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`judgement`（无载体时为 `null`）、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
 
 ```text
 $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
