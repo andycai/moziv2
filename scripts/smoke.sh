@@ -59,7 +59,7 @@ if [ -f "$P/.agents/skills" ]; then bad "技能没跑到知识根" "$P/.agents/s
 echo "== 3. 同一条 status 在项目根上能绿（单根 -t 判完两个根）"
 want 0 "status -t project" $MOZI status -t "$P"
 want 0 "publish 幂等第二次" $MOZI publish -t "$P" --profile core
-has "第二次没有重写知识" "拷贝 0 项"
+has "第二次没有重写知识" "拷贝: 0 项"
 
 echo "== 4. 目标改了 managed 文件 → local-modified，退出 1"
 printf '\n本地补充\n' >>"$P/docs/mozi/AGENTS.md"
@@ -69,13 +69,18 @@ want 0 "publish 修回目标侧漂移" $MOZI publish -t "$P" --profile core
 want 0 "修回后 status 绿" $MOZI status -t "$P"
 
 echo "== 5. 戳停在旧版本（上游已前进）→ upstream-newer，退出 1"
-python3 - "$P/.mozi/publish.json" <<'PY'
-import json, sys
-path = sys.argv[1]
-data = json.loads(open(path, encoding="utf-8").read())
-rel = "docs/mozi/AGENTS.md"
-data["managed"][rel] = "0" * 64  # 假装那次发布发的是另一版内容
-open(path, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+# 目标上留住「上一版发布的内容」、戳也记那一版，才等于「发布后上游又前进了」
+python3 - "$P" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+project = Path(sys.argv[1])
+target = project / "docs/mozi/AGENTS.md"
+target.write_text("上一版的知识层\n", encoding="utf-8")
+digest = hashlib.sha256(target.read_bytes()).hexdigest()
+stamp = project / ".mozi/publish.json"
+data = json.loads(stamp.read_text(encoding="utf-8"))
+data["managed"]["docs/mozi/AGENTS.md"] = digest
+stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 want 1 "status 报版本落后" $MOZI status -t "$P"
 has "报 upstream-newer" "upstream-newer"
@@ -98,6 +103,16 @@ want 0 "publish --dry-run" $MOZI publish -t "$D" --profile core --dry-run
 if [ -e "$D/.mozi/publish.json" ]; then bad "--dry-run 没写戳" "$D/.mozi/publish.json 存在"; else ok "--dry-run 没写戳"; fi
 if [ -e "$D/.agents/skills/mozi-mode" ]; then bad "--dry-run 没建链接"; else ok "--dry-run 没建链接"; fi
 if [ -e "$D/docs/mozi/AGENTS.md" ]; then bad "--dry-run 没拷知识"; else ok "--dry-run 没拷知识"; fi
+
+echo "== 8. --harness / --only / --no-stamp"
+H="$TMP/claude"
+mkdir -p "$H"
+want 0 "publish --harness .claude --no-stamp" $MOZI publish -t "$H" --harness .claude --profile core --no-stamp
+if [ -L "$H/.claude/skills/mozi-mode" ]; then ok "技能落在 .claude/skills/"; else bad "技能落在 .claude/skills/"; fi
+if [ -e "$H/.mozi/publish.json" ]; then bad "--no-stamp 没写戳"; else ok "--no-stamp 没写戳"; fi
+want 0 "publish --only copy" $MOZI publish -t "$H" --harness .claude --profile core --only copy
+has "--only copy 只拷知识" "拷贝: 0 项"
+want 0 "status 认 --harness .claude" $MOZI status -t "$H" --harness .claude
 
 echo
 printf 'smoke: %d 项通过，%d 项失败\n' "$PASS" "$FAIL"

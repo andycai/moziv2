@@ -1,12 +1,27 @@
 #!/usr/bin/env python3
 """mozi 发布入口：把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的条目拷贝到目标目录。
 
-六条命令互相独立，必须分开调用（示例见 `--help` 末尾）：
+五条命令（示例见 `--help` 末尾）。日常用 `publish` 一条；`link`、`copy`、`unlink` 保留给
+只需要动一半的场合：
 
-  python3 mozi.py status -t <目标目录> [--format json]
-  python3 mozi.py link   -t <目标目录> [--profile core|engineering|unity|skynet|all]
-  python3 mozi.py copy   -t <目标目录> [--managed|--seeded fail|preserve-local|overwrite]
-  python3 mozi.py unlink -t <目标目录>
+  python3 mozi.py publish -t <项目根> [--profile core|engineering|unity|skynet|all]
+  python3 mozi.py status  -t <项目根> [--format json]
+  python3 mozi.py link    -t <技能根> [--profile ...]
+  python3 mozi.py copy    -t <知识根> [--managed|--seeded fail|preserve-local|overwrite]
+  python3 mozi.py unlink  -t <技能根>
+
+两个根：知识（`docs/mozi/`、`AGENTS.md` 等）落**项目根**，技能落**技能根下的 `skills/`**
+（默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`）。v1 把两者叠在同一个目录，
+于是「技能在 .agents/skills、知识在仓库根」的项目没有一条命令能判完，也没有一次调用能发完。
+`-t` 是项目根时按版本戳 → 旧单根布局（`<项目根>/skills` 存在）→ `.agents` 的顺序推定技能根，
+推定结果打印在 `roots:` 行上。
+
+`publish` 在发布末尾写 `.mozi/publish.json`（目标侧版本戳）：这一版的版本号、源 checkout 的
+HEAD、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹、每个技能的链接落点。技能是
+链接、锁不住内容，所以「技能是哪一版」由它指向的 checkout 的 HEAD 代言；没有这个戳，
+`status` 只能把目标与当前 checkout 比内容，分不清「目标改过」（`local-modified`）与
+「上游前进过」（`upstream-newer`），也看不见技能链接指向的是**另一份 checkout**
+（`checkout-mismatch`）——正是「技能已是新版、知识还停在旧版」这种漂移长期无人发现的原因。
 
 技能是符号链接（源码只有一份，改源头即生效），按分类目录发现（skills/<分类>/<技能>/），
 发布到目标时平铺为 `skills/<技能>` 链接、各自指向具体技能目录（不镜像分类层级）；同分类
@@ -51,12 +66,15 @@ profile 定义由 `status` 与 `link --profile` 共同校验：引用的技能�
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -79,15 +97,30 @@ STRATEGIES = ("fail", "preserve-local", "overwrite")
 SEED_OPEN = "<!-- seed:cut -->"
 SEED_CLOSE = "<!-- /seed:cut -->"
 
-COMMANDS = """常用命令（四条命令互相独立，必须分开调用）：
+# 目标侧版本戳：发布器写在目标项目里的「我是谁、在哪一版、发了什么」。
+# 没有它，status 只能拿目标和当前 checkout 比内容，分不清「目标改过」与「上游前进过」，
+# 也看不见技能链接指向的是另一份 checkout。
+STAMP_REL = Path(".mozi/publish.json")
+STAMP_SCHEMA = 1
 
-  python3 mozi.py status -t .agents
-  python3 mozi.py status -t .agents --format json
-  python3 mozi.py link   -t .agents --profile core
-  python3 mozi.py copy   -t ../目标项目
+# 判失败的状态：目标侧漂移（missing/foreign/broken/local-modified/checkout-mismatch）
+# 与上游前进（upstream-newer）都算，后者正是「技能已更新、知识还停在旧版」的信号。
+DRIFT_STATES = ("missing", "differs", "foreign", "broken", "local-modified", "upstream-newer", "checkout-mismatch")
 
-  status  只读门禁：清单与知识文件双向一致、源技能树、目标链接与 sibling 死链、知识层漂移、
-          当前 profile，逐条报 missing / same / differs / foreign / broken 并给下一步建议；
+COMMANDS = """常用命令（publish 是前门；link/copy/unlink 保留给只动一半的场合）：
+
+  python3 mozi.py publish -t ../目标项目 --profile core
+  python3 mozi.py status  -t ../目标项目
+  python3 mozi.py status  -t ../目标项目 --format json
+  python3 mozi.py link    -t ../目标项目/.agents --profile core
+  python3 mozi.py copy    -t ../目标项目
+
+  publish 一次发布：技能链到 <技能根>/skills、知识拷到 <项目根>，末尾写 .mozi/publish.json
+          版本戳（版本号、源 HEAD、逐文件指纹、逐技能链接落点）；冲突时不写戳。--only 只做
+          link 或 copy 一段，版本戳只更新这一段
+  status  只读门禁：清单与知识文件双向一致、源技能树、技能根与 sibling 死链、知识层、
+          当前 profile 与版本戳，逐条报 missing / same / differs / local-modified /
+          upstream-newer / checkout-mismatch / foreign / broken 并给下一步建议；
           有漂移、漏声明或源树不合规时退出 1
   link    先清掉 <目标目录>/skills 里失效的链接，再把技能符号链接进去；--profile 只链接
           该 profile 的技能，并清掉本 checkout 在 profile 外的链接
@@ -108,6 +141,10 @@ COMMANDS = """常用命令（四条命令互相独立，必须分开调用）：
   --strategy   同时设定 --managed 与 --seeded 的简写；与分组开关取值不同时报用法错误
   --force      --strategy=overwrite 的兼容别名（会连 seeded 一起覆盖）
   --format     status 的输出格式：text（默认）或 json
+  --project    知识根（默认与 -t 相同）：docs/mozi/ 与根文档落这一层
+  --harness    技能根的相对路径（如 .agents / .claude）；默认按版本戳或 .agents 推定
+  --only       publish 只做 link 或 copy 一段
+  --no-stamp   publish 不写版本戳
 """
 
 
@@ -290,6 +327,167 @@ def load_manifest() -> Manifest:
     )
 
 
+@dataclass(frozen=True)
+class Roots:
+    """一次发布涉及的两个根：知识落项目根，技能落技能根下的 skills/。
+
+    v1 把两者叠在同一个目录里（`-t .agents` 同时是知识根和技能根），于是真实项目的
+    「技能在 .agents/skills、知识在仓库根」这种布局既不能用一条 status 判完，也没法
+    一次发布；分开之后 `-t <项目根>` 一条命令就能判完两个根。
+    """
+
+    project: Path
+    harness: Path
+    origin: str = "默认"
+
+    @property
+    def skills(self) -> Path:
+        return self.harness / "skills"
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_sha(path: Path) -> str | None:
+    """普通文件的内容指纹；符号链接、目录、读不到的文件一律 None（不猜）。"""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        return sha256(path.read_bytes())
+    except OSError:
+        return None
+
+
+def source_head() -> tuple[str | None, bool]:
+    """当前 checkout 的 git HEAD 与是否有未提交改动；不是 git 仓库时返回 (None, False)。
+
+    技能是链接，锁不住内容，所以「技能是哪一版」只能由它指向的 checkout 的 HEAD 代言。
+    """
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if head.returncode != 0:
+            return None, False
+        status = subprocess.run(
+            ["git", "-C", str(ROOT), "status", "--porcelain", "--", "skills", "docs/mozi", "manifest.json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return head.stdout.strip() or None, bool(status.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return None, False
+
+
+def read_stamp(project: Path) -> dict | None:
+    """读目标侧版本戳；缺失或不合法一律当作没有戳，不猜也不修。"""
+    path = project / STAMP_REL
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        print(f"warn: {path} 不是合法 JSON，按没有版本戳处理", file=sys.stderr)
+        return None
+    if not isinstance(data, dict) or data.get("schema") != STAMP_SCHEMA:
+        print(f"warn: {path} 的 schema 不是 {STAMP_SCHEMA}，按没有版本戳处理", file=sys.stderr)
+        return None
+    return data
+
+
+def build_stamp(roots: Roots, manifest: Manifest, sources: dict[str, Path], profile: str) -> dict:
+    """记下这一版发布的上游指纹：managed 记源文件，seeded 记剪裁后的模板，技能记链接落点。
+
+    记的是**上游**指纹而不是目标指纹：目标与它不同才说明目标被改过或上游前进过，
+    两者都记目标指纹就永远相等，比对退化成恒真。
+    """
+    head, dirty = source_head()
+    managed: dict[str, str] = {}
+    for rel in expand_all(manifest.managed):
+        digest = file_sha(ROOT / rel)
+        if digest:
+            managed[rel.as_posix()] = digest
+    seeded: dict[str, str] = {}
+    for rel in expand_all(manifest.seeded):
+        try:
+            seeded[rel.as_posix()] = sha256(seed_text(ROOT / rel, rel.as_posix()).encode("utf-8"))
+        except ValueError as exc:
+            print(f"warn: {exc}（该条目未记进版本戳）", file=sys.stderr)
+    skills: dict[str, dict[str, str]] = {}
+    for name in profile_skills(manifest, profile) if profile in manifest.profiles else sorted(sources):
+        rel = sources.get(name)
+        if rel is None:
+            continue
+        skills[name] = {
+            "source": rel.as_posix(),
+            "link": str(roots.skills / rel.name),
+            "version": manifest.version or "",
+            "head": head or "",
+        }
+    return {
+        "schema": STAMP_SCHEMA,
+        "version": manifest.version or "",
+        "manifest_schema": manifest.schema,
+        "published_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "source": str(ROOT),
+        "source_head": head or "",
+        "source_dirty": dirty,
+        "profile": profile,
+        "roots": {
+            "project": ".",
+            "harness": "." if roots.harness == roots.project else os.path.relpath(roots.harness, roots.project),
+        },
+        "managed": managed,
+        "seeded": seeded,
+        "skills": skills,
+    }
+
+
+def write_stamp(roots: Roots, stamp: dict, dry_run: bool) -> int:
+    """写版本戳；内容除时间戳外没变就跳过，免得每次发布都在目标仓库留一行 diff。"""
+    path = roots.project / STAMP_REL
+    if dry_run:
+        print(f"would stamp: {path}")
+        return 0
+    previous = read_stamp(roots.project)
+    if previous is not None:
+        trimmed_old = {key: value for key, value in previous.items() if key != "published_at"}
+        trimmed_new = {key: value for key, value in stamp.items() if key != "published_at"}
+        if trimmed_old == trimmed_new:
+            print(f"stamp: 未变（{path}）")
+            return 0
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(stamp, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"error: 无法写入版本戳 {path}：{exc}", file=sys.stderr)
+        return 1
+    print(f"stamp: {path}（{stamp['version'] or '未声明版本'} @ {(stamp['source_head'] or 'no-git')[:7]}，profile {stamp['profile']}）")
+    return 0
+
+
+def resolve_roots(args: argparse.Namespace) -> Roots:
+    """按显式开关、版本戳、旧布局、默认值的顺序定两个根，并把来源打印出来。"""
+    target = Path(args.target).expanduser().resolve()
+    explicit_project = getattr(args, "project", None)
+    project = Path(explicit_project).expanduser().resolve() if explicit_project else target
+    harness_arg = getattr(args, "harness", None)
+    if harness_arg:
+        return Roots(project, (project / harness_arg).resolve(), "--harness")
+    stamp = read_stamp(project)
+    recorded = stamp.get("roots", {}) if stamp else {}
+    if isinstance(recorded, dict) and recorded.get("harness"):
+        return Roots(project, (project / recorded["harness"]).resolve(), "版本戳记录")
+    if (project / "skills").is_dir():
+        return Roots(project, project, "旧单根布局（知识在 -t，技能在 -t/skills）")
+    return Roots(project, project / ".agents", "默认 .agents")
+
+
 def expand_entry(rel: Path) -> list[Path]:
     """把一个 manifest 条目展开成文件列表；目录按整棵树展开并跳过隐藏文件。"""
     source = ROOT / rel
@@ -389,12 +587,12 @@ def profile_skills(manifest: Manifest, name: str) -> list[str]:
     return discover_skills()
 
 
-def infer_profile(manifest: Manifest, target: Path, sources: dict[str, Path]) -> str:
-    """从目标上指向本 checkout 的技能链接推断 profile；推断不出时返回 none/custom。"""
+def infer_profile(manifest: Manifest, skills_dir: Path, sources: dict[str, Path]) -> str:
+    """从目标技能根上指向本 checkout 的技能链接推断 profile；推断不出时返回 none/custom。"""
     linked = {
         name
         for name, rel in sources.items()
-        if link_state(SKILLS_DIR / rel, target / "skills" / rel.name) == "same"
+        if link_state(SKILLS_DIR / rel, skills_dir / rel.name) == "same"
     }
     if not linked:
         return "none"
@@ -406,14 +604,14 @@ def infer_profile(manifest: Manifest, target: Path, sources: dict[str, Path]) ->
     return "custom"
 
 
-def dead_sibling_links(target: Path, sources: dict[str, Path]) -> list[str]:
+def dead_sibling_links(skills_dir: Path, sources: dict[str, Path]) -> list[str]:
     """目标上已链接的技能，其 `../<技能>/playbooks/` 依赖在目标 skills/ 平铺链接里必须同在。"""
     problems: list[str] = []
     for name, rel in sorted(sources.items()):
-        if not (target / "skills" / rel.name).exists():
+        if not (skills_dir / rel.name).exists():
             continue
         for _category, dependency in skill_dependencies(rel):
-            if not (target / "skills" / dependency).exists():
+            if not (skills_dir / dependency).exists():
                 problems.append(
                     f"skills/{rel.as_posix()} 引用 ../{dependency}/playbooks/，"
                     f"但目标上没有 skills/{dependency}（sibling 死链）"
@@ -479,6 +677,19 @@ def link_state(source: Path, dest: Path) -> str:
         if not dest.exists():
             return "broken"  # 指向的路径已不存在：既不是本 checkout 的链接，也不是可用条目
         return "same" if dest.resolve() == source else "foreign"
+    return "missing" if not dest.exists() else "foreign"
+
+
+def skill_entry_state(source: Path, dest: Path) -> str:
+    """技能条目的状态：把「链接指向另一份 checkout」与「目标上是别的东西」分开。
+
+    v1 与 v2 的 checkout 同时存在时，目标上的链接依然有效（不是 broken），但它指向的那份
+    技能与本次要发布的版本不是同一份——`foreign` 分不出这两种情况，漂移就这样静默存在。
+    """
+    if dest.is_symlink() and not dest.exists():
+        return "broken"
+    if dest.is_symlink():
+        return "same" if dest.resolve() == source else "checkout-mismatch"
     return "missing" if not dest.exists() else "foreign"
 
 
@@ -551,40 +762,84 @@ def report(
     return 0
 
 
-def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -> dict:
+def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
+    """managed 条目的三方比对：目标当前内容 / 戳里记的上游内容 / 当前源内容。
+
+    没有戳时只能比两方（same/differs），这是 v1 的行为；有戳才能把「目标改过」
+    与「上游前进过」分开——两者在旧状态里都是 `differs`，处置却相反。
+    """
+    if not dest.exists():
+        return "missing"
+    if dest.is_symlink() or not dest.is_file():
+        return "foreign"
+    current = file_sha(dest) or ""
+    upstream = file_sha(source) or ""
+    if current == upstream:
+        return "same"
+    if recorded and current == recorded:
+        return "upstream-newer"  # 目标仍是我们发布的原件，是上游动了
+    if recorded:
+        return "local-modified"  # 目标改过（含改后又落后于上游）
+    return "differs"
+
+
+def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -> dict:
     """收集 status 的完整状态：人类输出与 JSON 共用同一份数据，规则只写一次。"""
-    profile = infer_profile(manifest, target, sources)
+    stamp = read_stamp(roots.project)
+    recorded = stamp.get("managed", {}) if stamp else {}
+    recorded_seeded = stamp.get("seeded", {}) if stamp else {}
+    profile = infer_profile(manifest, roots.skills, sources)
     expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(sources)
-    counts = {"same": 0, "missing": 0, "differs": 0, "foreign": 0, "broken": 0}
+    counts: dict[str, int] = {}
+    for state in DRIFT_STATES + ("same",):
+        counts[state] = 0
+
+    def bump(state: str) -> None:
+        counts[state] = counts.get(state, 0) + 1
+
     skills: list[dict[str, str]] = []
     for name in expected:
         rel = sources[name]
-        state = link_state(SKILLS_DIR / rel, target / "skills" / rel.name)
-        counts[state] += 1
+        state = skill_entry_state(SKILLS_DIR / rel, roots.skills / rel.name)
+        bump(state)
         skills.append({"path": f"skills/{rel.name}", "state": state, "ownership": "linked"})
-    for rel in broken_links(target / "skills"):
+    for rel in broken_links(roots.skills):
         if rel.name in expected:
             continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
-        counts["broken"] += 1
+        bump("broken")
         skills.append({"path": f"skills/{rel.as_posix()}", "state": "broken", "ownership": "linked"})
     knowledge: list[dict[str, str]] = []
     for rel in expand_all(manifest.managed):
-        state = file_state(ROOT / rel, target / rel)
-        counts[state] += 1
+        state = managed_state(ROOT / rel, roots.project / rel, recorded.get(rel.as_posix()))
+        bump(state)
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "managed"})
+    # seeded 归目标项目：内容不判漂移，但「上游模板已变」要能看见——它只由戳算得出，
+    # 否则要等下一次 copy 才有 stale: 行，模板演进等于隐形。
+    stale: list[str] = []
     for rel in expand_all(manifest.seeded):
-        state = seeded_state(target / rel)
-        counts[state] += 1
+        state = seeded_state(roots.project / rel)
+        bump(state)
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "seeded"})
+        recorded_hash = recorded_seeded.get(rel.as_posix())
+        if not recorded_hash or state != "same":
+            continue
+        try:
+            current = sha256(seed_text(ROOT / rel, rel.as_posix()).encode("utf-8"))
+        except ValueError:
+            continue
+        if current != recorded_hash:
+            stale.append(rel.as_posix())
     directories = [
-        {"path": rel.as_posix(), "state": directory_state(target / rel)}
+        {"path": rel.as_posix(), "state": directory_state(roots.project / rel)}
         for rel in manifest.directories
     ]
     directory_drift = [row["path"] for row in directories if row["state"] != "present"]
     undeclared = undeclared_knowledge_files(manifest.managed, manifest.seeded)
-    dead = dead_sibling_links(target, sources)
+    dead = dead_sibling_links(roots.skills, sources)
     manifest_problems = profile_problems(manifest, sources)
     source_problems = source_skill_problems(sources)
+    head, dirty = source_head()
+    stamp_head = (stamp or {}).get("source_head") or None
     actions: list[str] = []
     label = profile if profile in manifest.profiles else "all"
 
@@ -595,21 +850,29 @@ def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -
     link_drift = [row["path"] for row in skills if row["state"] != "same"]
     if link_drift or dead or profile == "custom":
         detail = f"（{listing(link_drift + dead)}）" if link_drift or dead else ""
-        actions.append(f"python3 mozi.py link -t {target} --profile {label}{detail}")
-    copy_drift = [row["path"] for row in knowledge if row["state"] != "same"] + directory_drift
-    if copy_drift:
-        detail = f"（{listing(copy_drift)}）"
+        publish_target = roots.project if roots.harness != roots.project else roots.skills
+        actions.append(f"python3 mozi.py publish -t {publish_target} --profile {label}{detail}")
+    knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES] + directory_drift
+    if knowledge_drift:
+        detail = f"（{listing(knowledge_drift)}）"
+        publish_target = roots.project
         actions.append(
-            f"python3 mozi.py copy -t {target}{detail}：managed 会被上游版本覆盖，要保留本地改动先手工合并或加 --managed=preserve-local"
+            f"python3 mozi.py publish -t {publish_target}{detail}：managed 会被上游版本覆盖，"
+            "要保留本地改动先手工合并或加 --managed=preserve-local"
+        )
+    if stale:
+        actions.append(
+            f"seeded 模板已变：{listing(stale)}；目标副本归你所有，需要时用 --seeded=overwrite 重装"
         )
     if undeclared:
         actions.append("把漏声明的知识文件补进 manifest.json，或删除该文件")
     if manifest_problems or source_problems:
         actions.append("修好 manifest.json 的 profiles 定义与 skills/ 源技能树")
-    drift = any(counts[state] for state in ("missing", "differs", "foreign", "broken")) or bool(directory_drift)
+    drift = any(counts[state] for state in DRIFT_STATES) or bool(directory_drift)
     ok = not (drift or undeclared or dead or manifest_problems or source_problems)
     return {
-        "target": str(target),
+        "target": str(roots.project),
+        "roots": {"project": str(roots.project), "harness": str(roots.harness), "origin": roots.origin},
         "schema": manifest.schema,
         "version": manifest.version,
         "profile": profile,
@@ -619,6 +882,18 @@ def collect_status(target: Path, manifest: Manifest, sources: dict[str, Path]) -
         "skills": skills,
         "knowledge": knowledge,
         "directories": directories,
+        "stale_templates": stale,
+        "publish": None
+        if stamp is None
+        else {
+            "version": stamp.get("version"),
+            "source_head": stamp.get("source_head"),
+            "published_at": stamp.get("published_at"),
+            "profile": stamp.get("profile"),
+            "source": stamp.get("source"),
+            "head_moved": bool(stamp_head and head and stamp_head != head),
+            "source_dirty": bool(dirty),
+        },
         "broken_links": [row["path"] for row in skills if row["state"] == "broken"],
         "dead_links": dead,
         "undeclared": undeclared,
@@ -634,7 +909,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     try:
         sources = skill_sources()
         manifest = load_manifest()
-        payload = collect_status(Path(args.target).expanduser().resolve(), manifest, sources)
+        roots = resolve_roots(args)
+        payload = collect_status(roots, manifest, sources)
     except ValueError as exc:
         return fail(str(exc))
     if fmt == "json":
@@ -643,18 +919,31 @@ def cmd_status(args: argparse.Namespace) -> int:
     profile = payload["profile"]
     version = manifest.version or "未声明"
     print(f"profile: {profile}（version {version}，schema {manifest.schema if manifest.schema is not None else '未声明'}）")
+    print(f"roots:   project={payload['roots']['project']} harness={payload['roots']['harness']}（{payload['roots']['origin']}）")
+    stamp = payload["publish"]
+    if stamp is None:
+        print("publish: 没有版本戳（按两方比对；跑一次 publish 才会记下上游版本）")
+    else:
+        moved = "，上游 HEAD 已前进" if stamp["head_moved"] else ""
+        dirty = "，发布时源有未提交改动" if stamp["source_dirty"] else ""
+        print(
+            f"publish: {stamp['version'] or '未声明版本'} @ {(stamp['source_head'] or 'no-git')[:7]}"
+            f"（{stamp['published_at']}，profile {stamp['profile']}{moved}{dirty}）"
+        )
     for row in payload["skills"] + payload["knowledge"]:
         if row["state"] != "same":
-            print(f"{row['state']:8} {row['path']}")
+            print(f"{row['state']:16} {row['path']}")
     for row in payload["directories"]:
         if row["state"] != "present":
-            print(f"{row['state']:8} {row['path']}/")
+            print(f"{row['state']:16} {row['path']}/")
     counts = payload["counts"]
-    summary = "、".join(f"{state} {counts.get(state, 0)}" for state in ("same", "missing", "differs", "foreign", "broken"))
+    summary = "、".join(f"{state} {counts.get(state, 0)}" for state in counts)
     print(f"status: {summary}")
     seeded = sum(1 for row in payload["knowledge"] if row["ownership"] == "seeded")
     if seeded:
         print(f"        seeded 本地所有：{seeded} 项只比存在性，改内容不算漂移")
+    for rel in payload["stale_templates"]:
+        print(f"stale: {rel}（上游模板已变，目标副本保留；--seeded=overwrite 可重装）")
     for problem in payload["undeclared"]:
         print(f"error: {problem}", file=sys.stderr)
     for message in payload["dead_links"]:
@@ -666,6 +955,132 @@ def cmd_status(args: argparse.Namespace) -> int:
     for action in payload["actions"]:
         print(f"next: {action}", file=sys.stderr)
     return payload["exit_code"]
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    """一次发布：技能链到 <技能根>/skills，知识拷到 <项目根>，最后写目标侧版本戳。
+
+    以前要分开跑 `link -t .agents` 与 `copy -t .`，两条命令跑在不同根上，于是「技能已更新、
+    知识还是旧的」这种状态既做不出来一条命令，也没人能判定——现在由同一次调用发出，
+    由版本戳记下这一版的上游指纹。
+    """
+    try:
+        managed_policy, seeded_policy = resolve_policies(args)
+        manifest = load_manifest()
+        sources = skill_sources()
+        roots = resolve_roots(args)
+        stamp = read_stamp(roots.project)
+        profile = getattr(args, "profile", None) or (stamp or {}).get("profile")
+        if profile and manifest.profiles and profile not in manifest.profiles:
+            raise ValueError(f"版本戳记的 profile 已不在 manifest.json 里：{profile}（用 --profile 指定）")
+        if not profile:
+            candidate = infer_profile(manifest, roots.skills, sources)
+            profile = candidate if candidate in manifest.profiles else "all"
+        skills = profile_skills(manifest, profile)
+    except ValueError as exc:
+        return fail(str(exc))
+    print(f"roots:   project={roots.project} harness={roots.harness}（{roots.origin}）")
+    print(f"profile: {profile}")
+    only = getattr(args, "only", None)
+    conflicts: list[str] = []
+    link = {"actioned": 0, "skipped": 0, "cleaned": 0, "pruned": 0}
+    copied = {"actioned": 0, "skipped": 0, "created": 0, "kept": 0, "stale": 0, "replaced": 0}
+    if only in (None, "link"):
+        link = sync_links(
+            roots.skills,
+            sources,
+            skills,
+            prune=True,
+            force=getattr(args, "force", False),
+            dry_run=args.dry_run,
+        )
+        conflicts.extend(link["conflicts"])
+        prefix = "would " if args.dry_run else ""
+        print(
+            f"{prefix}链接: {link['actioned']} 项，跳过 {link['skipped']} 项"
+            f"，清理失效链接 {link['cleaned']} 项，清理 profile 外链接 {link['pruned']} 项"
+        )
+    if only in (None, "copy"):
+        copied = sync_knowledge(roots.project, manifest, managed_policy, seeded_policy, args.dry_run)
+        conflicts.extend(copied["conflicts"])
+        prefix = "would " if args.dry_run else ""
+        print(
+            f"{prefix}拷贝: {copied['actioned']} 项，跳过 {copied['skipped']} 项"
+            f"，创建目录 {copied['created']} 项"
+        )
+    if conflicts:
+        for conflict in conflicts:
+            print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
+        print(
+            "error: 确认丢弃目标本地内容后加 --force（或 --managed=overwrite / --seeded=overwrite）；"
+            "版本戳未写入",
+            file=sys.stderr,
+        )
+        return 1
+    if getattr(args, "no_stamp", False):
+        print("stamp: 跳过（--no-stamp）")
+        return 0
+    return write_stamp(roots, build_stamp(roots, manifest, sources, profile), args.dry_run)
+
+
+def sync_links(
+    skills_dir: Path,
+    sources: dict[str, Path],
+    skills: list[str],
+    prune: bool,
+    force: bool,
+    dry_run: bool,
+) -> dict:
+    """把技能链接同步进 skills_dir：清失效链接、按需裁剪 profile 外的本 checkout 链接、补链接。
+
+    `link` 与 `publish` 共用这一段：发布器里「技能落哪个根」由布局决定，链接动作只有一份。
+    """
+    cleaned = clean_broken_links(skills_dir, dry_run)
+    pruned = 0
+    if prune and skills_dir.is_dir():
+        # 只清指向本 checkout、但不属于该 profile 的链接；目标上链接平铺，按技能名逐个看
+        for name in sorted(set(sources) - set(skills)):
+            rel = sources[name]
+            dest = skills_dir / rel.name
+            if not dest.is_symlink() or dest.resolve() != SKILLS_DIR / rel:
+                continue
+            print(f"{'would unlink (not in profile)' if dry_run else 'unlink (not in profile)'}: {dest}")
+            if dry_run or remove_entry(dest):
+                pruned += 1
+    if not dry_run:
+        skills_dir.mkdir(parents=True, exist_ok=True)
+    conflicts: list[str] = []
+    actioned = skipped = 0
+    for name in skills:
+        rel = sources[name]
+        source = SKILLS_DIR / rel
+        dest = skills_dir / rel.name
+        state = skill_entry_state(source, dest)
+        if state == "same":
+            skipped += 1
+            continue
+        if state == "broken":
+            # 失效链接已经由 clean_broken_links 处理；dry-run 时这里只报告重建
+            if not dry_run and not remove_entry(dest):
+                continue
+            state = "missing"
+        if state in ("foreign", "checkout-mismatch") and not force:
+            conflicts.append(str(dest))
+            continue
+        if state in ("foreign", "checkout-mismatch") and not dry_run and not remove_entry(dest):
+            continue
+        print(f"{'would link' if dry_run else 'link'}: {dest} -> {source}")
+        if not dry_run:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.symlink_to(source)
+        actioned += 1
+    return {
+        "conflicts": conflicts,
+        "actioned": actioned,
+        "skipped": skipped,
+        "cleaned": cleaned,
+        "pruned": pruned,
+    }
 
 
 def cmd_link(args: argparse.Namespace) -> int:
@@ -683,47 +1098,23 @@ def cmd_link(args: argparse.Namespace) -> int:
             skills = list(sources)
     except ValueError as exc:
         return fail(str(exc))
-    target = Path(args.target).expanduser().resolve() / "skills"
-    cleaned = clean_broken_links(target, args.dry_run)
-    pruned = 0
-    if profile is not None and target.is_dir():
-        # 只清指向本 checkout、但不属于该 profile 的链接；目标上链接平铺，按技能名逐个看
-        for name in sorted(set(sources) - set(skills)):
-            rel = sources[name]
-            dest = target / rel.name
-            if not dest.is_symlink() or dest.resolve() != SKILLS_DIR / rel:
-                continue
-            print(f"{'would unlink (not in profile)' if args.dry_run else 'unlink (not in profile)'}: {dest}")
-            if args.dry_run or remove_entry(dest):
-                pruned += 1
-    if not args.dry_run:
-        target.mkdir(parents=True, exist_ok=True)
-    conflicts: list[str] = []
-    actioned = skipped = 0
-    for name in skills:
-        rel = sources[name]
-        source = SKILLS_DIR / rel
-        dest = target / rel.name
-        state = link_state(source, dest)
-        if state == "same":
-            skipped += 1
-            continue
-        if state == "broken":
-            # 失效链接已经由 clean_broken_links 处理；dry-run 时这里只报告重建
-            if not args.dry_run and not remove_entry(dest):
-                continue
-            state = "missing"
-        if state == "foreign" and not args.force:
-            conflicts.append(str(dest))
-            continue
-        if state == "foreign" and not args.dry_run and not remove_entry(dest):
-            continue
-        print(f"{'would link' if args.dry_run else 'link'}: {dest} -> {source}")
-        if not args.dry_run:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.symlink_to(source)
-        actioned += 1
-    return report("链接", conflicts, actioned, skipped, args.dry_run, cleaned, pruned=pruned)
+    result = sync_links(
+        Path(args.target).expanduser().resolve() / "skills",
+        sources,
+        skills,
+        prune=profile is not None,
+        force=args.force,
+        dry_run=args.dry_run,
+    )
+    return report(
+        "链接",
+        result["conflicts"],
+        result["actioned"],
+        result["skipped"],
+        args.dry_run,
+        result["cleaned"],
+        pruned=result["pruned"],
+    )
 
 
 def cmd_unlink(args: argparse.Namespace) -> int:
@@ -849,22 +1240,23 @@ def resolve_policies(args: argparse.Namespace) -> tuple[str, str]:
     return policies[0], policies[1]
 
 
-def cmd_copy(args: argparse.Namespace) -> int:
-    try:
-        managed_policy, seeded_policy = resolve_policies(args)
-        manifest = load_manifest()
-        managed_files = expand_all(manifest.managed)
-        seeded_files = expand_all(manifest.seeded)
-        seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
-    except ValueError as exc:
-        return fail(str(exc))
-    target = Path(args.target).expanduser().resolve()
+def sync_knowledge(
+    project: Path,
+    manifest: Manifest,
+    managed_policy: str,
+    seeded_policy: str,
+    dry_run: bool,
+) -> dict:
+    """把知识层同步进 project：建 `directories`、升级 managed、只写一次 seeded。"""
+    managed_files = expand_all(manifest.managed)
+    seeded_files = expand_all(manifest.seeded)
+    seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
     conflicts: list[str] = []
     actioned = skipped = kept = kept_managed = created = 0
     replaced = stale = 0
     # 目录先建：后面的 seeded/managed 条目与交接文件都要落在这些目录里
     for rel in manifest.directories:
-        dest = target / rel
+        dest = project / rel
         state = directory_state(dest)
         if state == "present":
             skipped += 1
@@ -878,13 +1270,13 @@ def cmd_copy(args: argparse.Namespace) -> int:
                 kept_managed += 1
                 continue
             replaced += 1
-            verb = "would overwrite" if args.dry_run else "overwrite"
+            verb = "would overwrite" if dry_run else "overwrite"
             print(f"{verb}: {dest}（非目录占位，按 --managed=overwrite 清掉重建）")
-            if not args.dry_run and not remove_entry(dest):
+            if not dry_run and not remove_entry(dest):
                 continue
-        created += ensure_directory(dest, args.dry_run)
+        created += ensure_directory(dest, dry_run)
     for rel in managed_files:
-        source, dest = ROOT / rel, target / rel
+        source, dest = ROOT / rel, project / rel
         state = file_state(source, dest)
         if state == "same":
             skipped += 1
@@ -898,19 +1290,19 @@ def cmd_copy(args: argparse.Namespace) -> int:
                 print(f"keep: {dest}（目标内容与当前发布不同，按 --managed=preserve-local 保留）")
                 kept_managed += 1
                 continue
-        ok = copy_entry(source, dest, args.dry_run, replacing=existing)
+        ok = copy_entry(source, dest, dry_run, replacing=existing)
         actioned += ok
         replaced += 1 if ok and existing else 0
     for rel in seeded_files:
-        source, dest = ROOT / rel, target / rel
+        source, dest = ROOT / rel, project / rel
         state = seeded_state(dest)
         if state == "missing":
-            actioned += copy_entry(source, dest, args.dry_run, seeds[rel])
+            actioned += copy_entry(source, dest, dry_run, seeds[rel])
             continue
         existing = state == "same"
         drift = existing and dest.read_text(encoding="utf-8", errors="ignore") != seeds[rel]
         if seeded_policy == "overwrite":
-            ok = copy_entry(source, dest, args.dry_run, seeds[rel], replacing=existing)
+            ok = copy_entry(source, dest, dry_run, seeds[rel], replacing=existing)
             actioned += ok
             replaced += 1 if ok and existing else 0
         elif seeded_policy == "fail":
@@ -929,6 +1321,31 @@ def cmd_copy(args: argparse.Namespace) -> int:
             elif not existing:
                 print(f"keep: {dest}（目标位置不是普通文件，按 --seeded=preserve-local 保留）")
             kept += 1
+    return {
+        "conflicts": conflicts,
+        "actioned": actioned,
+        "skipped": skipped,
+        "kept": kept,
+        "kept_managed": kept_managed,
+        "created": created,
+        "replaced": replaced,
+        "stale": stale,
+    }
+
+
+def cmd_copy(args: argparse.Namespace) -> int:
+    try:
+        managed_policy, seeded_policy = resolve_policies(args)
+        manifest = load_manifest()
+    except ValueError as exc:
+        return fail(str(exc))
+    result = sync_knowledge(
+        Path(args.target).expanduser().resolve(),
+        manifest,
+        managed_policy,
+        seeded_policy,
+        args.dry_run,
+    )
     hint = " 或 ".join(
         f"--{name}=overwrite"
         for name, policy in (("managed", managed_policy), ("seeded", seeded_policy))
@@ -936,15 +1353,15 @@ def cmd_copy(args: argparse.Namespace) -> int:
     )
     return report(
         "拷贝",
-        conflicts,
-        actioned,
-        skipped,
+        result["conflicts"],
+        result["actioned"],
+        result["skipped"],
         args.dry_run,
-        kept=kept,
-        kept_managed=kept_managed,
-        created=created,
-        replaced=replaced,
-        stale=stale,
+        kept=result["kept"],
+        kept_managed=result["kept_managed"],
+        created=result["created"],
+        replaced=result["replaced"],
+        stale=result["stale"],
         hint=hint,
     )
 
@@ -1003,8 +1420,20 @@ def main() -> int:
         child.set_defaults(handler=HANDLERS[name])
         return child
 
-    status = add("status", "只读门禁：清单、源技能树、目标链接与知识层，有漂移时退出码 1")
+    status = add("status", "只读门禁：清单、源技能树、技能根、知识层与版本戳，有漂移时退出码 1")
     status.add_argument("--format", choices=("text", "json"), default="text", help="输出格式（默认 text）")
+    status.add_argument("--project", help="知识根（默认与 -t 相同）：docs/mozi/ 与根文档落在这一层")
+    status.add_argument("--harness", help="技能根的相对路径（如 .agents）；默认按版本戳或 .agents 推定")
+    publish = add("publish", "一次发布：技能链到 <技能根>/skills、知识拷到 <项目根>，并写版本戳")
+    publish.add_argument("--project", help="知识根（默认与 -t 相同）：docs/mozi/ 与根文档落在这一层")
+    publish.add_argument("--harness", help="技能根的相对路径（如 .agents）；默认按版本戳或 .agents 推定")
+    publish.add_argument("--profile", help="技能 bundle：core / engineering / unity / skynet / photocraft / all")
+    publish.add_argument("--only", choices=("link", "copy"), help="只做其中一段（版本戳只更新这一段）")
+    publish.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
+    publish.add_argument("--seeded", choices=STRATEGIES, help="seeded 冲突策略（默认 preserve-local）")
+    publish.add_argument("--strategy", choices=STRATEGIES, help="同时设定 --managed 与 --seeded 的简写")
+    publish.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
+    publish.add_argument("--no-stamp", action="store_true", help="不写版本戳（默认写）")
     add("link", "先把技能符号链接进去；带 --profile 时只链接该 bundle")
     link = sub.choices["link"]
     link.add_argument("--profile", help="技能 bundle：core / engineering / unity / skynet / photocraft / all（默认全部）")
@@ -1030,6 +1459,7 @@ def main() -> int:
 
 HANDLERS = {
     "status": cmd_status,
+    "publish": cmd_publish,
     "link": cmd_link,
     "copy": cmd_copy,
     "unlink": cmd_unlink,
