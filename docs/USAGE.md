@@ -32,62 +32,58 @@
 ```bash
 git clone <墨子仓库> ~/tools/mozi          # 拿到 checkout，之后所有命令都用它的绝对路径
 cd ~/code/my-project                        # 你的项目
-python3 ~/tools/mozi/mozi.py link   -t .agents --profile core
-python3 ~/tools/mozi/mozi.py copy   -t .agents
-python3 ~/tools/mozi/mozi.py status -t .agents   # 期望退出码 0
+python3 ~/tools/mozi/mozi.py publish -t . --profile core   # 一条命令发完两个根
+python3 ~/tools/mozi/mozi.py status  -t .                  # 期望退出码 0
 ```
 
-`link` 与 `copy` 的真实输出：
+`publish` 与 `status` 的真实输出（节选）：
 
 ```text
+roots:   project=<目标> harness=<目标>/.agents（默认 .agents）
+profile: core
 link: <目标>/.agents/skills/mozi-mode -> <墨子>/skills/mozi/mozi-mode
-done: 链接 1 项，跳过 0 项
+链接: 1 项，跳过 0 项，清理失效链接 0 项，清理 profile 外链接 0 项
+create: <目标>/.mozi/handoff
+copy: <墨子>/docs/mozi/AGENTS.md -> <目标>/docs/mozi/AGENTS.md
+copy: <墨子>/AGENTS.md -> <目标>/AGENTS.md
+copy: <墨子>/docs/mozi/local/USER.md -> <目标>/docs/mozi/local/USER.md
+拷贝: 15 项，跳过 0 项，创建目录 1 项
+stamp: <目标>/.mozi/publish.json（6.0.0 @ 9331006，profile core）
 
-create: <目标>/.agents/.mozi/handoff
-copy: <墨子>/docs/mozi/AGENTS.md -> <目标>/.agents/docs/mozi/AGENTS.md
-copy: <墨子>/docs/mozi/agent-notes/README.md -> <目标>/.agents/docs/mozi/agent-notes/README.md
-copy: <墨子>/AGENTS.md -> <目标>/.agents/AGENTS.md
-copy: <墨子>/CLAUDE.md -> <目标>/.agents/CLAUDE.md
-copy: <墨子>/docs/mozi/local/USER.md -> <目标>/.agents/docs/mozi/local/USER.md
-copy: <墨子>/docs/mozi/local/ARCHITECTURE.md -> <目标>/.agents/docs/mozi/local/ARCHITECTURE.md
-copy: <墨子>/docs/mozi/local/MEMORY.md -> <目标>/.agents/docs/mozi/local/MEMORY.md
-copy: <墨子>/docs/mozi/local/LESSONS.md -> <目标>/.agents/docs/mozi/local/LESSONS.md
-copy: <墨子>/docs/mozi/local/UNITY-GUIDE.md -> <目标>/.agents/docs/mozi/local/UNITY-GUIDE.md
-copy: <墨子>/docs/mozi/local/SKYNET-GUIDE.md -> <目标>/.agents/docs/mozi/local/SKYNET-GUIDE.md
-done: 拷贝 10 项，跳过 0 项，创建目录 1 项
-```
-
-`status`：
-
-```text
-$ python3 ~/tools/mozi/mozi.py status -t .agents
+$ python3 ~/tools/mozi/mozi.py status -t .
 profile: core（version 6.0.0，schema 6）
-status: same 11、missing 0、differs 0、foreign 0、broken 0
+roots:   project=<目标> harness=<目标>/.agents（版本戳记录）
+publish: 6.0.0 @ 9331006（2026-10-27T22:53:06+08:00，profile core）
+status: missing 0、differs 0、foreign 0、broken 0、local-modified 0、upstream-newer 0、checkout-mismatch 0、same 16
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 ```
 
-接入后的目标树：
+接入后的目标树（知识落项目根，技能落技能根）：
 
 ```text
 <目标>/
 ├── AGENTS.md                     # seeded 模板（已剪掉上游专有片段）
 ├── CLAUDE.md                     # seeded 模板
-├── skills/
-│   └── mozi-mode -> <墨子>/skills/mozi/mozi-mode
+├── .agents/
+│   └── skills/
+│       └── mozi-mode -> <墨子>/skills/mozi/mozi-mode
 ├── docs/mozi/
 │   ├── AGENTS.md                 # managed：代理入口
 │   ├── agent-notes/README.md     # managed：决策记录规范
 │   └── local/                    # seeded：USER / MEMORY / ARCHITECTURE / LESSONS / UNITY-GUIDE / SKYNET-GUIDE
 └── .mozi/
-    └── handoff/                  # 交接文件落盘处（内容归目标项目）
+    ├── handoff/                  # 交接文件落盘处（内容归目标项目）
+    └── publish.json              # 版本戳：这一版发了什么（发布器写，跟着仓库入库）
 ```
 
-目标目录按 harness 选：
+技能根按 harness 选，用 `--harness` 指定（默认 `.agents`）：
 
-| harness | 命令里的 `-t` | 技能可见位置 |
+| harness | `--harness` | 技能可见位置 |
 | --- | --- | --- |
-| Claude Code | `.claude` | `.claude/skills/` |
-| pi、Codex 等其余 harness | `.agents` | `.agents/skills/` |
+| pi、Codex 等其余 harness | `.agents`（默认） | `<项目根>/.agents/skills/` |
+| Claude Code | `.claude` | `<项目根>/.claude/skills/` |
+
+v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/` 时按旧单根布局处理，知识也落在那个目录里（`status` 的 `roots:` 行会写明来源）。
 
 ## 2 命令参考
 
@@ -95,18 +91,23 @@ status: same 11、missing 0、differs 0、foreign 0、broken 0
 
 | 命令 | 作用 |
 | --- | --- |
-| `status -t <目标> [--format json]` | 只读门禁：清单与文件双向一致、源技能树、目标链接与 sibling 死链、知识层漂移、当前 profile |
-| `link -t <目标> [--profile <名>] [--force]` | 建技能符号链接；`--profile` 只链接该 bundle 并清掉 profile 外的本 checkout 链接 |
-| `copy -t <目标> [--managed|--seeded <策略>] [--strategy <策略>] [--force]` | 发布知识层：managed 升级、seeded 只补缺、`directories` 建目录 |
-| `unlink -t <目标>` | 只删指向本 checkout 的技能符号链接 |
+| `publish -t <项目根> [--harness <名>] [--profile <名>] [--only link\|copy] [--no-stamp] [策略开关]` | 一次发布：技能链到 `<技能根>/skills`、知识拷到 `<项目根>`、写 `.mozi/publish.json` 版本戳 |
+| `status -t <项目根> [--harness <名>] [--format json]` | 只读门禁：清单与文件双向一致、源技能树、技能根与 sibling 死链、知识层、当前 profile、版本戳 |
+| `link -t <技能根> [--profile <名>] [--force]` | 只建技能符号链接；`--profile` 只链接该 bundle 并清掉 profile 外的本 checkout 链接 |
+| `copy -t <知识根> [--managed|--seeded <策略>] [--strategy <策略>] [--force]` | 只发知识层：managed 升级、seeded 只补缺、`directories` 建目录 |
+| `unlink -t <技能根>` | 只删指向本 checkout 的技能符号链接 |
 
 通用参数：
 
 | 参数 | 含义 |
 | --- | --- |
-| `-t, --target` | 必填。目标目录；`link`/`copy` 会创建它，`status` 只读、不创建 |
+| `-t, --target` | 必填。`publish`/`status` 收**项目根**，`link`/`copy`/`unlink` 收各自的根；`link`/`copy`/`publish` 会创建它，`status` 只读、不创建 |
 | `--dry-run` | 只打印将要做的动作，不落盘 |
 | `--format` | `status` 的输出格式：`text`（默认）或 `json` |
+| `--project` | 知识根，默认与 `-t` 相同（`-t` 指向技能根时用它把两个根分开） |
+| `--harness` | 技能根的相对路径（`.agents` / `.claude`）；不给时按版本戳 → 旧单根布局 → `.agents` 推定 |
+| `--only` | `publish` 只做 `link` 或 `copy` 一段 |
+| `--no-stamp` | `publish` 不写版本戳 |
 
 `status` 是唯一的只读判定入口：它同时报漂移与「下一步跑什么」（`next:` 行）。有漂移、漏声明或源技能树不合规时退出 1。
 
@@ -122,7 +123,7 @@ status: same 11、missing 0、differs 0、foreign 0、broken 0
 
 `--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误（`2`），不让其中一个静默胜出。`--force` 是 `--strategy=overwrite` 的别名。
 
-`stale:` 是「上游模板已演进」的唯一信号——`status` 对 seeded 只比存在性，不看内容。要重装模板用 `--seeded=overwrite`。
+`stale:` 是「上游模板已演进」的信号：`copy` 在跳过一个已存在的 seeded 条目时打印它。有版本戳之后 `status` 也能算出同一件事（对比戳里记录的模板指纹与当前模板），不必等下一次 `copy`。目标副本的内容永远不判漂移——它归目标项目。要重装模板用 `--seeded=overwrite`。
 
 ### 2.2 profile
 
@@ -145,26 +146,30 @@ python3 ~/tools/mozi/mozi.py status -t .agents --format json   # CI 消费
 
 ```bash
 cd ~/tools/mozi && git pull
-python3 mozi.py link -t <目标> --profile <你的 profile>
-python3 mozi.py copy -t <目标>
-python3 mozi.py status -t <目标>
+python3 mozi.py status  -t <项目根>                      # 先看落后了什么
+python3 mozi.py publish -t <项目根> --profile <你的 profile>
+python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 ```
 
-`managed` 文件会被上游版本覆盖并逐条打印 `overwrite:`；`seeded` 已存在即跳过，模板变了打印 `stale:`。本地对 managed 的改动若想保留，先手工合并，或加 `--managed=preserve-local`。
+`status` 把落后分成两类：`upstream-newer`（目标还是我们发的原件，上游前进了，`publish` 直接覆盖）与 `local-modified`（目标改过，先手工合并，或加 `--managed=preserve-local` 保留）。`publish` 覆盖 managed 时逐条打印 `overwrite:`；seeded 已存在即跳过，模板变了打印 `stale:`。`publish` 末尾会重写版本戳，所以下一次 `status` 的基线就是你刚发布的这一版。
 
 ### 3.3 本地改了 managed 文件
 
-`status` 会把它报成 `differs`（退出 1）。三种处理：不要这些改动（跑 `copy` 覆盖）；要这些改动（先合到上游再发布）；暂时保留（`--managed=preserve-local`，`status` 会一直红着，这是有意的）。
+有版本戳时 `status` 报 `local-modified`（没有戳时只能报 `differs`，两者混在一起），退出 1。三种处理：不要这些改动（跑 `publish` 覆盖）；要这些改动（先合到上游再发布）；暂时保留（`--managed=preserve-local`，`status` 会一直红着，这是有意的）。
 
 ### 3.4 修漂移
 
 | 症状 | 处理 |
 | --- | --- |
-| `missing` | 跑 `copy`（知识层）或 `link`（技能） |
-| `differs` | 跑 `copy`，或按 §3.3 决定保留 |
+| `missing` | 跑 `publish`（两个根都补） |
+| `differs` | 没有版本戳时的两方差异；跑 `publish`，或按 §3.3 决定保留 |
+| `local-modified` | 目标改过 managed 文件；按 §3.3 三选一 |
+| `upstream-newer` | 上游前进了；跑 `publish` |
+| `checkout-mismatch` | 技能链接指向另一份 checkout（v1 与 v2 并存就是这样）；`publish --force` 换回本 checkout |
 | `foreign` | 目标位置被非普通文件占着；移走占用后重跑 |
-| `broken` | 链接指向已不存在的路径；`link` 会自动清理失效链接 |
+| `broken` | 链接指向已不存在的路径；`link`/`publish` 会自动清理失效链接 |
 | `dead_links` | 技能引用了 `../<技能>/playbooks/`，但那个技能没发布；补进 profile |
+| `stale:` | 上游 seeded 模板变了；目标副本归你，需要时 `--seeded=overwrite` 重装 |
 
 ### 3.5 解除接入
 
@@ -228,6 +233,8 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 ### 5.4 自检
 
 本仓库没有自检脚本。改完知识层按四条逐项核，并把命令与输出写进回复：相对链接打得开；`docs/mozi/` 下的知识文件都在清单里声明（`status` 双向判）；Agent Note 的路径与四个固定章节；`LESSONS.md` 的条目格式与容量。
+
+改发布器（`mozi.py`）或清单时，额外跑 `./scripts/smoke.sh`：它在临时目录里跑通两个根、版本戳、四种漂移状态与 `--dry-run`，CI 跑同一份。
 
 ## 6 技能怎么用（代理侧）
 
@@ -295,23 +302,30 @@ git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清
 ## 9 速查表
 
 ```bash
-python3 mozi.py status -t <目标> [--format json]        # 只读门禁，退出 1 = 有漂移
-python3 mozi.py link   -t <目标> --profile <名>          # 技能 → <目标>/skills/（符号链接）
-python3 mozi.py copy   -t <目标>                         # 知识层 → 目标（managed 覆盖，seeded 补缺）
-python3 mozi.py unlink -t <目标>                         # 只删指向本 checkout 的链接
+python3 mozi.py publish -t <项目根> --profile <名>       # 一次发布：技能 + 知识 + 版本戳
+python3 mozi.py status  -t <项目根> [--format json]      # 只读门禁，退出 1 = 有漂移
+python3 mozi.py link    -t <技能根> --profile <名>       # 只重建技能链接
+python3 mozi.py copy    -t <知识根>                      # 只升知识层（managed 覆盖，seeded 补缺）
+python3 mozi.py unlink  -t <技能根>                      # 只删指向本 checkout 的链接
 ```
 
 | 我想 | 命令 |
 | --- | --- |
 | 看会不会有改动 | 加 `--dry-run` |
+| 只发一半（技能或知识） | `publish --only link` / `publish --only copy` |
+| 技能根不是 `.agents` | `--harness .claude` |
+| `-t` 指技能根、知识在别处 | `--project <知识根>` |
 | 覆盖目标对 managed 的改动 | `--managed=overwrite`（默认） |
 | 保留目标对 managed 的改动 | `--managed=preserve-local` |
 | 重装 seeded 模板 | `--seeded=overwrite` |
 | 冲突即失败（CI 用） | `--managed=fail` 或 `--seeded=fail` |
+| 换掉指向别的 checkout 的技能链接 | `publish --force` |
+| 不想要版本戳 | `--no-stamp` |
 
 ## 10 设计边界（不做什么）
 
-- **不做一次装完。** 四条命令各做一件事，没有 `install` 聚合命令。
+- **`publish` 是唯一聚合，也只聚两件。** 它等于 `link` + `copy` + 写版本戳，没有装依赖、没有改 `.gitignore`、没有 `migrate`；`link`/`copy` 仍在，用于只动一半的场合。
+- **不锁技能版本。** 技能是符号链接，内容随 checkout 走；版本戳只记下「发布时指向哪个 HEAD」，不改链接语义。真锁版本要 vendored 拷贝，会丢掉「改源头即生效」。
 - **不做版本迁移工具。** `migrate`、`retired`、`min_compatible` 已删除；升级按 §3.2 手工做，旧文件手工删。
 - **不做交付证据门禁。** 没有 receipt、没有 `gate.py`；证据写在回复里。
 - **不做自检脚本。** 没有 `check.py`、没有 `tests/`；改完按 §5.4 的四条核。

@@ -21,22 +21,19 @@ jobs:
       - name: 语法
         run: python3 -m py_compile mozi.py
 
-      - name: 发布链端到端
-        run: |
-          set -e
-          T=$(mktemp -d)
-          python3 mozi.py link   -t "$T" --profile core
-          python3 mozi.py copy   -t "$T"
-          python3 mozi.py status -t "$T"
-          python3 mozi.py unlink -t "$T"
-          echo "发布链四条命令全部退出 0"
+      # 发布链的七项判据只在 scripts/smoke.sh 里写一份，本地与 CI 跑同一条命令
+      - name: 发布链冒烟
+        run: ./scripts/smoke.sh
 
+      # 死引用只判活文档：agent-notes 是历史记录，必须能点名已删机制；
+      # docs/mozi/local/ 归目标项目所有，不归上游判
       - name: 死引用
         run: |
           set -e
           pat='check\.py|gate\.py'
           ok='已删|没有 |不再有|删掉|删除|不做'
-          hits=$(grep -rnE "$pat" skills docs/mozi --include=*.md || true)
+          hits=$(grep -rnE "$pat" skills docs/mozi --include=*.md \
+            | grep -vE 'agent-notes|docs/mozi/local/' || true)
           alive=$(printf '%s\n' "$hits" | grep -vE "$ok" || true)
           if [ -n "$alive" ]; then
             echo "$alive" >&2
