@@ -135,7 +135,8 @@ import json, sys
 from pathlib import Path
 stamp = Path(sys.argv[1]) / ".mozi/publish.json"
 data = json.loads(stamp.read_text(encoding="utf-8"))
-data["skills"]["mozi-mode"]["head"] = "deadbeef"  # 假装上一次是另一个 HEAD
+slot = next(iter(data["harnesses"]))  # 戳按 harness 分槽，篡改要落在那一槽里
+data["harnesses"][slot]["skills"]["mozi-mode"]["head"] = "deadbeef"  # 假装上一次是另一个 HEAD
 stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY3
 want 0 "publish --only copy" $MOZI publish -t "$O" --profile core --only copy
@@ -167,7 +168,7 @@ PY3
 want 0 "status 在戳不认时仍能判定" $MOZI status -t "$S"
 has "说出戳被忽略" "版本戳被忽略"
 want 1 "publish 拒绝覆盖不认的戳" $MOZI publish -t "$S" --profile core
-has "拒绝理由写明 schema" "本版只认 1"
+has "拒绝理由写明 schema" "本版认 1..2"
 if grep -q '"schema": 99' "$S/.mozi/publish.json"; then ok "原戳没被覆盖"; else bad "原戳没被覆盖" "戳被改写了"; fi
 printf '{ not json' >"$S/.mozi/publish.json"
 want 0 "status 在戳是非法 JSON 时仍能判定" $MOZI status -t "$S"
@@ -205,6 +206,62 @@ echo "== 13c. 自发布（源与目标是同一份）不报假 stale"
 want 0 "publish -t . --harness .agents --dry-run" $MOZI publish -t "$ROOT" --harness .agents --profile all --dry-run
 hasre "seeded 报 skip 而不是 stale" "skip: .*（源与目标同一份：自发布，seeded 不适用）"
 if printf '%s' "$OUT" | grep -qF "stale:"; then bad "自发布没有 stale 假警报" "出现了 stale:"; else ok "自发布没有 stale 假警报"; fi
+
+echo "== 13d. 多个 harness：一条 status 判完全部（多 harness 门禁）"
+M="$TMP/multi"
+mkdir -p "$M"
+want 0 "publish --harness .agents" $MOZI publish -t "$M" --harness .agents --profile core
+want 0 "publish --harness .claude" $MOZI publish -t "$M" --harness .claude --profile core
+slots=$(python3 -c "import json,sys;print(','.join(sorted((json.load(open(sys.argv[1])).get('harnesses') or {}))))" "$M/.mozi/publish.json" 2>&1)
+if [ "$slots" = ".agents,.claude" ]; then ok "戳同时记下两个 harness"; else bad "戳同时记下两个 harness" "$slots"; fi
+want 0 "不带 --harness 的 status 两个都绿" $MOZI status -t "$M"
+hasre "报出两个 harness" "^roots: .*\\.agents.*\\.claude"
+# 核心：只弄坏其中一个，不带 --harness 的门禁必须变红
+rm "$M/.claude/skills/mozi-mode"
+want 1 "弄坏 .claude 后不带 --harness 也红" $MOZI status -t "$M"
+hasre "指名是哪个 harness 漂移" "^missing +\\[\\.claude\\] skills/mozi-mode"
+want 0 "publish --harness .claude 修回" $MOZI publish -t "$M" --harness .claude --profile core
+want 0 "修回后两个都绿" $MOZI status -t "$M"
+# 反向：弄坏 .agents，同样必须红
+rm "$M/.agents/skills/mozi-mode"
+want 1 "弄坏 .agents 后不带 --harness 也红" $MOZI status -t "$M"
+want 0 "publish --harness .agents 修回" $MOZI publish -t "$M" --harness .agents --profile core
+want 0 "再修回后两个都绿" $MOZI status -t "$M"
+
+echo "== 13e. 旧 schema 1 的戳仍能读（不报错、不丢判定）"
+S1="$TMP/schema1"
+mkdir -p "$S1"
+want 0 "publish 建基线" $MOZI publish -t "$S1" --harness .agents --profile core
+python3 - "$S1" <<'PY3'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1]) / ".mozi/publish.json"
+data = json.loads(path.read_text(encoding="utf-8"))
+harness = next(iter(data["harnesses"]))
+entry = data["harnesses"][harness]
+legacy = {
+    "schema": 1,
+    "version": data["version"],
+    "manifest_schema": data.get("manifest_schema"),
+    "published_at": data["published_at"],
+    "source": data["source"],
+    "source_head": data["source_head"],
+    "source_dirty": data["source_dirty"],
+    "profile": entry["profile"],
+    "roots": {"project": ".", "harness": harness},
+    "managed": data["managed"],
+    "seeded": data["seeded"],
+    "skills": entry["skills"],
+}
+path.write_text(json.dumps(legacy, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY3
+want 0 "schema 1 的戳能读" $MOZI status -t "$S1"
+hasre "schema 1 不报被拒" "^publish: "
+if printf '%s' "$OUT" | grep -qF "版本戳被忽略"; then bad "schema 1 不报被拒" "报了被忽略"; else ok "schema 1 不报被拒"; fi
+# schema 1 也保住了三方比对的能力：改目标文件必须报 local-modified
+printf '\n本地改动\n' >>"$S1/docs/mozi/AGENTS.md"
+want 1 "schema 1 仍能判 local-modified" $MOZI status -t "$S1"
+hasre "schema 1 报 local-modified" "^local-modified +docs/mozi/AGENTS\\.md"
 
 echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
 F="$TMP/fail"

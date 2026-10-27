@@ -21,7 +21,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 发布物落在两个根上：**知识**（`docs/mozi/`、`AGENTS.md`、`CLAUDE.md`）落**项目根**，**技能**落**技能根下的 `skills/`**，技能根默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`。v1 把两者叠在同一个目录（`-t .agents` 同时是两者），真实项目却多是「技能在 `.agents/skills`、知识在仓库根」——于是没有一个 `-t` 能让 `status` 判完两个根，门禁长期全红、没人再读它。分开之后 `publish -t <项目根>` 一条命令发完，`status -t <项目根>` 一条命令判完。
 
-`publish` 末尾写 `.mozi/publish.json`（目标侧版本戳，跟着目标仓库入库）：版本号、源 checkout 的 HEAD 与是否 dirty、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹、每个技能的链接落点。指纹记的是**上游**内容，所以 `status` 能做三方比对（目标当前 / 戳里的上游版本 / 当前源），把四种以前混在一起的状态分开：
+`publish` 末尾写 `.mozi/publish.json`（目标侧版本戳，跟着目标仓库入库）：版本号、源 checkout 的 HEAD 与是否 dirty、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹，以及**每个 harness 一槽**的技能链接落点与 profile。指纹记的是**上游**内容，所以 `status` 能做三方比对（目标当前 / 戳里的上游版本 / 当前源），把四种以前混在一起的状态分开：
 
 | 状态 | 含义 | 处置 |
 | --- | --- | --- |
@@ -31,6 +31,8 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 | `stale:`（seeded） | 上游模板变了，目标副本没动 | 模板归你所有；需要重装才用 `--seeded=overwrite` |
 
 技能是符号链接、锁不住内容，所以「技能是哪一版」由它指向的 checkout 的 HEAD 代言——版本戳记下这个 HEAD。想真锁死技能版本只能改成 vendored 拷贝，那会丢掉「改源头即生效」，本仓库不做。
+
+**一个项目可以接多个 harness**（`.agents` 与 `.claude` 同时有 `skills/`）。戳按 harness 分槽记，`publish --harness X` 只改 X 那一槽；`status` 不带 `--harness` 时**把戳里记的每一槽都判一遍**，任一漂移即退出 1，逐条状态行用 `[.claude]` 这样的前缀标明是哪一槽。只判一槽是危险的：另一槽的技能被删掉，门禁会安静地退出 0。
 
 ## profile 与升级策略
 

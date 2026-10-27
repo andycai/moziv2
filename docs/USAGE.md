@@ -91,10 +91,10 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 
 | 命令 | 作用 |
 | --- | --- |
-| `publish -t <项目根> [--harness <名>] [--profile <名>] [--only link\|copy] [--no-stamp] [策略开关]` | 一次发布：技能链到 `<技能根>/skills`、知识拷到 `<项目根>`、写 `.mozi/publish.json` 版本戳 |
+| `publish -t <项目根> [--harness <名>] [--profile <名>] [--only link/copy] [--no-stamp] [策略开关]` | 一次发布：技能链到 `<技能根>/skills`、知识拷到 `<项目根>`、写 `.mozi/publish.json` 版本戳 |
 | `status -t <项目根> [--harness <名>] [--format json]` | 只读门禁：清单与文件双向一致、源技能树、技能根与 sibling 死链、知识层、当前 profile、版本戳 |
 | `link -t <技能根> [--profile <名>] [--force]` | 只建技能符号链接；`--profile` 只链接该 bundle 并清掉 profile 外的本 checkout 链接 |
-| `copy -t <知识根> [--managed|--seeded <策略>] [--strategy <策略>] [--force]` | 只发知识层：managed 升级、seeded 只补缺、`directories` 建目录 |
+| `copy -t <知识根> [--managed 或 --seeded <策略>] [--strategy <策略>] [--force]` | 只发知识层：managed 升级、seeded 只补缺、`directories` 建目录 |
 | `unlink -t <技能根>` | 只删指向本 checkout 的技能符号链接 |
 
 通用参数：
@@ -105,7 +105,7 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 | `--dry-run` | 只打印将要做的动作，不落盘 |
 | `--format` | `status` 的输出格式：`text`（默认）或 `json` |
 | `--project` | 知识根，默认与 `-t` 相同。给出且与 `-t` 不同时，**`-t` 就是技能根**（不再做推定），适合 `-t .claude --project .` 这种「技能在 harness 目录、知识在仓库根」的布局 |
-| `--harness` | 技能根的相对路径（`.agents` / `.claude`），相对 `-t`；不给时按 版本戳 → 旧单根布局 → `.agents` 推定，推定结果打印在 `roots:` 行 |
+| `--harness` | 技能根的相对路径（`.agents` / `.claude`），相对 `-t`。`publish` 必须给（或在戳里已有该槽）；`status` 不给时**判戳里记的每一槽**，给了才只判那一槽。推定顺序：显式开关 → 版本戳 → 旧单根布局 → `.agents`，结果打印在 `roots:` 行 |
 | `--only` | `publish` 只做 `link` 或 `copy` 一段 |
 | `--no-stamp` | `publish` 不写版本戳 |
 
@@ -171,6 +171,7 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 | `dead_links` | 技能引用了 `../<技能>/playbooks/`，但那个技能没发布；补进 profile |
 | `stale:` | 上游 seeded 模板变了；目标副本归你，需要时 `--seeded=overwrite` 重装 |
 | `warn: 版本戳被忽略` | `.mozi/publish.json` 坏了或是更高版本的 schema；本次降级成两方比对，`publish` 不会覆盖那份戳，要你先处置 |
+| `[.claude]` 前缀 | 多 harness 时标明这条漂移属于哪一槽；修复命令是 `publish --harness .claude` |
 
 ### 3.5 解除接入
 

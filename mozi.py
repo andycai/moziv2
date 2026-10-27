@@ -102,7 +102,7 @@ SEED_CLOSE = "<!-- /seed:cut -->"
 # 没有它，status 只能拿目标和当前 checkout 比内容，分不清「目标改过」与「上游前进过」，
 # 也看不见技能链接指向的是另一份 checkout。
 STAMP_REL = Path(".mozi/publish.json")
-STAMP_SCHEMA = 1
+STAMP_SCHEMA = 2
 
 # 判失败的状态：目标侧漂移（missing/foreign/broken/local-modified/checkout-mismatch）
 # 与上游前进（upstream-newer）都算，后者正是「技能已更新、知识还停在旧版」的信号。
@@ -385,7 +385,34 @@ def source_head() -> tuple[str | None, bool]:
         return None, False
 
 
-STAMP_NESTED = ("roots", "managed", "seeded", "skills")
+STAMP_NESTED = ("roots", "managed", "seeded", "harnesses")
+
+
+def harness_key(roots: Roots) -> str:
+    """harness 在戳里的键：相对项目根的路径，单根布局是 "."。
+
+    同一个项目可以同时有 `.agents/skills` 与 `.claude/skills`；戳按这个键分槽，
+    否则后一次发布就把前一个 harness 的记录覆盖掉，门禁对它的漂移彻底失明。
+    """
+    return "." if roots.harness == roots.project else os.path.relpath(roots.harness, roots.project)
+
+
+def normalize_stamp(data: dict) -> dict:
+    """把 schema 1（单 harness）升成 schema 2 的形状，读的人只认一种形状。"""
+    if data.get("schema") != 1:
+        return data
+    raw_roots = data.get("roots")
+    roots = raw_roots if isinstance(raw_roots, dict) else {}
+    harness = roots.get("harness") or "."
+    upgraded = dict(data)
+    upgraded["schema"] = STAMP_SCHEMA
+    upgraded["harnesses"] = {
+        harness: {"profile": data.get("profile") or "", "skills": data.get("skills") or {}}
+    }
+    upgraded["roots"] = {"project": roots.get("project") or "."}
+    upgraded.pop("profile", None)
+    upgraded.pop("skills", None)
+    return upgraded
 
 
 def read_stamp(project: Path) -> tuple[dict | None, str]:
@@ -404,29 +431,41 @@ def read_stamp(project: Path) -> tuple[dict | None, str]:
         return None, f"{path} 不是合法 JSON（{exc.__class__.__name__}）"
     if not isinstance(data, dict):
         return None, f"{path} 顶层不是对象"
-    if data.get("schema") != STAMP_SCHEMA:
-        return None, f"{path} 的 schema 是 {data.get('schema')!r}，本版只认 {STAMP_SCHEMA}"
+    if data.get("schema") not in (1, STAMP_SCHEMA):
+        return None, f"{path} 的 schema 是 {data.get('schema')!r}，本版认 1..{STAMP_SCHEMA}"
+    data = normalize_stamp(data)
     # 嵌套字段是手改与合并冲突的高发处；形状不对就整份拒收，别让 status 在比对中途抛栈
     for key in STAMP_NESTED:
         if key in data and not isinstance(data[key], dict):
             return None, f"{path} 的 {key} 不是对象"
-    for value in (data.get("managed") or {}).values():
-        if not isinstance(value, str):
-            return None, f"{path} 的 managed 指纹不是字符串"
-    for value in (data.get("seeded") or {}).values():
-        if not isinstance(value, str):
-            return None, f"{path} 的 seeded 指纹不是字符串"
-    for value in (data.get("skills") or {}).values():
-        if not isinstance(value, dict):
-            return None, f"{path} 的 skills 条目不是对象"
+    for group in ("managed", "seeded"):
+        for value in (data.get(group) or {}).values():
+            if not isinstance(value, str):
+                return None, f"{path} 的 {group} 指纹不是字符串"
+    for name, entry in (data.get("harnesses") or {}).items():
+        if not isinstance(entry, dict):
+            return None, f"{path} 的 harnesses[{name}] 不是对象"
+        if not isinstance(entry.get("skills", {}), dict):
+            return None, f"{path} 的 harnesses[{name}].skills 不是对象"
+        if not isinstance(entry.get("profile", ""), str):
+            return None, f"{path} 的 harnesses[{name}].profile 不是字符串"
     return data, ""
 
 
-def build_stamp(roots: Roots, manifest: Manifest, sources: dict[str, Path], profile: str) -> dict:
+def build_stamp(
+    roots: Roots,
+    manifest: Manifest,
+    sources: dict[str, Path],
+    profile: str,
+    previous: dict | None = None,
+) -> dict:
     """记下这一版发布的上游指纹：managed 记源文件，seeded 记剪裁后的模板，技能记链接落点。
 
     记的是**上游**指纹而不是目标指纹：目标与它不同才说明目标被改过或上游前进过，
     两者都记目标指纹就永远相等，比对退化成恒真。
+
+    `previous` 用来保住**别的** harness 的记录：一次 `publish --harness .agents` 不该
+    抹掉 `.claude` 那一槽，否则门禁对另一个 harness 的漂移立刻失明。
     """
     head, dirty = source_head()
     managed: dict[str, str] = {}
@@ -451,6 +490,12 @@ def build_stamp(roots: Roots, manifest: Manifest, sources: dict[str, Path], prof
             "version": manifest.version or "",
             "head": head or "",
         }
+    harnesses: dict[str, dict] = {}
+    if previous is not None:
+        for name, entry in (previous.get("harnesses") or {}).items():
+            if name != harness_key(roots) and isinstance(entry, dict):
+                harnesses[name] = entry
+    harnesses[harness_key(roots)] = {"profile": profile, "skills": skills}
     return {
         "schema": STAMP_SCHEMA,
         "version": manifest.version or "",
@@ -459,14 +504,10 @@ def build_stamp(roots: Roots, manifest: Manifest, sources: dict[str, Path], prof
         "source": str(ROOT),
         "source_head": head or "",
         "source_dirty": dirty,
-        "profile": profile,
-        "roots": {
-            "project": ".",
-            "harness": "." if roots.harness == roots.project else os.path.relpath(roots.harness, roots.project),
-        },
+        "roots": {"project": "."},
         "managed": managed,
         "seeded": seeded,
-        "skills": skills,
+        "harnesses": harnesses,
     }
 
 
@@ -498,7 +539,14 @@ def write_stamp(roots: Roots, stamp: dict, dry_run: bool) -> int:
     except OSError as exc:
         print(f"error: 无法写入版本戳 {path}：{exc}", file=sys.stderr)
         return 1
-    print(f"stamp: {path}（{stamp['version'] or '未声明版本'} @ {(stamp['source_head'] or 'no-git')[:7]}，profile {stamp['profile']}）")
+    slots = "、".join(
+        f"{name}（profile {entry.get('profile') or '?'}）"
+        for name, entry in sorted((stamp.get("harnesses") or {}).items())
+    )
+    print(
+        f"stamp: {path}（{stamp['version'] or '未声明版本'}"
+        f" @ {(stamp['source_head'] or 'no-git')[:7]}，harness {slots or '无'}）"
+    )
     return 0
 
 
@@ -555,9 +603,8 @@ def looks_like_legacy_target(directory: Path) -> bool:
         # v1 的落点是 <checkout>/skills/<分类>/<技能>：checkout 根必然有 manifest.json
         if (resolved.parents[2] / "manifest.json").is_file():
             return True
-    if directory.name in HARNESS_DIRS and any(skills.iterdir()):
-        return True
-    return False
+    # 反方向（链接全失效）：目录名是 harness 目录且有内容，就按旧单根认
+    return directory.name in HARNESS_DIRS and any(skills.iterdir())
 
 
 def resolve_roots(args: argparse.Namespace) -> Roots:
@@ -579,6 +626,32 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
     if looks_like_legacy_target(project):
         return Roots(project, project, "旧单根布局（知识在 -t，技能在 -t/skills）")
     return Roots(project, project / ".agents", "默认 .agents")
+
+
+def resolve_harnesses(args: argparse.Namespace) -> list[Roots]:
+    """定出这次要判的 harness：显式给一个，或把戳里记的全判一遍。
+
+    「不带 `--harness` 就只判一个」是这次要消灭的行为：项目同时接 `.agents` 与
+    `.claude` 时，另一个 harness 的漂移完全没有门禁，`delete .claude/skills/x`
+    之后不带参数跑 status 依然退出 0。
+    """
+    primary = resolve_roots(args)
+    if getattr(args, "harness", None) or (primary.harness != primary.project and getattr(args, "project", None)):
+        return [primary]
+    if primary.harness == primary.project:
+        return [primary]  # 旧单根布局：技能与知识同层，没有第二槽
+    stamp, _rejected = read_stamp(primary.project)
+    recorded = (stamp.get("harnesses") or {}) if stamp else {}
+    keys = sorted(recorded)
+    if not keys:
+        return [primary]
+    harnesses = [Roots(primary.project, (primary.project / key).resolve(), "版本戳记录") for key in keys]
+    # 兜底扫一遍两个常见 harness 目录：刚接进来、还没发布过的那个也该被判
+    for name in HARNESS_DIRS:
+        candidate = (primary.project / name).resolve()
+        if (candidate / "skills").is_dir() and all(candidate != roots.harness for roots in harnesses):
+            harnesses.append(Roots(primary.project, candidate, "目录存在但未记进版本戳"))
+    return harnesses
 
 
 def expand_entry(rel: Path) -> list[Path]:
@@ -889,13 +962,19 @@ def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
     return "differs"
 
 
-def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -> dict:
-    """收集 status 的完整状态：人类输出与 JSON 共用同一份数据，规则只写一次。"""
-    stamp, stamp_rejected = read_stamp(roots.project)
+def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str, Path]) -> dict:
+    """收集 status 的完整状态：人类输出与 JSON 共用同一份数据，规则只写一次。
+
+    收一组 harness 而不是一个：同一个项目可以同时接 `.agents` 与 `.claude`，只判
+    其中一个，另一个的漂移就没有门禁——那正是「技能与知识版本不一致」能长期无人
+    发现的同一个病根，只是换了个维度。
+    """
+    project = harnesses[0].project
+    stamp, stamp_rejected = read_stamp(project)
     recorded = stamp.get("managed", {}) if stamp else {}
     recorded_seeded = stamp.get("seeded", {}) if stamp else {}
-    profile = infer_profile(manifest, roots.skills, sources)
-    expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(sources)
+    recorded_harnesses = (stamp.get("harnesses") or {}) if stamp else {}
+    profiles: dict[str, str] = {}
     counts: dict[str, int] = {}
     for state in DRIFT_STATES + ("same",):
         counts[state] = 0
@@ -904,31 +983,58 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
         counts[state] = counts.get(state, 0) + 1
 
     skills: list[dict[str, str]] = []
-    for name in expected:
-        rel = sources[name]
-        dest = roots.skills / rel.name
-        state = skill_entry_state(SKILLS_DIR / rel, dest)
-        bump(state)
-        # 指向别的 checkout 时报出落点，否则「指向哪里」要靠人自己去 readlink
-        linked_to = str(dest.resolve()) if dest.is_symlink() and dest.exists() else ""
-        skills.append(
-            {"path": f"skills/{rel.name}", "state": state, "ownership": "linked", "target": linked_to}
+    dead: list[str] = []
+    for roots in harnesses:
+        key = harness_key(roots)
+        recorded_profile = (recorded_harnesses.get(key) or {}).get("profile") or ""
+        # 戳里记的 profile 优先：目标上的链接可能被手动增删过，推断会把 profile 判成
+        # custom，而「这一槽当初按什么 profile 发布」是发布当时的确定事实。
+        profile = (
+            recorded_profile
+            if recorded_profile in manifest.profiles
+            else infer_profile(manifest, roots.skills, sources)
         )
-    for rel in broken_links(roots.skills):
-        if rel.name in expected:
-            continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
-        bump("broken")
-        skills.append({"path": f"skills/{rel.as_posix()}", "state": "broken", "ownership": "linked"})
+        profiles[key] = profile
+        expected = profile_skills(manifest, profile) if profile in manifest.profiles else list(sources)
+        for name in expected:
+            rel = sources[name]
+            dest = roots.skills / rel.name
+            state = skill_entry_state(SKILLS_DIR / rel, dest)
+            bump(state)
+            # 指向别的 checkout 时报出落点，否则「指向哪里」要靠人自己去 readlink
+            linked_to = str(dest.resolve()) if dest.is_symlink() and dest.exists() else ""
+            skills.append(
+                {
+                    "path": f"skills/{rel.name}",
+                    "state": state,
+                    "ownership": "linked",
+                    "target": linked_to,
+                    "harness": key,
+                }
+            )
+        for rel in broken_links(roots.skills):
+            if rel.name in expected:
+                continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
+            bump("broken")
+            skills.append(
+                {
+                    "path": f"skills/{rel.as_posix()}",
+                    "state": "broken",
+                    "ownership": "linked",
+                    "harness": key,
+                }
+            )
+        dead.extend(f"{message}（{key}）" for message in dead_sibling_links(roots.skills, sources))
     knowledge: list[dict[str, str]] = []
     for rel in expand_all(manifest.managed):
-        state = managed_state(ROOT / rel, roots.project / rel, recorded.get(rel.as_posix()))
+        state = managed_state(ROOT / rel, project / rel, recorded.get(rel.as_posix()))
         bump(state)
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "managed"})
     # seeded 归目标项目：内容不判漂移，但「上游模板已变」要能看见——它只由戳算得出，
     # 否则要等下一次 copy 才有 stale: 行，模板演进等于隐形。
     stale: list[str] = []
     for rel in expand_all(manifest.seeded):
-        state = seeded_state(roots.project / rel)
+        state = seeded_state(project / rel)
         bump(state)
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "seeded"})
         recorded_hash = recorded_seeded.get(rel.as_posix())
@@ -941,34 +1047,40 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
         if current != recorded_hash:
             stale.append(rel.as_posix())
     directories = [
-        {"path": rel.as_posix(), "state": directory_state(roots.project / rel)}
+        {"path": rel.as_posix(), "state": directory_state(project / rel)}
         for rel in manifest.directories
     ]
     directory_drift = [row["path"] for row in directories if row["state"] != "present"]
     undeclared = undeclared_knowledge_files(manifest.managed, manifest.seeded)
-    dead = dead_sibling_links(roots.skills, sources)
     manifest_problems = profile_problems(manifest, sources)
     source_problems = source_skill_problems(sources)
     head, dirty = source_head()
     stamp_head = (stamp or {}).get("source_head") or None
     actions: list[str] = []
-    label = profile if profile in manifest.profiles else "all"
 
     def listing(paths: list[str]) -> str:
         shown = "、".join(paths[:5])
         return shown + (" 等" if len(paths) > 5 else "")
 
-    link_drift = [row["path"] for row in skills if row["state"] != "same"]
-    if link_drift or dead or profile == "custom":
-        detail = f"（{listing(link_drift + dead)}）" if link_drift or dead else ""
-        publish_target = roots.project if roots.harness != roots.project else roots.skills
-        actions.append(f"python3 mozi.py publish -t {publish_target} --profile {label}{detail}")
+    # 每个 harness 各自给一条建议：--profile 是发布参数，把不同 profile 的几槽合并成
+    # 一条命令，跑哪一槽就对哪一槽错一半。
+    for roots in harnesses:
+        key = harness_key(roots)
+        drifted = [row["path"] for row in skills if row["harness"] == key and row["state"] != "same"]
+        harness_dead = [message for message in dead if message.endswith(f"（{key}）")]
+        if not (drifted or harness_dead or profiles.get(key) == "custom"):
+            continue
+        detail = f"（{listing(drifted + harness_dead)}）" if drifted or harness_dead else ""
+        label = profiles.get(key) if profiles.get(key) in manifest.profiles else "all"
+        flag = "" if key == "." else f" --harness {key}"
+        actions.append(
+            f"python3 mozi.py publish -t {project}{flag} --profile {label}{detail}"
+        )
     knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES] + directory_drift
     if knowledge_drift:
         detail = f"（{listing(knowledge_drift)}）"
-        publish_target = roots.project
         actions.append(
-            f"python3 mozi.py publish -t {publish_target}{detail}：managed 会被上游版本覆盖，"
+            f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
             "要保留本地改动先手工合并或加 --managed=preserve-local"
         )
     if stale:
@@ -981,12 +1093,28 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
         actions.append("修好 manifest.json 的 profiles 定义与 skills/ 源技能树")
     drift = any(counts[state] for state in DRIFT_STATES) or bool(directory_drift)
     ok = not (drift or undeclared or dead or manifest_problems or source_problems)
+    distinct = set(profiles.values())
     return {
-        "target": str(roots.project),
-        "roots": {"project": str(roots.project), "harness": str(roots.harness), "origin": roots.origin},
+        "target": str(project),
+        "roots": {
+            "project": str(project),
+            "harness": str(project) if len(harnesses) == 1 and harnesses[0].harness == project else "、".join(
+                str(roots.harness) for roots in harnesses
+            ),
+            "origin": "、".join(dict.fromkeys(roots.origin for roots in harnesses)),
+        },
+        "harnesses": [
+            {
+                "path": str(roots.harness),
+                "key": harness_key(roots),
+                "origin": roots.origin,
+                "profile": profiles.get(harness_key(roots), ""),
+            }
+            for roots in harnesses
+        ],
         "schema": manifest.schema,
         "version": manifest.version,
-        "profile": profile,
+        "profile": distinct.pop() if len(distinct) == 1 else "mixed",
         "ok": ok,
         "exit_code": 0 if ok else 1,
         "counts": counts,
@@ -1001,7 +1129,7 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
             "version": stamp.get("version"),
             "source_head": stamp.get("source_head"),
             "published_at": stamp.get("published_at"),
-            "profile": stamp.get("profile"),
+            "profiles": {name: entry.get("profile") for name, entry in sorted(recorded_harnesses.items())},
             "source": stamp.get("source"),
             "head_moved": bool(stamp_head and head and stamp_head != head),
             "source_dirty": bool(dirty),
@@ -1021,17 +1149,25 @@ def cmd_status(args: argparse.Namespace) -> int:
     try:
         sources = skill_sources()
         manifest = load_manifest()
-        roots = resolve_roots(args)
-        payload = collect_status(roots, manifest, sources)
+        harnesses = resolve_harnesses(args)
+        payload = collect_status(harnesses, manifest, sources)
     except ValueError as exc:
         return fail(str(exc))
     if fmt == "json":
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return payload["exit_code"]
-    profile = payload["profile"]
     version = manifest.version or "未声明"
-    print(f"profile: {profile}（version {version}，schema {manifest.schema if manifest.schema is not None else '未声明'}）")
-    print(f"roots:   project={payload['roots']['project']} harness={payload['roots']['harness']}（{payload['roots']['origin']}）")
+    print(f"profile: {payload['profile']}（version {version}，schema {manifest.schema if manifest.schema is not None else '未声明'}）")
+    harnesses = payload.get("harnesses") or []
+    origin = payload["roots"]["origin"] if len(harnesses) <= 1 else ""
+    print(
+        f"roots:   project={payload['roots']['project']} harness={payload['roots']['harness']}"
+        + (f"（{origin}）" if origin else "")
+    )
+    if len(harnesses) > 1:
+        # 一槽一行：哪个 harness 用什么 profile、来源是什么，都摆在明面上
+        for entry in harnesses:
+            print(f"         {entry['path']}（profile {entry['profile'] or '?'}，{entry['origin']}）")
     stamp = payload["publish"]
     rejected = payload.get("stamp_rejected") or ""
     if rejected:
@@ -1043,15 +1179,20 @@ def cmd_status(args: argparse.Namespace) -> int:
     else:
         moved = "，上游 HEAD 已前进" if stamp["head_moved"] else ""
         dirty = "，发布时源有未提交改动" if stamp["source_dirty"] else ""
+        slots = "、".join(f"{name} {value or '?'}" for name, value in stamp["profiles"].items())
         print(
             f"publish: {stamp['version'] or '未声明版本'} @ {(stamp['source_head'] or 'no-git')[:7]}"
-            f"（{stamp['published_at']}，profile {stamp['profile']}{moved}{dirty}）"
+            f"（{stamp['published_at']}，profile {slots or '?'}{moved}{dirty}）"
         )
     for row in payload["skills"] + payload["knowledge"]:
         if row["state"] == "same":
             continue
         target = row.get("target") if isinstance(row, dict) else None
-        print(f"{row['state']:16} {row['path']}" + (f" -> {target}" if target else ""))
+        # 多 harness 时必须标明是哪一槽：`missing skills/mozi-mode` 在两条槽上都是
+        # 同一行文字，读的人分不出该修哪个
+        slot = row.get("harness") if len(harnesses) > 1 else None
+        where = f"[{slot}] " if slot and slot != "." else ""
+        print(f"{row['state']:16} {where}{row['path']}" + (f" -> {target}" if target else ""))
     for row in payload["directories"]:
         if row["state"] != "present":
             print(f"{row['state']:16} {row['path']}/")
@@ -1092,7 +1233,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
         sources = skill_sources()
         roots = resolve_roots(args)
         stamp, stamp_rejected = read_stamp(roots.project)
-        profile = getattr(args, "profile", None) or (stamp or {}).get("profile")
+        slot = (stamp or {}).get("harnesses", {}).get(harness_key(roots)) or {}
+        profile = getattr(args, "profile", None) or slot.get("profile")
         if profile and manifest.profiles and profile not in manifest.profiles:
             raise ValueError(f"版本戳记的 profile 已不在 manifest.json 里：{profile}（用 --profile 指定）")
         if not profile:
@@ -1167,17 +1309,16 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if getattr(args, "no_stamp", False):
         print("stamp: 跳过（--no-stamp）")
         return 0
-    stamp_data = build_stamp(roots, manifest, sources, profile)
+    stamp_data = build_stamp(roots, manifest, sources, profile, previous=stamp)
     if only:
         # --only 只更新跑过的那一段：没跑的那一段的指纹仍代表目标上的实际内容，
         # 用本次源内容覆盖它会写下一份没人验证过的记录。没有旧戳时也照样删掉那一段，
         # 而不是留下本次源内容的指纹冒充「已发布」。
         if only == "copy":
-            if stamp is not None and "skills" in stamp:
-                stamp_data["skills"] = stamp["skills"]
-            else:
-                stamp_data.pop("skills", None)
+            # 只拷知识：链接没动，所有 harness 的槽整体沿用上一份
+            stamp_data["harnesses"] = dict((stamp or {}).get("harnesses") or {})
         else:
+            # 只建链接：知识没动
             for key in ("managed", "seeded"):
                 if stamp is not None and key in stamp:
                     stamp_data[key] = stamp[key]
