@@ -274,14 +274,14 @@ RESURRECTED_RELAY_DOC = "skills/mozi/mozi-mode/RELAY.md"
 # 归 handoff 第 1–7 条与 session-pickup 第 1–4 步，不在这里重复钉一遍。
 # 最后一项要带占位符：同一个 bullet 的后半句（「复验命令在提交包之前定稿」）也含这四个字，
 # 所以只写裸词的匹配对删除文件头那一行恒绿（实测）。占位符钉的是文件头那一行的形态。
-CROSS_EXECUTOR_FACTS = ("父提交", "交接 SHA", "git bundle create", "handoff/<主题>", ".mozi/handoff/", "缺口", "复验命令 <命令>")
-PICKUP_FACTS = ("基线", "交接 SHA")
+CROSS_EXECUTOR_FACTS = ("父提交", "不要在文件里写", "基线与分支尖端", "git bundle create", "handoff/<主题>", ".mozi/handoff/", "缺口", "复验命令 <命令>")
+PICKUP_FACTS = ("基线", "<基线>..<分支>")
 
 
 def handoff_cross_executor_problems(root: Path) -> list[str]:
     """交接 playbook 必须留下跨执行者的 git 事实，且转场规程不得另立文件。
 
-    只钉一件事：这组字面量还在。它们分别是基线取切片提交的父提交、包提交造出 `交接 SHA`、
+    只钉一件事：这组字面量还在。它们分别是基线取切片提交的父提交、不要在文件里写交接 SHA、包的边界由基线与分支尖端界定、
     bundle 要用分支名、推 `handoff/<主题>`、包落 `.mozi/handoff/`、文件头第三条是可跑的
     `复验命令 <命令>`、跑不了的验证写进「缺口」。
 
@@ -1314,19 +1314,21 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """
         body = "# 交接\n\n" + "\n".join(CROSS_EXECUTOR_FACTS) + "\n"
         write(self.root / HANDOFF_BOOK, body)
-        write(self.root / PICKUP_BOOK, "# 续作\n\n先核基线与交接 SHA。\n")
+        write(self.root / PICKUP_BOOK, "# 续作\n\n先核基线，再用 `git log --oneline <基线>..<分支>` 定位。\n")
         self.assertEqual(handoff_cross_executor_problems(self.root), [])
         write(self.root / RESURRECTED_RELAY_DOC, "# 跨执行者转场\n\n七块。\n")
         self.assert_reports("又出现了")
 
     def test_pickup_without_baseline_fails(self) -> None:
-        """接收方不知道先核基线：带着别人的假设往下做，改错版本也看不出来。"""
+        """接收方不知道先核基线、也不知道用哪条命令定位包：改错版本也看不出来。"""
         body = "# 交接\n\n" + "\n".join(CROSS_EXECUTOR_FACTS) + "\n"
         write(self.root / HANDOFF_BOOK, body)
-        write(self.root / PICKUP_BOOK, "# 续作\n\n适用于：续作。\n\n先核交接 SHA。\n")
+        write(self.root / PICKUP_BOOK, "# 续作\n\n适用于：续作。\n\n先核一下。\n")
         self.assert_reports("缺「基线」")
-        write(self.root / PICKUP_BOOK, "# 续作\n\n先核基线与交接 SHA。\n")
-        self.assertNotIn("缺「基线」", "\n".join(handoff_cross_executor_problems(self.root)))
+        write(self.root / PICKUP_BOOK, "# 续作\n\n适用于：续作。\n\n先核基线，但不用管范围。\n")
+        self.assert_reports("缺「<基线>..<分支>」")
+        write(self.root / PICKUP_BOOK, "# 续作\n\n先核基线，再用 `git log --oneline <基线>..<分支>` 定位。\n")
+        self.assertNotIn("缺「", "\n".join(handoff_cross_executor_problems(self.root)))
 
     def test_process_ignored_by_glob_fails(self) -> None:
         """`.mozi/*` 与 `/.mozi/artifacts/` 是同一种失效，不能只拦住整行等于 `.mozi`。"""

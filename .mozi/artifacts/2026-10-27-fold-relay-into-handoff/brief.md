@@ -13,7 +13,7 @@
 - c1：`python3 docs/mozi/scripts/check.py` 退出 0
 - c2：`python3 -m unittest discover -s tests` 退出 0
 - c3：`skills/mozi/mozi-mode/RELAY.md` 不存在；`grep -rn "RELAY" skills/ docs/USAGE.md docs/mozi/AGENTS.md README.md manifest.json` 无命中（`docs/mozi/agent-notes/` 的历史记录不计）
-- c4：六条独有知识各有落点：`handoff.md` 同时含「父提交」、「交接 SHA」、「git bundle create」、「`handoff/` 分支名或 `handoff/<主题>`」、「`.mozi/handoff/`」、「缺口」，且 `session-pickup.md` 含「基线」；逐条删掉任一断言时测试失败（`handoff_cross_executor_problems`）
+- c4：跨执行者知识各有落点：`handoff.md` 同时含「父提交」、「不要在文件里写」（反自指警告）、「基线与分支尖端」、「git bundle create」、「`handoff/<主题>`」、「`.mozi/handoff/`」、「缺口」、「复验命令 <命令>」，且 `session-pickup.md` 含「基线」与「<基线>..<分支>」（定位包的命令）；逐条删掉任一断言时测试失败（`handoff_cross_executor_problems`）。【原判据要求 `handoff.md` 含「交接 SHA」。审查方 C 实测证明该要求自相矛盾：文档说交接 SHA 指含包那次、不指补丁提交，而它给的识别命令 `git log --oneline -1 -- .mozi/handoff` 在补丁提交后返回的恰是补丁提交（本机实测复现）。自指无解，故删掉整个要求，包的边界改由基线与分支尖端界定。】
 - c5：`handoff.md` 与 `session-pickup.md` 均 ≤ `PLAYBOOK_MAX_LINES`（40 行）
 - c6：`python3 mozi.py status -t .` 的输出与 HEAD 逐行等价（本仓库根不是 link 目标，HEAD 自身即 rc=1 `missing 12`，故判等价不判 0；原写「退出 0」是不可达判据）
 - c7：旧的转场护栏机制已删：`tests/test_release_surface.py` 中下述符号全部零命中——`def relay_contract_problems`、`def relay_doc`、`def relay_template_blocks`、`def relay_minimum_problems`、`def step_crosses`、`def crossing_word_problems`、`RELAY_CROSSING_`、`RELAY_MINIMUM`、`RELAY_BLOCKS`（用带 `def ` 前缀与常量全名的精确形式判，否则 `test_resurrected_relay_doc_fails` 会以子串形式误命中）；在 30daead 处该文件对 8f34a1f 净减 ≥ 250 行（实测 2089→1779，净减 310）。【原判据写「不再出现 relay/RELAY」并只要求净减——该措辞与 c12 的反回退护栏互斥，该护栏必须写出 `RELAY.md` 路径才守得住。改判据的原因记在这里，不是事后放宽：旧机制的字面量仍然是零命中，净减数字仍然按同一个基准核。】
