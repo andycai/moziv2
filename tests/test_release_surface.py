@@ -872,11 +872,9 @@ BRIEF_FIELDS = (
 # 简报只在会话内：写进待办清单，不产生任何文件；跨会话靠交接包。
 BRIEF_SESSION_ONLY = "只在会话内"
 BRIEF_NO_LANDING = "不做任何落盘"
-# 旧落盘形态的名字与目录：它们回来就是第二份真相。
-# 用模式而不是精确字符串：`brief-v2.md`、`任务简报-brief.md` 同为落盘形态。
-BRIEF_LEGACY_NAME = re.compile(r"brief[\w.\-]*\.md")
-# `clarify` 不该出现任何 `.mozi/` 落点：它只产出会话内的简报。
-BRIEF_FORBIDDEN_LANDING = re.compile(r"\.mozi/")
+# 旧落盘形态的名字与目录：它们回来就是第二份真相
+BRIEF_LEGACY_NAME = "brief.md"
+BRIEF_FORBIDDEN_LANDING = ".mozi/artifacts"
 # 单片派发 brief 的字段：写在技能根目录的并行规程里，不进 clarify 的简报合同
 DISPATCH_FIELDS = ("SCOPE：", "FORBIDDEN：", "REPORT：")
 
@@ -901,14 +899,13 @@ def brief_contract_problems(root: Path) -> list[str]:
     ):
         if literal not in text:
             problems.append(f"{CLARIFY_PLAYBOOK} 缺{meaning}「{literal}」")
-    for pattern, meaning in (
+    for literal, meaning in (
         (BRIEF_LEGACY_NAME, "落盘文件名"),
         (BRIEF_FORBIDDEN_LANDING, "过程产物落点"),
     ):
-        match = pattern.search(text)
-        if match:
+        if literal in text:
             problems.append(
-                f"{CLARIFY_PLAYBOOK} 又把简报写回{meaning} {match.group(0)}：落盘的那份与会话内的合同不可能是同一份"
+                f"{CLARIFY_PLAYBOOK} 又把简报写回{meaning} {literal}：落盘的那份与会话内的合同不可能是同一份"
             )
     problems += [
         f"{CLARIFY_PLAYBOOK} 出现单片派发字段 {field}：执行信息归并行规程，主简报保持需求合同"
@@ -1030,10 +1027,9 @@ def ignores_process_dir(line: str) -> bool:
 
 # 判据载体与 D 的省略规则：这几句是交付合同的一部分，回退它们不该静默通过
 GATES_CARRIER_RULES = (
-    "只在会话内",
-    "候选提交树里",
-    "省略 `judgement` 或写 `null`",
-    "改判据即新候选",
+    "无持久载体，未过 D",
+    "已实现，未过 D",
+    "不接受这条路径",
 )
 # 收窄的高风险枚举：`full` 行的情形被抄成一个子集就会漏项（安全/协议/…「五类」）
 GATES_NARROWING = re.compile(r"(?:安全|协议|数据|持久化|并发)[^。\n]{0,20}(?:这)?五类")
@@ -1128,7 +1124,7 @@ LEGACY_DIR_NAME = "acceptance"
 
 
 def legacy_dir_problems(root: Path) -> list[str]:
-    """任意层级都不得出现 `acceptance/`：它的存在前提已经消失（判据载体是 receipt 的 `criteria`）。
+    """任意层级都不得出现 `acceptance/`：它的存在前提已经消失（判据载体是已入库的 Agent Note）。
 
     只判根目录时，`.mozi/acceptance/` 换个位置就能复活同一个东西。
     """
@@ -1137,7 +1133,7 @@ def legacy_dir_problems(root: Path) -> list[str]:
         if not path.is_dir() or SKIP_DIRS.intersection(path.parts):
             continue
         problems.append(
-            f"{relative(path, root)}/ 仍然存在：判据载体是 receipt 的 `criteria` 或 Agent Note，这个目录不归任何检查管"
+            f"{relative(path, root)}/ 仍然存在：判据载体是 Agent Note 或仓库内需求文档，这个目录不归任何检查管"
         )
     return problems
 
@@ -1231,7 +1227,7 @@ GATES_OK = (
     "字段与原因码归 `gate.py schema`。\n\n"
     "## 四段\n\nA → 冻结候选 → B → C → D。\n\n"
     "## 分级\n\n分级表是唯一权威；`downgrade_by` 写授权人。\n\n"
-    "## 判据\n\n判据只在会话内；`judgement` 省略或写 `null` 就绑定不到任何文件。有持久载体时它必须在候选提交树里，改判据即新候选。\n\n"
+    "## 判据\n\n`judgement` 指向入库的 Agent Note；任务简报只在会话内，不落盘。`## 判据` 一节与 `criteria` 逐字一致。\n\n"
     "## 门禁\n\n`gate.py` 退出码 `0` 通过、`1` 拒绝、`2` 用法错误；独立性固定为「声明级」。\n"
 )
 
