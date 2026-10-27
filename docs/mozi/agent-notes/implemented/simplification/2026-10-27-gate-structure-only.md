@@ -42,14 +42,15 @@ Status: implemented
 
 ## 后果
 
-- **收益**：`GATES.md` 45 行；`gate.py` 从 1124 行降到 967 行；原因码 26 个；四份副本收敛成一份（`schema`）加一份合同（`GATES.md`）。
-- **代价**：门禁更弱——不再拦裸常量命令与超预算申报，`dirty-criteria` 这条信号消失。这是有意换的：这些检查证明不了它们声称的东西，却要求读者理解 212 行 shell 语义启发式。
+- **收益**：`GATES.md` 从 117 行收到 45 行预算以内；`gate.py` 减少约 160 行；字段表与拒绝原因从四份副本收敛成一份（`schema`）加一份合同（`GATES.md`）。
+- **代价**：门禁更弱——不再拦裸常量命令与超预算申报。这是有意换的：这些检查证明不了它们声称的东西，却要求读者理解 212 行 shell 语义启发式。
 - **风险**：证据内容的质量完全依赖 C 与人工复核。若出现「C 被绕过、伪造证据过门」的真实事故，应在宿主 trace 或人工抽样上补强，而不是把启发式加回来。
-- **边界**：独立性仍是声明级；schema 2 不向后兼容，跨版本比对 receipt 需要先转换。
+- **边界**：独立性仍是声明级；schema 2 不向后兼容，跨版本比对 receipt 需要先转换。删掉一类判定在运行时等于「不再判」，不等于「拒绝」——未知顶层键被静默忽略，带着旧 `budget`/`exemption` 的 schema 2 receipt 仍会通过。
 
 ## 验证
 
-- `python3 -m unittest discover -s tests` 全绿（361 个用例，截至 2026-10-27）。
+- `python3 -m unittest discover -s tests` 全绿；知识层 `check.py` 全通过。
+- 第一轮独立审查（C）报 1 条 P1 与 5 条 P2，全部修复：`dirty-criteria` 被删后，「载体先提交在基线里、不在 `scope` 内」的常规流程留下一条可复现路径（工作区删掉一条判据，门禁仍 `PASS`），因此把它加回并按 `git status` 判，避免 `eol=crlf` 误伤；`schema` 的键表补上条件键（`observation` / `reason` / `false_positive` / `reproduction`）并加「照 schema 写一条 P1 修复 + operation 结果必须通过」的用例；`GATES.md` 补回 `scope`、候选树与「提交 receipt 会改变 `HEAD`」两句；行数预算旁加字符预算（44 行 / 80KB 的变体能过行数判定）；`BLOCKED` 判据要求该记录 `gaps` 非空，否则未测项会随降级交付拿到干净 `PASS`。
 - `tests/test_gate.py` 新增 `SchemaTest`：模板键与 `REQUIRED` / `RECORD_KEYS` / `REVIEW_KEYS` 一致、模板填真实 SHA 后通过、`REASONS` 与枚举与实现一致；删除裸常量用例 5 组、预算用例 3 个、豁免用例 3 个。
 - `tests/test_release_surface.py` 新增三条反向用例：超 45 行失败、抄录原因码超过 3 个失败、缺 `gate.py schema` 指针失败；`budget_statement_problems` 增加 `GATES.md ≤45 行` 一项。
 - `python3 tests/gate_drill.py` 9 步全通过，覆盖候选失效、判据改写、`criterion-failed`、格式错误、`minimal` 降级与派发冲突。

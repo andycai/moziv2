@@ -744,7 +744,7 @@ check: 2 项违规（通过 … 项）
 
 ### 6.4 两份按需规程
 
-- `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、判据载体、门禁出口，共 45 行）。交付行为或结构变更时**必须**读；receipt 字段归 `gate.py schema`。
+- `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、判据载体、门禁出口；预算 ≤45 行 / 2600 字符）。交付行为或结构变更时**必须**读；receipt 字段归 `gate.py schema`。
 - `skills/mozi/mozi-mode/PARALLEL.md`：并行切片的七项 brief、两道准入、隔离与清理。
 
 子 agent 的四种委托（只读调查、可并行切片、独立验收 `B`、冷眼审查 `C`）与三种不委托（同文件并发写、连续调试、纯检索）都写在 `SKILL.md`。
@@ -827,13 +827,13 @@ stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grad
 
 ```text
 $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
-{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、judgement、base、candidate、criteria、records、findings"}
+{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、judgement、base、candidate、criteria、records、dispatch、findings"}
 # 退出码 1
 ```
 
 门禁判的是声明与记录的一致性：不执行 receipt 里的命令，也不证明记录未被伪造，独立性固定为「声明级」。
 
-### 7.5 `worktree.py` — 并行切片的隔离
+### 7.4 `worktree.py` — 并行切片的隔离
 
 ```bash
 python3 <技能目录>/scripts/worktree.py check  --repo <主工作树>
@@ -877,7 +877,7 @@ python3 docs/mozi/scripts/check.py            # 知识层形态
 python3 mozi.py status -t .agents             # 清单与文件双向一致 + 目标漂移
 python3 mozi.py doctor -t .agents             # 发布链诊断
 python3 -m unittest discover -s tests         # 发布面、发布器、门禁、worktree 的行为
-python3 tests/gate_drill.py                   # 门禁 C0/C1/C2、豁免与预算行为试跑
+python3 tests/gate_drill.py                   # 门禁行为试跑：候选失效、判据放宽、降级、派发冲突
 python3 tests/parallel_drill.py               # 并行切片：建/集成/冲突/清理
 python3 tests/usage_drill.py                  # 本文示例的端到端复跑
 ```
@@ -910,7 +910,8 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `doctor` 报 `check.py 退出 1：…` | 目标知识层形态坏了 | 按 `docs/mozi/scripts/check.py` 的 `FAIL` 行修，或 `copy` 覆盖 managed 部分 |
 | `status` 报 `profile: custom` | 目标链接集合与任何 profile 都不一致 | 用 `link --profile <想要的那个>` 对齐；`status` 的 `next:` 行已给出命令 |
 | `gate.py` 返回 `stale-candidate` | 旧 receipt 对新候选 | 旧证据只是历史，重跑 A/B/C/D |
-| `gate.py` 返回 `bad-criteria` | 判据被改写、放宽或删项，与载体对不上 | 把 brief 的判据小节与 `criteria` 改成同一份文本；改判据即新版本，旧证据作废 |
+| `gate.py` 返回 `bad-criteria` | 判据被改写、放宽或删项，与载体对不上；或载体不在候选提交树里 | 把 brief 的判据小节与 `criteria` 改成同一份文本，并让 brief 随候选提交；改判据即新版本，旧证据作废 |
+| `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
 | `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
 | `worktree.py` 返回 `location-not-ignored` | 树内 worktree 目录没被忽略 | 把 `.worktrees/` 加进 `.gitignore`，或改用默认的树外位置 |

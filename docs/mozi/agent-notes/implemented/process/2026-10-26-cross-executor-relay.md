@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[跨执行者转场并回 handoff，删掉一份按需规程](../simplification/2026-10-27-fold-relay-into-handoff.md) — 部分取代：顺序、基线、bundle 命令、分支前缀与「缺口」一节仍有效；它们现在住在 `handoff.md` 的「接收方不是同一个执行者时」一节，不再是一份独立的 `RELAY.md`。
+
 ## 问题
 
 三种真实场景没有被覆盖：半路工作换 harness 接着做；需求聊清了换执行者实现；半路工作交给同事。

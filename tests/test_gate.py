@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import importlib.util
 import json
 import os
@@ -60,10 +59,6 @@ def git(cwd: Path, *args: str) -> str:
     if result.returncode != 0:
         raise AssertionError(f"git {' '.join(args)} 失败：{result.stderr.strip()}")
     return result.stdout.strip()
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def snapshot(root: Path) -> dict[str, bytes | None]:
@@ -326,9 +321,19 @@ class PassTest(GateCase):
         )
         payload["records"] = {"A": payload["records"]["A"]}
         payload["records"]["A"]["results"] = [self.result("c1"), self.result("c2", "BLOCKED", exit_code=None)]
+        payload["records"]["A"]["gaps"] = ["c2 未实跑：环境不可用"]
         payload["dispatch"] = {}
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 0, parsed)
+
+    def test_blocked_criterion_needs_a_recorded_gap(self) -> None:
+        """未执行的判据必须进 gaps：否则降级交付会拿到一个没有任何信号的干净 PASS。"""
+        payload = self.receipt(grade="minimal", grade_reason="受环境限制", downgrade_by="user")
+        payload["records"] = {"A": payload["records"]["A"]}
+        payload["records"]["A"]["results"] = [self.result("c1"), self.result("c2", "BLOCKED", exit_code=None)]
+        payload["records"]["A"]["gaps"] = []
+        payload["dispatch"] = {}
+        self.assert_reason(payload, "bad-record")
 
     def test_p0_dismissed_with_checkable_false_positive_evidence_passes(self) -> None:
         payload = self.receipt(
@@ -437,11 +442,13 @@ class CandidateFreshnessTest(GateCase):
         payload["records"]["C"]["candidate"] = new_candidate
         self.assert_reason(payload, "scope-mismatch")
 
-    def test_uncommitted_judgement_edit_does_not_move_the_verdict(self) -> None:
-        """判定读的是候选里的那份内容：工作区改了判据，被授权的仍是候选里的判据文本。"""
+    def test_uncommitted_judgement_edit_is_rejected(self) -> None:
+        """载体在工作区被改写：作者取证读的正是这份内容，不能拿候选里的旧判据放行。
+
+        载体常先提交在基线里、不进 `scope`，所以 `dirty-scope` 兜不住它，必须单独判。
+        """
         (self.repo / JUDGEMENT).write_text("# 判据\n\n- c1：放宽后的判据\n- c2：边界安全\n", encoding="utf-8")
-        code, parsed = self.run_gate(self.receipt())
-        self.assertEqual(code, 0, parsed)
+        self.assert_reason(self.receipt(), "dirty-criteria")
 
     def test_committed_judgement_change_is_a_new_candidate(self) -> None:
         payload = self.receipt()
@@ -1286,6 +1293,32 @@ class ReproductionSemanticsTest(GateCase):
         self.assert_reason(payload, "finding-undisposed")
 
 
+class DeletedChecksStayDeletedTest(GateCase):
+    """c3：三类被删的判定必须真的不在脚本里，加回来要红。"""
+
+    GONE = (
+        "split_commands",
+        "bare_constant",
+        "trivial_command",
+        "MAX_FIX_ROUNDS",
+        "MAX_REDISPATCH",
+        "MAX_ENV_RETRIES",
+        "criteria-hash-mismatch",
+        "budget-exceeded",
+    )
+
+    def test_removed_checks_do_not_survive_in_the_gate(self) -> None:
+        source = GATE.read_text(encoding="utf-8")
+        survivors = [name for name in self.GONE if name in source]
+        self.assertEqual(survivors, [], f"这些判定本该删除，却仍在 gate.py 里：{'、'.join(survivors)}")
+
+    def test_gate_does_not_read_the_removed_receipt_blocks(self) -> None:
+        """`budget` 与 `exemption` 已不在契约里：脚本也不该再读它们。"""
+        source = GATE.read_text(encoding="utf-8")
+        self.assertNotIn('receipt["budget"]', source)
+        self.assertNotIn('receipt.get("exemption")', source)
+
+
 class SchemaTest(GateCase):
     """`schema` 动词是 receipt 形态的唯一事实源：文档与测试都从它出发，不各抄一份。"""
 
@@ -1317,7 +1350,8 @@ class SchemaTest(GateCase):
         self.assertEqual(list(records["A"]), list(payload["keys"]["record"]))
         self.assertEqual(set(records["C"]), set(payload["keys"]["review"]))
         self.assertEqual(list(payload["receipt"]["dispatch"]["B"]), list(payload["keys"]["dispatch"]))
-        self.assertEqual(list(records["A"]["results"][0]), list(payload["keys"]["result"]))
+        # 模板给的是 `method=command` 这一个变体：它只应包含键表的子集，不多写键。
+        self.assertLessEqual(set(records["A"]["results"][0]), set(payload["keys"]["result"]))
 
     def test_reasons_and_enums_match_the_implementation(self) -> None:
         payload = self.run_schema()
@@ -1325,6 +1359,46 @@ class SchemaTest(GateCase):
         self.assertEqual(payload["enums"]["result"], list(gate_cli.RESULTS))
         self.assertEqual(payload["enums"]["disposition"], list(gate_cli.DISPOSITIONS))
         self.assertEqual(payload["grades"], {name: list(roles) for name, roles in gate_cli.GRADES.items()})
+
+    def test_schema_keys_are_enough_to_write_a_blocking_finding(self) -> None:
+        """照 schema 的键名写一条 P1「改」+ operation 结果，必须能过：说明键表没漏。
+
+        C 的第一轮审查实测过反例：旧键表缺 `evidence`、`observation` 与 `reproduction`，
+        严格照抄的人写不出能过门禁的 P0/P1，只能翻源码猜。
+        """
+        payload = self.run_schema()
+        keys = payload["keys"]
+        self.assertIn("observation", keys["result"])
+        self.assertIn("observation", keys["reproduction"])
+        self.assertIn("reproduced", keys["reproduction"])
+        self.assertIn("evidence", keys["finding"])
+        self.assertIn("method", payload["enums"])
+
+        receipt = self.receipt(
+            findings=[
+                {
+                    "id": "F1",
+                    "location": "src/app.py:1",
+                    "cause": "怀疑覆盖旧值",
+                    "impact": "可能读到旧值",
+                    "severity": "P1",
+                    "suggestion": "复现后修复",
+                    "disposition": "改",
+                    "resolved": True,
+                    "evidence": "修复后同一条复现命令退出 0，断言不再失败",
+                    "reproduction": {
+                        "reproduced": True,
+                        "method": "command",
+                        "command": "python3 -m unittest tests.test_upload",
+                        "exit_code": 0,
+                        "evidence": "Ran 12 tests in 0.4s ... OK（缺陷不再出现）",
+                    },
+                }
+            ]
+        )
+        receipt["records"]["A"]["results"] = [self.result("c1"), self.operation("c2")]
+        code, parsed = self.run_gate(receipt)
+        self.assertEqual(code, 0, parsed)
 
     def test_template_is_filled_in_with_the_live_candidate_and_passes(self) -> None:
         """模板不是摆设：把占位符换成真实 SHA/判据后必须能过门禁。"""

@@ -39,9 +39,9 @@ Status: implemented
 - **这一层全是字面断言**：词表、禁止词、`.mozi/` 路径都按字面匹配，改写措辞即可绕过或误报（`推到第 6 块`、`把包提交`、`别为它单独造一份简报` 三例都实测过）。它拦的是无意漂移，不是刻意规避。
 - **对账是单向的**：`documented_artifact_landings` 只判「文档承诺了但白名单不收」，不判「白名单收了但没文档承诺」，也只扫 `skills/`（`docs/` 里混着历史记录）。放宽白名单不会红，这是刻意的取舍，代价是散落在散文里的白名单副本可能漂移。
 - **白名单的文字载体只在仓库侧**：`docs/mozi/AGENTS.md` 随发布走，所以它只写行为规则（不落盘、入库、不检索），不写 `.mozi/artifacts/` 只收哪两个文件名——那条是仓库侧约定，目标项目没有这个检查。代号在 `GATES.md`（随技能发布）与本文件。
-- **D 可被省略，但要写在报告里**：既无 brief 也无 Agent Note 时 `judgement.path` 无处可指，此时按 `SKILL.md` 记 `skip: 无持久载体，未过 D`，不得写成「已完成」；安全、协议、数据、持久化、并发五类不接受这条。
+- **D 可被省略，但要写在报告里**：既无 brief 也无 Agent Note 时 `judgement` 无处可指，此时按 `SKILL.md` 记 `skip: 无持久载体，未过 D`，不得写成「已完成」；分级表 `full` 行的任一情形都不接受这条。
 - **白名单按文档承诺写**：`PROCESS_ALLOWED` 与技能文档里出现的 `.mozi/` 落点对账（`documented_artifact_landings`）。按「此刻仓库里恰好有的文件」反推时，`clarify` 与 `mozi-improve` 明写的两条路径会被判违规，而 `brief_contract_problems` 又要求 `clarify` 保留那条路径——两条护栏互斥，仓库无法靠改文档自洽。
-- **对既有 receipt 的影响**：photocraft 的 receipt 改了 `judgement.path`，hash 不变（内容未改）。该 receipt 本身过不了门禁：先以 `stale-candidate` 拒绝（`2510c82` 已被 rewrite 甩在 `HEAD` 之外），按其字段还各自违反 `dispatch.B/C` 同一 worktree、`budget.fix_rounds` 超限与 `redispatch` 超限。这是那次交付自己的问题，另记。
+- **对既有 receipt 的影响**：photocraft 的 receipt 在当次改动里把 `judgement.path` 指向重命名后的 `brief.md`。该 receipt 今天过不了门禁，首先要过的是 schema：它是 `schema: 1`，现在以 `schema-unsupported` 拒绝（判据哈希字段也已删除，见[门禁只判结构](../simplification/2026-10-27-gate-structure-only.md)）。它只剩历史证据的用途，不迁移。
 
 ## 验证
 

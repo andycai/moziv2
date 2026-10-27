@@ -55,7 +55,7 @@ DOC_META = {"日期", "状态", "作者", "来源", "范围", "目标", "背景"
 # `gate.py schema` 与 GATES.md 都引用这一份，不各抄一个数。
 HOLLOW_EVIDENCE = {
     "PASS", "FAIL", "BLOCKED", "OK", "TRUE", "FALSE", "通过", "已通过", "测试通过",
-    "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
+    "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
 # 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
@@ -68,10 +68,16 @@ RECEIPT_KEYS = (
 )
 RECORD_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "results", "gaps")
 REVIEW_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "coverage", "gaps", "residual_risk")
-RESULT_KEYS = ("id", "result", "method", "command", "exit_code", "evidence")
+# 结果项按 `method` 二选一：`command` 要命令与退出码，`operation` 要观察记录。
+RESULT_KEYS = ("id", "result", "method", "command", "exit_code", "observation", "evidence")
+METHODS = ("command", "operation")
 DISPATCH_KEYS = ("run_id", "worktree", "dispatched_at")
-FINDING_KEYS = ("id", "location", "cause", "impact", "severity", "suggestion", "disposition", "resolved")
-REPRODUCTION_KEYS = ("method", "command", "exit_code", "evidence", "reproduced")
+# 处置决定还带哪些键：`改` 要修复证据，`舍弃` 要误报三件套，`讨论`/`仅记录` 要理由。
+FINDING_KEYS = (
+    "id", "location", "cause", "impact", "severity", "suggestion", "disposition", "resolved",
+    "evidence", "reason", "false_positive", "reproduction",
+)
+REPRODUCTION_KEYS = ("reproduced", "method", "command", "exit_code", "observation", "evidence")
 
 # `sources` 是可选的（单切片交付没有分片证据），其余顶层字段必填。
 REQUIRED = tuple(key for key in RECEIPT_KEYS if key != "sources")
@@ -86,6 +92,7 @@ REASONS = (
     "missing-field",
     "bad-grade",
     "bad-criteria",
+    "dirty-criteria",
     "bad-base",
     "bad-candidate",
     "bad-source",
@@ -136,7 +143,7 @@ def git_try(repo: Path, *args: str) -> tuple[bool, str, str]:
 
 
 def git_bytes(repo: Path, *args: str) -> tuple[bool, bytes, str]:
-    """按字节取内容：判据载体不假设是 UTF-8，也不把行尾改写算进哈希。"""
+    """按字节取内容：判据载体不假设是 UTF-8，也拿得到候选提交里的原始字节。"""
     result = subprocess.run(
         ["git", "-C", str(repo), *args], capture_output=True, check=False
     )
@@ -205,7 +212,7 @@ def string_list(value: Any, where: str, reason: str = "bad-record", allow_empty:
 def check_relative(repo: Path, raw: str, where: str, reason: str) -> str:
     """receipt 里的路径只能是仓库内相对路径：不接受绝对路径、`..`、路径魔法与通配符。
 
-    判据载体、交付路径清单与 C 的覆盖范围共用这一份校验：两处各写一份时，总有一边会漏掉符号链接。
+    判据载体、交付路径清单与 C 的覆盖范围共用这一份校验：三处各写一份时，总有一边会漏掉符号链接。
     """
     if not isinstance(raw, str) or not TEXT.search(raw):
         raise Refused(reason, f"{where} 必须是非空相对路径")
@@ -305,9 +312,11 @@ def doc_criteria(content: bytes, relative: str, declared: list[str]) -> dict[str
 
 
 def validate_judgement(repo: Path, receipt: dict[str, Any], candidate: str) -> tuple[str, dict[str, str]]:
-    """判据载体取候选提交里的那份内容；工作区改判据不影响判定，也不需要单独判脏。
+    """判据载体取候选提交里的那份内容，且工作区不允许有未提交改动。
 
     版本绑定由两件事共同完成：载体内容来自候选 blob，且每一条文本与 receipt 逐字比对。
+    另判工作区脏不脏，因为载体常先提交在基线里、不进 `scope`——`dirty-scope` 兜不住它，
+    而作者取证时读的正是工作区那份：改宽了就出现「证据对着新判据、判定对着旧判据」。
     """
     relative = text_field(receipt, "judgement", "receipt", "bad-criteria")
     normalized = check_relative(repo, relative, "判据载体", "bad-criteria")
@@ -384,6 +393,18 @@ def validate_candidate(repo: Path, receipt: dict[str, Any]) -> tuple[str, str, l
     if dirty:
         raise Refused("dirty-scope", f"交付范围有未提交改动或未跟踪文件：{dirty.splitlines()[0]}")
     return base, candidate, scope
+
+
+def judgement_dirty(repo: Path, relative: str) -> bool:
+    """载体是否有未提交改动：交给 `git status` 判，比原始字节更稳。
+
+    直接比字节会把 `text eol=crlf` 这类 checkout 过滤器造成的差异当成改判据，
+    让一个干净的工作区被误杀。
+    """
+    ok, out, err = git_try(repo, "status", "--porcelain", "--", relative)
+    if not ok:
+        raise Refused("bad-receipt", f"无法读取判据载体状态：{err or out}")
+    return bool(out)
 
 
 def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> list[str]:
@@ -561,6 +582,12 @@ def validate_record(
         raise Refused("criterion-failed", f"{where} 有未通过的判据")
     if "BLOCKED" in outcomes and grade == "full":
         raise Refused("criterion-blocked", f"{where} 有 BLOCKED 判据：完整门禁不接受未测项")
+    if "BLOCKED" in outcomes and not record.get("gaps"):
+        # 没有这一段时，未执行的判据会随降级交付拿到干净 PASS：输出里没有任何信号。
+        raise Refused(
+            "bad-record",
+            f"{where} 有 BLOCKED 判据但 gaps 是空的：未测的项必须写进缺口，不能靠降级静默通过",
+        )
     return record
 
 
@@ -729,6 +756,12 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
     grade = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
     judgement, documented = validate_judgement(repo, receipt, candidate)
+    if judgement_dirty(repo, judgement):
+        raise Refused(
+            "dirty-criteria",
+            f"判据载体 {judgement} 在工作区有未提交改动：作者取证时读的正是这份内容，"
+            "它与候选里的判据不一致时，两条记录说的不是同一版判据",
+        )
     criteria_ids = validate_criteria(receipt, documented)
     # 校验一开始就取快照：读完记录后再比，中间的窗口才可能被新提交填上。
     before = snapshot_state(repo, candidate, scope)
@@ -891,9 +924,18 @@ def schema_payload() -> dict[str, Any]:
             "severity": list(SEVERITIES),
             "disposition": list(DISPOSITIONS),
             "expect": list(EXPECTS),
+            "method": list(METHODS),
             "stage": [*RECORD_STAGES.values(), SOURCE_STAGE],
         },
         "evidence": {"min_chars": MIN_EVIDENCE_CHARS, "hollow": sorted(HOLLOW_EVIDENCE)},
+        "conditional": {
+            "result.method=command": ["command", "exit_code"],
+            "result.method=operation": ["observation"],
+            "finding.disposition=改": ["evidence"],
+            "finding.disposition=舍弃": ["evidence", "reason", "false_positive", "reproduction"],
+            "finding.disposition=讨论/仅记录": ["reason"],
+            "finding.severity=P0/P1": ["reproduction"],
+        },
         "reasons": list(REASONS),
     }
 
@@ -933,7 +975,7 @@ def main(argv: list[str] | None = None) -> int:
             args = parser.parse_args(argv)
         except Usage as exc:
             verb = next((token for token in (argv or sys.argv[1:]) if not token.startswith("-")), "")
-            if verb not in {"check"}:
+            if verb not in {"check", "schema"}:
                 verb = ""
             emit({"ok": False, "verb": verb, "reason": exc.reason, "message": exc.message})
             return 2

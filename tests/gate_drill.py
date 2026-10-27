@@ -186,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     blocked_env["records"] = {"A": blocked_env["records"]["A"]}
     blocked_env["records"]["A"]["results"] = [drill.result("c1"), drill.result("c2", "BLOCKED", None)]
+    blocked_env["records"]["A"]["gaps"] = ["c2 未实跑：环境不可用"]
     blocked_env["dispatch"] = {}
     drill.run("环境阻塞按 minimal 交付", blocked_env, "PASS")
 
