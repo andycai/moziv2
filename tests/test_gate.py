@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import copy
 import importlib.util
 import json
 import os
@@ -146,7 +145,7 @@ class GateCase(unittest.TestCase):
             "base": self.base,
             "candidate": self.candidate,
             "method": "读完整变更与调用链",
-            "environment": "只读 worktree",
+            "environment": "只读检出",
             "coverage": ["src/app.py"],
             "gaps": [],
             "residual_risk": "未覆盖并发场景",
@@ -176,12 +175,10 @@ class GateCase(unittest.TestCase):
             "dispatch": {
                 "B": {
                     "run_id": "run-b-1",
-                    "worktree": "/tmp/mozi-trial/b-verify",
                     "dispatched_at": "2026-10-24T10:00:00+08:00",
                 },
                 "C": {
                     "run_id": "run-c-1",
-                    "worktree": "/tmp/mozi-trial/c-review",
                     "dispatched_at": "2026-10-24T10:05:00+08:00",
                 },
             },
@@ -532,11 +529,6 @@ class RoleSeparationTest(GateCase):
         payload["dispatch"]["C"]["run_id"] = payload["dispatch"]["B"]["run_id"]
         self.assert_reason(payload, "dispatch-conflict")
 
-    def test_shared_worktree_is_rejected(self) -> None:
-        payload = self.receipt()
-        payload["dispatch"]["C"]["worktree"] = payload["dispatch"]["B"]["worktree"]
-        self.assert_reason(payload, "dispatch-conflict")
-
     def test_shared_dispatch_time_is_rejected(self) -> None:
         payload = self.receipt()
         payload["dispatch"]["C"]["dispatched_at"] = payload["dispatch"]["B"]["dispatched_at"]
@@ -545,11 +537,6 @@ class RoleSeparationTest(GateCase):
     def test_dispatch_field_equal_to_parent_session_is_rejected(self) -> None:
         payload = self.receipt()
         payload["dispatch"]["B"]["run_id"] = PARENT_SESSION
-        self.assert_reason(payload, "dispatch-conflict")
-
-    def test_relative_worktree_path_is_rejected(self) -> None:
-        payload = self.receipt()
-        payload["dispatch"]["B"]["worktree"] = ".worktrees/b"
         self.assert_reason(payload, "dispatch-conflict")
 
     def test_unparseable_dispatch_time_is_rejected(self) -> None:

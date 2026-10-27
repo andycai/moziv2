@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import posixpath
 import re
 import subprocess
@@ -71,7 +70,7 @@ REVIEW_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "
 # 结果项按 `method` 二选一：`command` 要命令与退出码，`operation` 要观察记录。
 RESULT_KEYS = ("id", "result", "method", "command", "exit_code", "observation", "evidence")
 METHODS = ("command", "operation")
-DISPATCH_KEYS = ("run_id", "worktree", "dispatched_at")
+DISPATCH_KEYS = ("run_id", "dispatched_at")
 # 处置决定还带哪些键：`改` 要修复证据，`舍弃` 要误报三件套，`讨论`/`仅记录` 要理由。
 FINDING_KEYS = (
     "id", "location", "cause", "impact", "severity", "suggestion", "disposition", "resolved",
@@ -603,31 +602,26 @@ def validate_roles(records: dict[str, Any], dispatch: dict[str, Any], parent: st
         if role in actors and actors[role] == parent:
             raise Refused("role-conflict", f"{role} 不能是父级会话：独立角色必须由父级派发")
     needed = [role for role in GRADES[grade] if role in ("B", "C")]
-    entries: dict[str, tuple[str, str, datetime]] = {}
+    entries: dict[str, tuple[str, datetime]] = {}
     for role in needed:
         entry = dispatch.get(role)
         if not isinstance(entry, dict):
-            raise Refused("missing-field", f"dispatch.{role} 缺失：派发记录 id、worktree 路径与时间都必填")
+            raise Refused("missing-field", f"dispatch.{role} 缺失：派发记录 id 与时间都必填")
         run_id = identity(entry, "run_id", f"dispatch.{role}", "dispatch-conflict")
-        worktree = identity(entry, "worktree", f"dispatch.{role}", "dispatch-conflict")
         when_raw = text_field(entry, "dispatched_at", f"dispatch.{role}", "dispatch-conflict")
-        if not Path(worktree).is_absolute():
-            raise Refused("dispatch-conflict", f"dispatch.{role}.worktree 必须是绝对路径")
         try:
             when = datetime.fromisoformat(when_raw.replace("Z", "+00:00"))
         except ValueError as exc:
             raise Refused("dispatch-conflict", f"dispatch.{role}.dispatched_at 不是 ISO 8601 时间") from exc
-        for value in (run_id, worktree, when_raw):
+        for value in (run_id, when_raw):
             if value == parent:
                 raise Refused("dispatch-conflict", f"dispatch.{role} 的字段不能是父级会话")
-        entries[role] = (run_id, os.path.normpath(worktree), when)
+        entries[role] = (run_id, when)
     if "B" in entries and "C" in entries:
         b, c = entries["B"], entries["C"]
         if b[0] == c[0]:
             raise Refused("dispatch-conflict", "B 与 C 的派发记录 id 相同")
         if b[1] == c[1]:
-            raise Refused("dispatch-conflict", "B 与 C 使用同一个 worktree")
-        if b[2] == c[2]:
             raise Refused("dispatch-conflict", "B 与 C 的派发时间相同")
 
 
@@ -895,8 +889,8 @@ TEMPLATE: dict[str, Any] = {
     "records": {"A": _record("final", "author"), "B": _record("acceptance", "verifier"), "C": _review()},
     "sources": [],
     "dispatch": {
-        "B": {"run_id": "<B 的 run id>", "worktree": "/abs/path/b", "dispatched_at": "2026-01-01T00:00:00+08:00"},
-        "C": {"run_id": "<C 的 run id>", "worktree": "/abs/path/c", "dispatched_at": "2026-01-01T00:05:00+08:00"},
+        "B": {"run_id": "<B 的 run id>", "dispatched_at": "2026-01-01T00:00:00+08:00"},
+        "C": {"run_id": "<C 的 run id>", "dispatched_at": "2026-01-01T00:05:00+08:00"},
     },
     "findings": [],
 }

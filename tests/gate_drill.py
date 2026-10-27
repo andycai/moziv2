@@ -10,9 +10,9 @@ python3 tests/gate_drill.py --json     # 只输出汇总 JSON
 ```
 
 覆盖：C0 初次通过 → C1 修复后重跑 A/B/C → 旧 receipt 在新候选上被拒 →
-C2 仍阻塞时停止并报告 → 格式错误被拒后补正 → 能力降级（minimal）→ 无槽位串行派发
-（同一 worktree 被拒）→ 判据被改写。脚本只报自己看得到的事实：是否真的派生了
-subagent 由父级回复记录，汇总里一律写 `parent-reported`。
+C2 仍阻塞时停止并报告 → 格式错误被拒后补正 → 能力降级（minimal）→ 两个角色共用
+同一次派发被拒 → 旧 receipt 带惰性 `worktree` 字段仍通过 → 判据被改写。脚本只报自己
+看得到的事实：是否真的派生了 subagent 由父级回复记录，汇总里一律写 `parent-reported`。
 """
 
 from __future__ import annotations
@@ -118,8 +118,8 @@ class Drill:
             },
             "sources": [],
             "dispatch": {
-                "B": {"run_id": "run-b-1", "worktree": "/tmp/drill/b", "dispatched_at": "2026-10-24T10:00:00+08:00"},
-                "C": {"run_id": "run-c-1", "worktree": "/tmp/drill/c", "dispatched_at": "2026-10-24T10:05:00+08:00"},
+                "B": {"run_id": "run-b-1", "dispatched_at": "2026-10-24T10:00:00+08:00"},
+                "C": {"run_id": "run-c-1", "dispatched_at": "2026-10-24T10:05:00+08:00"},
             },
             "findings": [],
         }
@@ -191,10 +191,15 @@ def main(argv: list[str] | None = None) -> int:
     blocked_env["dispatch"] = {}
     drill.run("环境阻塞按 minimal 交付", blocked_env, "PASS")
 
-    # 无槽位：B/C 串行派发可以，但两段共用同一 worktree 会被门禁拒绝。
+    # 两个角色不能共用一次派发：run id 相同即同一份记录。
     serial = drill.receipt()
-    serial["dispatch"]["C"]["worktree"] = serial["dispatch"]["B"]["worktree"]
-    drill.run("无槽位共用 worktree", serial, "!dispatch-conflict")
+    serial["dispatch"]["C"]["run_id"] = serial["dispatch"]["B"]["run_id"]
+    drill.run("共用同一派发记录", serial, "!dispatch-conflict")
+
+    # `worktree` 不再是证据字段：旧 receipt 带它也能过，新 receipt 不写它也能过。
+    legacy = drill.receipt()
+    legacy["dispatch"]["B"]["worktree"] = "/home/runner/legacy/b"
+    drill.run("旧 receipt 带惰性 worktree 字段", legacy, "PASS")
 
     # 判据放宽：载体在同一候选里换了说法就不能被旧证据授权。
     relaxed = drill.receipt()
