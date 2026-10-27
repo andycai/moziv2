@@ -63,7 +63,9 @@ class Drill:
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "init")
         self.base = git(self.repo, "rev-parse", "HEAD")
-        self.commit("feat: value", "src/app.py", "VALUE = 2\n")
+        # 候选在 __init__ 里就位：后面的 `receipt()` 与 `record()` 都读它，
+        # 靠「先 commit 再赋值」的隐式顺序会让提前构造的 receipt 抛 AttributeError。
+        self.candidate = self.commit("feat: value", "src/app.py", "VALUE = 2\n")
 
     def commit(self, message: str, relative: str, content: str) -> str:
         path = self.repo / relative

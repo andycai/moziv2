@@ -1279,15 +1279,19 @@ class ReleaseSurfaceTest(unittest.TestCase):
             with self.subTest(playbook=name):
                 lines = text.splitlines()
                 self.assertTrue(any("失败" in line and "skip: <理由>" in line for line in lines))
-                self.assertTrue(any("非作者" in line and ("复审" in line or "review" in line) for line in lines))
+                self.assertTrue(any("非作者" in line for line in lines))
+                self.assertTrue(any("默认档" in line or "定档" in line for line in lines))
                 self.assertTrue(any("复验" in line for line in lines))
-        self.assertTrue(any("非作者" in line and "review" in line for line in refactor.splitlines()))
+        self.assertTrue(any("非作者" in line for line in refactor.splitlines()))
+        self.assertTrue(any("默认档" in line or "定档" in line for line in refactor.splitlines()))
         self.assertTrue(any("重跑" in line for line in refactor.splitlines()))
 
     def test_skill_declares_tdd_and_review_gate(self) -> None:
         text = (REPO / "skills/mozi/mozi-mode/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("默认走 TDD", text)
-        self.assertIn("无独立审查者时", text)
+        # 独立性不写在「审查者」上：默认档派一个非作者，独立角色缺失时如实记缺口。
+        self.assertIn("没有独立角色时", text)
+        self.assertIn("默认档", text)
 
     def test_playbook_missing_applicability_fails(self) -> None:
         write(

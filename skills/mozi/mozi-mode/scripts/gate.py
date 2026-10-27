@@ -34,6 +34,12 @@ GRADES: dict[str, tuple[str, ...]] = {
     "review": ("A", "C"),
     "minimal": ("A",),
 }
+# 默认档由交付范围推出来，不靠自我申报：只改 `.md` 的交付默认 `minimal`，
+# 动代码的默认 `acceptance`。高于默认档随时可以（多做不算降级），
+# 低于默认档才需要 `downgrade_by`。`review` 与 `acceptance` 同级：
+# 两者都只提供一个非作者角色，只是验的东西不同。
+GRADE_RANK = {"minimal": 1, "review": 2, "acceptance": 2, "full": 3}
+DOCS_SUFFIX = ".md"
 RECORD_STAGES = {"A": "final", "B": "acceptance", "C": "review"}
 SOURCE_STAGE = "slice"
 RESULTS = ("PASS", "FAIL", "BLOCKED")
@@ -248,21 +254,40 @@ def load_receipt(source: str) -> dict[str, Any]:
 # ---- 校验 -----------------------------------------------------------------
 
 
-def validate_grading(receipt: dict[str, Any]) -> str:
-    """分级 + 授权人：`full` 不写降级人，其余级别必须写清是谁授权的。"""
+def default_grade(scope: list[str]) -> str:
+    """范围的形状决定默认档：只改文档不需要独立角色，动代码默认一个独立验收。"""
+    if scope and all(path.endswith(DOCS_SUFFIX) for path in scope):
+        return "minimal"
+    return "acceptance"
+
+
+def validate_grading(receipt: dict[str, Any], scope: list[str]) -> str:
+    """分级 + 授权人：低于默认档才写降级人，高于等于默认档就不写。
+
+    `downgrade_by` 必须与事实一致：存在就说明真的降过档。它从前只在
+    `grade != full` 时必填，于是默认档恒为 `full`——分级表在实践里不可达。
+    """
     grade = receipt["grade"]
     if not isinstance(grade, str):
         raise Refused("bad-grade", f"grade 必须是字符串，实际是 {type(grade).__name__}")
     if grade not in GRADES:
         raise Refused("bad-grade", f"grade 必须是 {'、'.join(GRADES)} 之一，实际 {grade!r}")
     text_field(receipt, "grade_reason", "receipt", "bad-grade")
+    floor = default_grade(scope)
+    downgraded = GRADE_RANK[grade] < GRADE_RANK[floor]
     downgrade_by = receipt["downgrade_by"]
-    if grade == "full":
+    if not downgraded:
         if downgrade_by not in (None, ""):
-            raise Refused("bad-grade", "grade=full 不接受 downgrade_by：没有降级就不写降级人")
+            raise Refused(
+                "bad-grade",
+                f"grade={grade} 不低于默认档 {floor}：没有降级就不写 downgrade_by",
+            )
         return grade
     if not isinstance(downgrade_by, str) or not TEXT.search(downgrade_by):
-        raise Refused("bad-grade", "grade != full 必须写明降级授权人 downgrade_by")
+        raise Refused(
+            "bad-grade",
+            f"grade={grade} 低于默认档 {floor}（交付范围含非文档改动）：必须写明降级授权人 downgrade_by",
+        )
     return grade
 
 
@@ -747,8 +772,8 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
         raise Refused("schema-unsupported", f"receipt schema 必须是 {SCHEMA}")
     parent = identity(receipt, "parent_session", "receipt", "bad-receipt")
     text_field(receipt, "task", "receipt", "bad-receipt")
-    grade = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
+    grade = validate_grading(receipt, scope)
     judgement, documented = validate_judgement(repo, receipt, candidate)
     if judgement_dirty(repo, judgement):
         raise Refused(
@@ -913,6 +938,11 @@ def schema_payload() -> dict[str, Any]:
             "reproduction": list(REPRODUCTION_KEYS),
         },
         "grades": {name: list(roles) for name, roles in GRADES.items()},
+        "default_grade": {
+            "docs": "minimal",
+            "code": "acceptance",
+            "rule": "交付范围只含 .md 时默认 minimal，其余默认 acceptance；低于默认档才写 downgrade_by",
+        },
         "enums": {
             "result": list(RESULTS),
             "severity": list(SEVERITIES),

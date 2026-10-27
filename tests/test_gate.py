@@ -101,6 +101,14 @@ class GateCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def docs_only_candidate(self) -> None:
+        """把候选换成一个只改 `.md` 的提交：默认档靠交付范围判，得让范围真的只含文档。"""
+        self.base = self.candidate  # 基线推到 src 提交，候选范围才只剩文档
+        (self.repo / "docs" / "note.md").write_text("# note\n", encoding="utf-8")
+        git(self.repo, "add", "docs/note.md")
+        git(self.repo, "commit", "-qm", "docs: note")
+        self.candidate = git(self.repo, "rev-parse", "HEAD")
+
     # ---- receipt 构造 -------------------------------------------------
 
     def result(self, criterion: str, result: str = "PASS", **extra: Any) -> dict[str, Any]:
@@ -275,8 +283,8 @@ class PassTest(GateCase):
     def test_acceptance_grade_needs_only_a_and_b(self) -> None:
         payload = self.receipt(
             grade="acceptance",
-            grade_reason="普通行为修改，风险缺口只需独立验收",
-            downgrade_by="user",
+            grade_reason="普通行为修改，缺口只需独立验收",
+            downgrade_by=None,
         )
         del payload["records"]["C"]
         del payload["dispatch"]["C"]
@@ -289,7 +297,7 @@ class PassTest(GateCase):
         payload = self.receipt(
             grade="review",
             grade_reason="结构复杂但行为面窄，只需独立审查",
-            downgrade_by="user",
+            downgrade_by=None,
         )
         del payload["records"]["B"]
         del payload["dispatch"]["B"]
@@ -395,6 +403,60 @@ class ReceiptShapeTest(GateCase):
 
     def test_non_full_grade_without_authorizer_is_rejected(self) -> None:
         self.assert_reason(self.receipt(grade="minimal"), "bad-grade")
+
+    def test_docs_only_scope_defaults_to_minimal(self) -> None:
+        """只改 `.md` 的交付默认档是 minimal：不派独立角色也不用写授权人。"""
+        self.docs_only_candidate()
+        payload = self.receipt(
+            grade="minimal",
+            grade_reason="纯文档改动，无行为变化",
+            downgrade_by=None,
+        )
+        payload["base"] = {"sha": self.base}
+        payload["candidate"] = {"sha": self.candidate, "scope": ["docs/note.md"]}
+        for role in ("A", "B", "C"):
+            payload["records"][role]["base"] = self.base
+            payload["records"][role]["candidate"] = self.candidate
+        payload["records"] = {"A": payload["records"]["A"]}
+        payload["dispatch"] = {}
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["grade"], "minimal")
+
+    def test_docs_only_scope_still_allows_a_higher_grade(self) -> None:
+        """多做不算降级：文档交付要 `full` 也可以，但不写授权人。"""
+        self.assertEqual(self.run_gate(self.receipt())[0], 0)
+
+    def test_upgrade_with_an_authorizer_is_rejected(self) -> None:
+        """文档交付写 `downgrade_by` 是假记录：它存在就说明真的降过档。"""
+        self.docs_only_candidate()
+        payload = self.receipt(
+            grade="minimal",
+            grade_reason="纯文档改动",
+            downgrade_by="user",
+        )
+        payload["base"] = {"sha": self.base}
+        payload["candidate"] = {"sha": self.candidate, "scope": ["docs/note.md"]}
+        for role in ("A", "B", "C"):
+            payload["records"][role]["base"] = self.base
+            payload["records"][role]["candidate"] = self.candidate
+        payload["records"] = {"A": payload["records"]["A"]}
+        payload["dispatch"] = {}
+        self.assert_reason(payload, "bad-grade")
+
+    def test_code_scope_default_is_acceptance_not_full(self) -> None:
+        """动代码的默认档是 acceptance：验收有一个非作者角色就够，不必再派审查。"""
+        payload = self.receipt(
+            grade="acceptance",
+            grade_reason="普通行为修正",
+            downgrade_by=None,
+        )
+        del payload["records"]["C"]
+        del payload["dispatch"]["C"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["grade"], "acceptance")
+
 
     def test_missing_b_record_for_full_grade_is_rejected(self) -> None:
         payload = self.receipt()
@@ -1347,6 +1409,11 @@ class SchemaTest(GateCase):
         self.assertEqual(list(payload["receipt"]["dispatch"]["B"]), list(payload["keys"]["dispatch"]))
         # 模板给的是 `method=command` 这一个变体：它只应包含键表的子集，不多写键。
         self.assertLessEqual(set(records["A"]["results"][0]), set(payload["keys"]["result"]))
+
+    def test_default_grade_rule_is_published_in_schema(self) -> None:
+        payload = self.run_schema()
+        self.assertEqual(payload["default_grade"]["docs"], "minimal")
+        self.assertEqual(payload["default_grade"]["code"], "acceptance")
 
     def test_reasons_and_enums_match_the_implementation(self) -> None:
         payload = self.run_schema()
