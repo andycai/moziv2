@@ -29,7 +29,6 @@ SLICE_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BRANCH_PREFIX = "mozi-"
 WORKTREE_DIR = ".worktrees"
 CONTAINER_IGNORE = "# 由 worktree.py 建：切片 worktree 不随仓库入库\n*\n"
-CONTAINER_MARK = CONTAINER_IGNORE.splitlines()[0]
 
 
 class Refused(Exception):
@@ -174,47 +173,63 @@ def resolve_base(repo: Path, base: str) -> str:
     return out
 
 
-def ignored(repo: Path, path: Path) -> bool:
-    """目录本身可能还不存在：用子路径探测，`.worktrees/` 这类「仅目录」规则才匹配得上。"""
+def ignore_source(repo: Path, path: Path) -> str:
+    """命中忽略规则的来源文件（仓库相对路径），未命中返回空串。
+
+    目录本身可能还不存在：用子路径探测，`.worktrees/` 这类「仅目录」规则才匹配得上。
+    返回来源文件名而不是布尔值，是因为「仓库规则忽略」与「容器自己忽略」是两种事实，
+    靠内容猜（写没写某行注释）会把用户手写的容器忽略文件也归错层。
+    """
     relative = path.relative_to(repo).as_posix()
-    ok, _ = git_ok(repo, "check-ignore", "--quiet", f"{relative}/__mozi_probe__")
-    return ok
+    ok, out, _ = git_try(repo, "check-ignore", "-v", f"{relative}/__mozi_probe__")
+    if not ok or not out:
+        return ""
+    source, _, _ = out.partition(":")
+    return source
 
 
 def lands_inside(repo: Path, path: Path) -> bool:
-    """按真实落点判断：`<仓库>.worktrees` 若是指向仓库的符号链接，outside 会落进工作树。"""
-    resolved = path.parent.resolve() if not path.exists() else path.resolve()
+    """按真实落点判断：`<仓库>.worktrees` 若是指向仓库的符号链接，outside 会落进工作树。
+
+    解析不出真实落点（符号链接成环、权限不足）时按「落在里面」处理：宁可拒绝，不留挂。
+    """
+    try:
+        resolved = path.parent.resolve() if not path.exists() else path.resolve()
+    except (OSError, RuntimeError):
+        return True
     return resolved == repo or repo in resolved.parents
-
-
-def container_ignores_itself(container: Path) -> bool:
-    """容器里的忽略文件是不是本工具写的：用来区分忽略来自仓库规则还是容器自己。"""
-    gitignore = container / ".gitignore"
-    return gitignore.is_file() and CONTAINER_MARK in gitignore.read_text(encoding="utf-8", errors="replace")
 
 
 def prepare_container(repo: Path) -> str:
     """备好树内容器 `<仓库>/.worktrees/`，返回忽略来自哪一层（`repository` / `container`）。
 
     容器缺目录就建；仓库没忽略它时由容器自己忽略自己，而不是替用户改入库的 `.gitignore`。
-    容器若被符号链接到仓库外，写进去的 worktree 会落在别人目录里却仍自称 inside，直接拒绝。
+    容器是符号链接就拒绝：`audit` 的 `managed` 按字面父目录判定，穿链接的容器会让切片
+    永远不可回收；这也顺带堵住写进仓库外目录却自称 inside 的路。
     """
     container = repo / WORKTREE_DIR
-    if (container.is_symlink() or container.exists()) and (
-        not container.is_dir() or not lands_inside(repo, container)
-    ):
+    if container.is_symlink():
         raise Refused(
             "location-not-ignored",
-            f"{WORKTREE_DIR}/ 的真实落点不在仓库内（{container}）：换成仓库内的普通目录再建切片",
+            f"{WORKTREE_DIR}/ 是符号链接：容器必须是仓库里的普通目录，改用普通目录或 --location outside",
         )
-    by_repository = ignored(repo, container) and not container_ignores_itself(container)
+    if container.exists() and not container.is_dir():
+        raise Refused(
+            "location-not-ignored",
+            f"{WORKTREE_DIR} 已被同名文件占用：先挪走它，名称是这个工具与清理判定共用的",
+        )
     container.mkdir(parents=True, exist_ok=True)
-    if by_repository:
-        return "repository"
+    source = ignore_source(repo, container)
+    if source:
+        return "container" if source == f"{WORKTREE_DIR}/.gitignore" else "repository"
     gitignore = container / ".gitignore"
-    if not container_ignores_itself(container):
-        gitignore.write_text(CONTAINER_IGNORE, encoding="utf-8")
-    if not ignored(repo, container):
+    if gitignore.exists():
+        raise Refused(
+            "location-not-ignored",
+            f"{gitignore} 已存在但没忽略整个 {WORKTREE_DIR}/：给它补一条 `*`，或挪走让工具自己写（不覆盖既有文件）",
+        )
+    gitignore.write_text(CONTAINER_IGNORE, encoding="utf-8")
+    if not ignore_source(repo, container):
         raise Refused(
             "location-not-ignored",
             f"{WORKTREE_DIR}/ 无法被 Git 忽略：检查仓库 .gitignore 里的否定规则",

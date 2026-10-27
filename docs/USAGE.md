@@ -866,7 +866,7 @@ $ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --ve
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建，仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略（`ignored_by` 说明忽略来自 `repository` 还是 `container`），不替你改入库的 `.gitignore`；`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略（`ignored_by` 说明忽略来自 `repository` 还是 `container`：按 `git check-ignore -v` 报的来源文件判，不靠内容猜），不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件却未覆盖整个容器时工具拒绝而不是覆写。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
 
 ## 8 自检与 CI
 
@@ -914,7 +914,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
 | `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
-| `worktree.py` 返回 `location-not-ignored` | `.worktrees/` 容器被符号链接到仓库外，或仓库规则否定了容器的忽略文件 | 把 `.worktrees/` 恢复成仓库内的普通目录；检查 `.gitignore` 里与之冲突的否定规则 |
+| `worktree.py` 返回 `location-not-ignored` | `.worktrees/` 是符号链接或被同名文件占用；容器里已有不覆盖全库的 `.gitignore`；仓库规则否定了容器的忽略 | 把 `.worktrees/` 换成仓库内的普通目录；给已有的 `.worktrees/.gitignore` 补一条 `*` 或挪走它；检查 `.gitignore` 里与之冲突的否定规则 |
 
 ## 10 速查表
 

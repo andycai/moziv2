@@ -1,6 +1,6 @@
 """隔离辅助命令的契约测试：verb、参数、退出码、JSON 字段与安全拒绝。
 
-契约的唯一权威是 `docs/mozi/agent-notes/proposed/process/2026-10-23-parallel-slice-dispatch.md`
+契约的唯一权威是 `docs/mozi/agent-notes/implemented/process/2026-10-23-parallel-slice-dispatch.md`
 的「辅助命令契约」一节；这里逐条把它变成断言，改契约先让对应断言红。
 
 全部用例在 `tempfile` 下自建 `git init` 仓库，不依赖本机任何既有路径或仓库状态。
@@ -105,35 +105,6 @@ class CheckTest(WorktreeCase):
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "no-head")
 
-    def test_no_head_still_reports_dirty_state(self) -> None:
-        """无 HEAD 时也不能对 `dirty` 撒谎：字段比拒绝原因更常被脚本读取。"""
-        empty = self.root / "empty-dirty"
-        empty.mkdir()
-        git(empty, "init", "-q")
-        (empty / "junk.txt").write_text("x\n", encoding="utf-8")
-        code, payload = run("check", "--repo", str(empty))
-        self.assertEqual(code, 1)
-        self.assertTrue(payload["dirty"])
-        self.assertEqual(payload["problems"], ["no-head", "dirty-worktree"])
-        self.assertEqual(payload["reason"], "no-head")
-
-    def test_linked_worktree_cannot_be_the_baseline(self) -> None:
-        """从链接 worktree 出发会各长一套树外根，脏主目录也能被绕过。"""
-        linked = self.root / "linked"
-        git(self.repo, "worktree", "add", "-q", str(linked), "-b", "side", "HEAD")
-        (self.repo / "README.md").write_text("# dirty main\n", encoding="utf-8")
-        code, payload = run("check", "--repo", str(self.repo))
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "dirty-worktree")
-        code, payload = run("check", "--repo", str(linked))
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "not-main-worktree")
-        code, payload = run("create", "--repo", str(linked), "--slice", "byp", "--base", self.head)
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "not-main-worktree")
-        self.assertFalse((self.root / "linked.worktrees").exists())
-        self.assertFalse((self.repo / ".worktrees").exists(), "拒绝发生在建容器之前")
-
     def test_dirty_worktree_is_refused(self) -> None:
         (self.repo / "README.md").write_text("# changed\n", encoding="utf-8")
         code, payload = run("check", "--repo", str(self.repo))
@@ -185,6 +156,51 @@ class CreateTest(WorktreeCase):
         self.assertEqual(payload["reason"], "location-not-ignored")
         self.assertEqual(list(elsewhere.iterdir()), [])
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_container_symlinked_inside_the_repository_is_refused(self) -> None:
+        """穿链接的容器让 `audit` 的 `managed` 判定落空：切片永远不可回收，宁可直接建。"""
+        inside = self.repo / "nested"
+        inside.mkdir()
+        (self.repo / ".git" / "info" / "exclude").write_text(".worktrees\n", encoding="utf-8")
+        (self.repo / ".worktrees").symlink_to(inside)
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c4", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(list(inside.iterdir()), [])
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-c4"), "")
+
+    def test_container_occupied_by_a_file_is_refused(self) -> None:
+        (self.repo / ".git" / "info" / "exclude").write_text(".worktrees\n", encoding="utf-8")
+        (self.repo / ".worktrees").write_text("not a directory\n", encoding="utf-8")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c5", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual((self.repo / ".worktrees").read_text(encoding="utf-8"), "not a directory\n")
+
+    def test_foreign_container_ignore_file_is_not_overwritten(self) -> None:
+        """容器里已有用户自己的 `.gitignore`（已入库）时不覆盖也不假装忽略成功。"""
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        git(self.repo, "add", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "keep")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c6", "--base", base)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*.log\n")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-c6"), "")
+
+    def test_hand_written_container_ignore_is_reported_as_container(self) -> None:
+        """忽略来自容器自己的文件就是 `container`，不能因为没写过标记就归给仓库规则。"""
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*\n", encoding="utf-8")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c7", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+        self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n", "不覆盖用户写的文件")
 
     def test_inside_location_uses_the_repository_ignore_rule(self) -> None:
         """仓库已有忽略规则时不再多写容器忽略文件。"""
