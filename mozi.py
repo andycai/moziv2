@@ -725,6 +725,14 @@ def remove_entry(path: Path) -> bool:
     return True
 
 
+def same_file(left: Path, right: Path) -> bool:
+    """源与目标是不是同一份文件（把墨子发布给墨子自己时会这样）。"""
+    try:
+        return left.exists() and right.exists() and os.path.samefile(left, right)
+    except OSError:
+        return False
+
+
 def file_state(source: Path, dest: Path) -> str:
     """比较单个文件的四种状态。"""
     if not dest.exists():
@@ -1468,6 +1476,12 @@ def sync_knowledge(
         failed += 0 if ok else 1
     for rel in seeded_files:
         source, dest = ROOT / rel, project / rel
+        if same_file(source, dest):
+            # 把墨子发布给墨子自己：目标上的「副本」就是模板本身，含 seed:cut 块。
+            # 拿它跟剪裁后的文本比，必然报「上游模板已变」——那是假警报，不是漂移。
+            print(f"skip: {dest}（源与目标同一份：自发布，seeded 不适用）")
+            skipped += 1
+            continue
         state = seeded_state(dest)
         if state == "missing":
             ok = copy_entry(source, dest, dry_run, seeds[rel])

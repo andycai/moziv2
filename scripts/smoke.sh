@@ -199,6 +199,13 @@ want 0 "publish 建基线" $MOZI publish -t "$K" --profile core
 want 0 "幂等再发布" $MOZI publish -t "$K" --profile core
 hasre "摘要含 seeded 保留" "^拷贝: 0 项，跳过 8 项，seeded 保留 8 项"
 
+echo "== 13c. 自发布（源与目标是同一份）不报假 stale"
+# 用本仓库自己当目标：seeded 条目的「目标副本」就是模板本身，含 seed:cut 块，
+# 拿它跟剪裁后的文本比会恒报「上游模板已变」
+want 0 "publish -t . --harness .agents --dry-run" $MOZI publish -t "$ROOT" --harness .agents --profile all --dry-run
+hasre "seeded 报 skip 而不是 stale" "skip: .*（源与目标同一份：自发布，seeded 不适用）"
+if printf '%s' "$OUT" | grep -qF "stale:"; then bad "自发布没有 stale 假警报" "出现了 stale:"; else ok "自发布没有 stale 假警报"; fi
+
 echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
 F="$TMP/fail"
 mkdir -p "$F"
