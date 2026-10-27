@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # mozi-mode
 
-轻量级 agent 工作流：把任务路由到对应 playbook，将步骤原文复制进待办清单，在证据纪律下执行。开发类任务默认走“失败证据 → 最小改动 → 同一命令复验 → 派发独立验收与审查 → 证据门禁”的闭环；合同见 [GATES.md](./GATES.md)。
+轻量级 agent 工作流：把任务路由到对应 playbook，将步骤原文复制进待办清单，在证据纪律下执行。开发类任务默认走“失败证据 → 最小改动 → 同一命令复验 → 派发独立验收与审查 → 报告证据”的闭环；合同见 [GATES.md](./GATES.md)。
 
 如果项目根目录存在 `docs/mozi/local/LESSONS.md`，先读它。里面是这个项目从过去的错误中学到的一行式规则，效力高于你的默认习惯。
 
@@ -59,7 +59,7 @@ disable-model-invocation: true
 ## 收尾
 
 1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后不 push，收尾汇总给出提交号与「未纳入」的改动。
-2. **过证据门禁**：交付类按 [GATES.md](./GATES.md) 走完四段并跑 `scripts/gate.py`；报告带候选 SHA、各段结果、finding 处置与缺口。
+2. **报告证据**：交付类按 [GATES.md](./GATES.md) 走完四段；回复里带候选 SHA、各段结果、finding 处置与缺口。
 3. **清理 worktree**：建过 worktree 才适用；命令与顺序见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期。`git worktree remove` 会静默删掉切片里的被忽略文件，先 `status --ignored` 归档；未验收、未合入、脏目录或要保留的现场不删。
 4. **结论带标签**：按原则 3 的三种等级标注，别把推断写成实测。
 
