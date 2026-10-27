@@ -38,7 +38,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
 
-`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的六份文件），`status` 只比存在性。seeded 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy` 发布时剪掉；标记不配对时 `copy` 报错，不写入半份。
+`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的六份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
 
 `directories` 列出发布后目标上必须存在的目录，当前只有 `.mozi/handoff`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 

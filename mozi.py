@@ -480,7 +480,7 @@ def build_stamp(
     head, dirty = source_head()
     managed: dict[str, str] = {}
     for rel in expand_all(manifest.managed):
-        digest = published_sha(ROOT / rel)
+        digest = published_sha(ROOT / rel, rel)
         if digest:
             managed[rel.as_posix()] = digest
     seeded: dict[str, str] = {}
@@ -1027,38 +1027,40 @@ def report(
     return 0
 
 
-def published_text(source: Path) -> str:
+def published_text(source: Path, rel: Path | None = None) -> str:
     """发布给目标的文本：`managed` 与 `seeded` 一样按 `seed:cut` 剪裁。
 
     标记的意思就是「这段不发给目标」，与条目归谁所有无关。`docs/mozi/AGENTS.md` 是
     managed（上游所有、随发布覆盖），但它的「自检」一节带着只在墨子仓库成立的维护命令；
     不剪，目标项目就会拿到一份教它跑上游命令的文档，而上游删掉那些命令后也没人看得见。
     """
-    return seed_text(source, source.name)
+    return seed_text(source, (rel or Path(source.name)).as_posix())
 
 
-def published_sha(source: Path) -> str | None:
+def published_sha(source: Path, rel: Path | None = None) -> str | None:
     """「应发布的文本」的指纹：戳与 `status` 都拿它比，才与磁盘上的真实字节对得上。"""
     try:
-        return sha256(published_text(source).encode("utf-8"))
+        return sha256(published_text(source, rel).encode("utf-8"))
     except OSError:
         return None
 
 
-def published_state(source: Path, dest: Path) -> str:
+def published_state(source: Path, dest: Path, rel: Path | None = None) -> str:
     """目标与「应发布的文本」比对：剪裁之后，源字节不再等于目标字节。"""
     if not dest.exists():
         return "missing"
     if dest.is_symlink() or not dest.is_file():
         return "foreign"
+    # 先解析一次：自发布时源即目标，下面的短路会让标记配对检查失效，而那份源文件
+    # 正是所有人看的模板——标记不配对必须在上游自己的树上也报出来。
+    want = published_text(source, rel)
     if dest.resolve() == source.resolve():
         # 把墨子发布给墨子自己：目标就是源，剪裁会删掉源里的 seed:cut 块
         return "same"
-    want = published_text(source)
     return "same" if dest.read_text(encoding="utf-8", errors="ignore") == want else "differs"
 
 
-def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
+def managed_state(source: Path, dest: Path, recorded: str | None, rel: Path | None = None) -> str:
     """managed 条目的三方比对：目标当前内容 / 戳里记的上游内容 / 当前源内容。
 
     没有戳时只能比两方（same/differs），这是 v1 的行为；有戳才能把「目标改过」
@@ -1068,10 +1070,12 @@ def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
         return "missing"
     if dest.is_symlink() or not dest.is_file():
         return "foreign"
+    current = file_sha(dest) or ""
+    # 短路前先算上游指纹：自发布时源即目标，short-circuit 会让标记配对检查在
+    # 上游自己的树上失效，而那份文件正是所有人看的模板。
+    upstream = published_sha(source, rel) or ""
     if dest.resolve() == source.resolve():
         return "same"  # 自发布：目标即源，不能按剪裁后的文本判「上游前进过」
-    current = file_sha(dest) or ""
-    upstream = published_sha(source) or ""
     if current == upstream:
         return "same"
     if recorded and current == recorded:
@@ -1149,7 +1153,7 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         dead.extend(f"{message}（{key}）" for message in dead_sibling_links(roots.skills, sources))
     knowledge: list[dict[str, str]] = []
     for rel in expand_all(manifest.managed):
-        state = managed_state(ROOT / rel, project / rel, recorded.get(rel.as_posix()))
+        state = managed_state(ROOT / rel, project / rel, recorded.get(rel.as_posix()), rel)
         bump(state)
         knowledge.append({"path": rel.as_posix(), "state": state, "ownership": "managed"})
     # seeded 归目标项目：内容不判漂移，但「上游模板已变」要能看见——它只由戳算得出，
@@ -1202,10 +1206,18 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
     knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES] + directory_drift
     if knowledge_drift:
         detail = f"（{listing(knowledge_drift)}）"
-        actions.append(
-            f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
-            "要保留本地改动先手工合并或加 --managed=preserve-local"
-        )
+        # 建议按状态分：upstream-newer 的文件还是我们发的原件，publish 直接覆盖就好，
+        # 把它们也归进「要保留本地改动先合并」会让人白白翻一遍 diff。
+        fresh = [row["path"] for row in knowledge if row["state"] == "upstream-newer"]
+        local = [path for path in knowledge_drift if path not in fresh]
+        if fresh and not local:
+            actions.append(f"python3 mozi.py publish -t {project}{detail}：目标还是我们发的原件，直接覆盖")
+        else:
+            suffix = "；其中 upstream-newer 的无需合并" if fresh else ""
+            actions.append(
+                f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
+                f"要保留本地改动先手工合并或加 --managed=preserve-local{suffix}"
+            )
     if stale:
         actions.append(
             f"seeded 模板已变：{listing(stale)}；目标副本归你所有，需要时用 --seeded=overwrite 重装"
@@ -1601,8 +1613,9 @@ def cmd_unlink(args: argparse.Namespace) -> int:
 
 
 def seed_text(source: Path, rel: str) -> str:
-    """seeded 条目发给目标项目的文本：剪掉 seed:cut 标记块，只留说明性文字。
+    """条目发给目标项目的文本：剪掉 seed:cut 标记块，只留说明性文字。
 
+    对 `managed` 与 `seeded` 一视同仁：标记说的是「这段不发给目标」，与条目归谁所有无关。
     标记块里是上游自己的具体条目（教训、稳定事实、用户偏好）与只在墨子仓库成立的命令；
     目标项目拿到同一份模板但不该继承这些内容，也不该靠每次手改去清。标记不配对时报错，
     因为静默剪多了和静默没剪一样难发现。
@@ -1656,7 +1669,8 @@ def copy_entry(
 ) -> bool:
     """把一份源文件写到目标；写失败时回报而不是让异常冒出去。
 
-    `text` 给出时写入这段文本而不是源文件的字节：seeded 条目要先剪掉上游专有片段。
+    `text` 给出时写入这段文本而不是源文件的字节：`managed` 与 `seeded` 条目都要先剪掉
+    上游专有片段（`seed:cut`）。
     `replacing` 表示目标已有旧内容：打印 `overwrite:` 而不是 `copy:`，让覆盖在输出里可见。
     """
     verb = "overwrite" if replacing else "copy"
@@ -1708,7 +1722,24 @@ def sync_knowledge(
     """把知识层同步进 project：建 `directories`、升级 managed、只写一次 seeded。"""
     managed_files = expand_all(manifest.managed)
     seeded_files = expand_all(manifest.seeded)
-    seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
+    # 所有发布文本在**任何写入之前**算完：标记不配对时若等到写 managed 那一刻才抛出，
+    # 目标会留下一个建好的目录与几份新文件，也是半发布。
+    try:
+        texts = {rel: published_text(ROOT / rel, rel) for rel in managed_files}
+        seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return {
+            "conflicts": [],
+            "actioned": 0,
+            "skipped": 0,
+            "kept": 0,
+            "kept_managed": 0,
+            "created": 0,
+            "replaced": 0,
+            "stale": 0,
+            "failed": 1,
+        }
     conflicts: list[str] = []
     actioned = skipped = kept = kept_managed = created = 0
     replaced = stale = failed = 0
@@ -1739,7 +1770,7 @@ def sync_knowledge(
             failed += 1
     for rel in managed_files:
         source, dest = ROOT / rel, project / rel
-        state = published_state(source, dest)
+        state = published_state(source, dest, rel)
         if state == "same":
             skipped += 1
             continue
@@ -1753,7 +1784,7 @@ def sync_knowledge(
                 kept_managed += 1
                 continue
         # 有 seed:cut 时只能写剪裁后的文本：直接 copy2 会把块一起发过去
-        wanted = published_text(source)
+        wanted = texts[rel]
         text = None if wanted == source.read_text(encoding="utf-8") else wanted
         ok = copy_entry(source, dest, dry_run, text=text, replacing=existing)
         actioned += ok
