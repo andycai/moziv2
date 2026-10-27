@@ -263,6 +263,40 @@ printf '\n本地改动\n' >>"$S1/docs/mozi/AGENTS.md"
 want 1 "schema 1 仍能判 local-modified" $MOZI status -t "$S1"
 hasre "schema 1 报 local-modified" "^local-modified +docs/mozi/AGENTS\\.md"
 
+echo "== 13f. 槽的推定与绑定不越界（C 的 4 条 P1/P2）"
+# F1: 只接过 .claude 的目标，不带 --harness 不能凭空在 .agents 建第二套
+C1="$TMP/claudeonly"
+mkdir -p "$C1"
+want 0 "publish --harness .claude" $MOZI publish -t "$C1" --harness .claude --profile core
+want 0 "不带 --harness 再发布" $MOZI publish -t "$C1" --profile core
+hasre "推定到戳里最近的那一槽" "^roots: .*harness=.*\\.claude"
+if [ -e "$C1/.agents" ]; then bad "没凭空建 .agents" "$C1/.agents 被建出来了"; else ok "没凭空建 .agents"; fi
+# F2: 用户自己的 .claude/skills 不算墨子的槽
+C2="$TMP/usercalude"
+mkdir -p "$C2/.claude/skills/mytool"
+: >"$C2/.claude/skills/mytool/SKILL.md"
+want 1 "status 在用户 .claude/skills 上只报缺知识" $MOZI status -t "$C2"
+hasre "不把用户目录当槽" "^roots: .*harness=.*\\.agents"
+if [ -L "$C2/.claude/skills/mozi-mode" ]; then bad "没往用户 harness 塞技能"; else ok "没往用户 harness 塞技能"; fi
+# F3: 两槽 profile 不同时，顶层 profile 稳定取最近那槽（不随哈希漂）
+C3="$TMP/mixedprofile"
+mkdir -p "$C3"
+want 0 "publish .agents core" $MOZI publish -t "$C3" --harness .agents --profile core
+want 0 "publish .claude engineering" $MOZI publish -t "$C3" --harness .claude --profile engineering
+want 0 "status 混合 profile" $MOZI status -t "$C3"
+first=$(printf '%s' "$OUT" | grep -m1 '^profile:')
+want 0 "再判一次" $MOZI status -t "$C3"
+second=$(printf '%s' "$OUT" | grep -m1 '^profile:')
+if [ "$first" = "$second" ] && printf '%s' "$first" | grep -q "engineering"; then
+    ok "顶层 profile 稳定且取最近槽"
+else bad "顶层 profile 稳定且取最近槽" "$first vs $second"; fi
+# F4: --harness 不许指到项目根之外（槽键会写进目标仓库的戳）
+C4="$TMP/outside"
+mkdir -p "$C4/proj"
+want 2 "--harness ../shared 报用法错误" $MOZI publish -t "$C4/proj" --harness ../shared --profile core
+has "理由写明必须在项目根之内" "必须在项目根之内"
+want 0 "项目内的 --harness 仍可用" $MOZI publish -t "$C4/proj" --harness .claude --profile core
+
 echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
 F="$TMP/fail"
 mkdir -p "$F"

@@ -409,7 +409,7 @@ def normalize_stamp(data: dict) -> dict:
     upgraded["harnesses"] = {
         harness: {"profile": data.get("profile") or "", "skills": data.get("skills") or {}}
     }
-    upgraded["roots"] = {"project": roots.get("project") or "."}
+    upgraded["roots"] = {"project": roots.get("project") or ".", "harness": harness}
     upgraded.pop("profile", None)
     upgraded.pop("skills", None)
     return upgraded
@@ -504,7 +504,10 @@ def build_stamp(
         "source": str(ROOT),
         "source_head": head or "",
         "source_dirty": dirty,
-        "roots": {"project": "."},
+        # 记下「最近一次发布的槽」，供 resolve_roots 下一趟推定：不记的话，一个只接过
+        # `.claude` 的项目跑不带 --harness 的 publish 会凭空在 `.agents` 建第二套链接，
+        # 而 status 两槽都判绿——发错地方且门禁全绿。
+        "roots": {"project": ".", "harness": harness_key(roots)},
         "managed": managed,
         "seeded": seeded,
         "harnesses": harnesses,
@@ -615,7 +618,12 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
     harness_arg = getattr(args, "harness", None)
     if harness_arg:
         # `--project` 换的是知识根；技能根仍由 -t 指的那一层决定，别让 -t 静默失效
-        return Roots(project, (target / harness_arg).resolve(), "--harness")
+        candidate = (target / harness_arg).resolve()
+        if candidate != project and not candidate.is_relative_to(project):
+            # 槽键会写进目标仓库的 .mozi/publish.json：`../shared` 换台机器就指向别处，
+            # status 会去判一个不存在的目录并全报 missing。宁可现在报用法错误。
+            raise ValueError(f"--harness 必须在项目根之内：{candidate} 不在 {project} 下")
+        return Roots(project, candidate, "--harness")
     if explicit_project is not None and target != project:
         # 两个根被显式分开：-t 就是技能根，不再推定
         return Roots(project, target, "--project 与 -t 分开")
@@ -628,7 +636,22 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
     return Roots(project, project / ".agents", "默认 .agents")
 
 
-def resolve_harnesses(args: argparse.Namespace) -> list[Roots]:
+def is_ours(skills_dir: Path, sources: dict[str, Path]) -> bool:
+    """这个 skills 目录里是否至少有一条指向本 checkout 的技能链接。
+
+    用户自己的 `.claude/skills/mytool` 不能被当成墨子的槽：那会让 status 报一堆
+    missing 并建议 publish，照做就会往用户的 harness 目录里塞墨子的技能。
+    """
+    for rel in sources.values():
+        state = skill_entry_state(SKILLS_DIR / rel, skills_dir / rel.name)
+        if state in ("same", "checkout-mismatch"):
+            return True
+    return False
+
+
+def resolve_harnesses(
+    args: argparse.Namespace, sources: dict[str, Path] | None = None
+) -> list[Roots]:
     """定出这次要判的 harness：显式给一个，或把戳里记的全判一遍。
 
     「不带 `--harness` 就只判一个」是这次要消灭的行为：项目同时接 `.agents` 与
@@ -646,11 +669,18 @@ def resolve_harnesses(args: argparse.Namespace) -> list[Roots]:
     if not keys:
         return [primary]
     harnesses = [Roots(primary.project, (primary.project / key).resolve(), "版本戳记录") for key in keys]
-    # 兜底扫一遍两个常见 harness 目录：刚接进来、还没发布过的那个也该被判
+    # 兜底扫一遍两个常见 harness 目录：刚接进来、还没发布过的那个也该被判。
+    # 只认「里面确实有本 checkout 的技能链接」的目录——用户自己的 .agents/.claude
+    # 不算墨子的槽，否则 status 会把它们判成漂移并建议去发布。
     for name in HARNESS_DIRS:
         candidate = (primary.project / name).resolve()
-        if (candidate / "skills").is_dir() and all(candidate != roots.harness for roots in harnesses):
-            harnesses.append(Roots(primary.project, candidate, "目录存在但未记进版本戳"))
+        if not (candidate / "skills").is_dir():
+            continue
+        if any(candidate == roots.harness for roots in harnesses):
+            continue
+        if sources is not None and not is_ours(candidate / "skills", sources):
+            continue
+        harnesses.append(Roots(primary.project, candidate, "目录存在但未记进版本戳"))
     return harnesses
 
 
@@ -976,6 +1006,9 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
     recorded_harnesses = (stamp.get("harnesses") or {}) if stamp else {}
     profiles: dict[str, str] = {}
     counts: dict[str, int] = {}
+    # 顶层 profile 是汇总值，取「最近发布的那一槽」：从无序集合里任取一个，
+    # 两槽 profile 不同时输出会随哈希种子变，读的人以为状态在抖
+    recent = ((stamp or {}).get("roots") or {}).get("harness") or harness_key(harnesses[0])
     for state in DRIFT_STATES + ("same",):
         counts[state] = 0
 
@@ -1093,7 +1126,7 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         actions.append("修好 manifest.json 的 profiles 定义与 skills/ 源技能树")
     drift = any(counts[state] for state in DRIFT_STATES) or bool(directory_drift)
     ok = not (drift or undeclared or dead or manifest_problems or source_problems)
-    distinct = set(profiles.values())
+    all_profiles = sorted(set(profiles.values()))
     return {
         "target": str(project),
         "roots": {
@@ -1114,7 +1147,7 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         ],
         "schema": manifest.schema,
         "version": manifest.version,
-        "profile": distinct.pop() if len(distinct) == 1 else "mixed",
+        "profile": profiles.get(recent, "mixed" if all_profiles else ""),
         "ok": ok,
         "exit_code": 0 if ok else 1,
         "counts": counts,
@@ -1149,7 +1182,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     try:
         sources = skill_sources()
         manifest = load_manifest()
-        harnesses = resolve_harnesses(args)
+        harnesses = resolve_harnesses(args, sources)
         payload = collect_status(harnesses, manifest, sources)
     except ValueError as exc:
         return fail(str(exc))
