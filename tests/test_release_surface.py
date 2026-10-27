@@ -934,18 +934,111 @@ RELAY_BLOCKS = {
     "5": "下一步",
     "6": "缺口",
 }
-RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (\S)", re.MULTILINE)
-# 步骤数按小节逐个判：整文件子串匹配时，删掉步骤 4 只要标题里还有那个词就通过
-RELAY_STEPS = (("## 交出方五步", 5), ("## 接收方四步门", 4))
+# 只在「## 转场包七块」的 ```text 围栏里认模板行，且编号必须与块名成对：内联五行纪律也是
+# 1–5 编号，整文件扫 `^[0-6] ` 时它会顶替模板，删掉模板 1–5 仍然全绿。
+RELAY_TEMPLATE_SECTION = "## 转场包七块"
+RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进行中|环境|下一步|缺口)\s")
+# 步骤数按小节逐个判：整文件子串匹配时，删掉步骤 4 只要标题里还有那个词就通过。
+# 顺序小节也在这里：「提交 → 写包 → 过界」一旦被写成「先过界再写包」，包就不在过界范围内。
+RELAY_STEPS = (("## 提交、写包、再过界", 3), ("## 交出方五步", 5), ("## 接收方四步门", 4))
+RELAY_ORDER_SECTION = "## 提交、写包、再过界"
 RELAY_STEP_LINE = re.compile(r"^(\d)\. ", re.MULTILINE)
 # 无技能时可复制的五行纪律：接收方拿不到本技能，这五行就是它全部的纪律
 RELAY_MINIMUM = ("判据必须可判定", "关键论断标", "先跑复验命令", "跑不了的验证", "push 到共享分支前先问")
-# 收发两侧的门
-RELAY_GATES = ("先提交", "复述", "声明缺口")
+# 收发两侧的门：包的落点与两端的门各钉一个词，其余靠小节结构判
+RELAY_GATES = ("交接 SHA", "复述", "声明缺口")
 RELAY_POINTERS = (
     "skills/mozi/mozi-mode/playbooks/handoff.md",
     "skills/mozi/mozi-mode/playbooks/session-pickup.md",
 )
+
+
+def relay_doc(
+    *,
+    drop_block: str | None = None,
+    drop_blocks: set[str] | None = None,
+    rename_block: tuple[str, str] | None = None,
+    drop_step: tuple[str, int] | None = None,
+    drop_section: str | None = None,
+    swap_order: bool = False,
+) -> str:
+    """一份合法的转场包规程；参数用来造单一变异，避免每个用例各写一份近似文档。"""
+    dropped = set(drop_blocks or ())
+    if drop_block:
+        dropped.add(drop_block)
+    blocks: list[str] = []
+    for number, name in RELAY_BLOCKS.items():
+        if number in dropped:
+            continue
+        if rename_block and rename_block[0] == number:
+            name = rename_block[1]
+        blocks.append(f"{number} {name}")
+    order = ["1. 提交切片，记下基线 SHA。", "2. 写包并提交，记下交接 SHA。", "3. 过界：推分支或导出 bundle；push 前问用户。"]
+    if swap_order:
+        order = ["1. 提交切片。", "2. 过界：推分支，push 前问用户。", "3. 写包并提交。"]
+    steps = {
+        "## 提交、写包、再过界": order,
+        "## 交出方五步": ["1. 提交。", "2. 写包。", "3. 提交包。", "4. 写复验命令。", "5. 过界并回复四样。"],
+        "## 接收方四步门": ["1. 复述。", "2. 重建。", "3. 声明缺口。", "4. 续作。"],
+    }
+    if drop_step:
+        heading, index = drop_step
+        steps[heading] = [line for position, line in enumerate(steps[heading], 1) if position != index]
+    parts = [
+        "# 转场\n",
+        "`## 提交、写包、再过界`：落成 `.mozi/handoff/<文件>.md`，交接 SHA 指含包的那次提交。\n",
+        "## 转场包七块\n",
+        "```text",
+        *blocks,
+        "```\n",
+        "块 1 引用任务简报；块 6 留空。\n",
+    ]
+    for heading, lines in steps.items():
+        if drop_section == heading:
+            continue
+        parts += [f"{heading}\n", *lines, ""]
+    parts += [
+        "## 接收方没有这套技能时\n",
+        "```text",
+        "1 判据必须可判定；没有判据先问，不猜。",
+        "2 关键论断标 实测 / 推断 / 猜测。",
+        "3 先跑复验命令再动手；已完成项不重做。",
+        "4 跑不了的验证说出来，不要用 PASS 掩盖。",
+        "5 本地提交可以，push 到共享分支前先问。",
+        "```\n",
+    ]
+    return "\n".join(parts)
+
+
+def relay_template_blocks(text: str) -> dict[str, str] | None:
+    """「## 转场包七块」一节里 ```text 围栏内的编号 → 块名；没有这一节或围栏时返回 None。"""
+    section = markdown_section(text, RELAY_TEMPLATE_SECTION)
+    if section is None:
+        return None
+    lines: list[str] = []
+    inside = False
+    for line in section:
+        if line.strip().startswith("```"):
+            inside = not inside
+            if inside:
+                continue
+        if inside:
+            lines.append(line)
+    if not lines:
+        return None
+    found: dict[str, str] = {}
+    duplicates: set[str] = set()
+    for line in lines:
+        match = RELAY_BLOCK_LINE.match(line)
+        if match is None:
+            continue
+        number, name = match.group(1), match.group(2)
+        if number in found:
+            duplicates.add(number)
+        found[number] = name
+    for number in duplicates:
+        found[number] = f"{found[number]}（重复）"
+    return found
 
 
 def relay_contract_problems(root: Path) -> list[str]:
@@ -964,12 +1057,16 @@ def relay_contract_problems(root: Path) -> list[str]:
             return [f"{RELAY_DOC} 不存在：转场仍会发生，规程必须在"]
         return []
     text = doc.read_text(encoding="utf-8")
-    found = {match.group(1) for match in RELAY_BLOCK_LINE.finditer(text)}
-    problems = [
-        f"{RELAY_DOC} 缺转场包第「{number} {name}」块：接收方会照着缺块组包"
-        for number, name in RELAY_BLOCKS.items()
-        if number not in found
-    ]
+    problems: list[str] = []
+    found = relay_template_blocks(text)
+    if found is None:
+        problems.append(f"{RELAY_DOC} 缺「{RELAY_TEMPLATE_SECTION[3:]}」里的 ```text 模板：块无处可找")
+    else:
+        problems += [
+            f"{RELAY_DOC} 模板缺第「{number} {name}」块，或块名与编号不成对"
+            for number, name in RELAY_BLOCKS.items()
+            if found.get(number) != name
+        ]
     for heading, expected in RELAY_STEPS:
         section = markdown_section(text, heading)
         if section is None:
@@ -984,6 +1081,13 @@ def relay_contract_problems(root: Path) -> list[str]:
         if item not in text
     ]
     problems += [f"{RELAY_DOC} 缺「{item}」：转场门少一侧，缺的活会静默落到接收方猜" for item in RELAY_GATES if item not in text]
+    order = markdown_section(text, RELAY_ORDER_SECTION)
+    if order is not None:
+        steps = [line for line in order if RELAY_STEP_LINE.match(line)]
+        if steps and "过界" not in steps[-1]:
+            problems.append(f"{RELAY_DOC} 的最后一步不是过界：包提交必须发生在 push/bundle 之前")
+        if "push 前问用户" not in "\n".join(order):
+            problems.append(f"{RELAY_DOC} 的过界步骤没写「push 前问用户」：push 是不可逆操作")
     if ".mozi/handoff/" not in text:
         problems.append(f"{RELAY_DOC} 没写落点 `.mozi/handoff/`：交接包会留在聊天记录里")
     if skill.is_file() and "RELAY.md" not in skill.read_text(encoding="utf-8"):
@@ -1219,28 +1323,39 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_relay_missing_block_fails(self) -> None:
         """转场包少一块，接收方就少一句该写的内容，而没人会当场失败。"""
-        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
-        write(self.root / RELAY_DOC, "# 转场\n\n0 三十秒。\n落成 `.mozi/handoff/`。\n")
-        self.assert_reports("缺转场包第「1 需求合同」块")
+        write(self.root / RELAY_DOC, relay_doc(drop_block="1"))
+        self.assert_reports("模板缺第「1 需求合同」块")
+
+    def test_relay_block_with_wrong_name_fails(self) -> None:
+        """块名与编号不成对也算缺：`4 依赖` 不是第 4 块，接收方会照错的写。"""
+        write(self.root / RELAY_DOC, relay_doc(rename_block=("4", "依赖")))
+        self.assert_reports("模板缺第「4 环境」块")
 
     def test_relay_block_mentioned_in_prose_does_not_count(self) -> None:
-        """散文里提一句「4 环境」不算写了第 4 块：模板按行首编号定位。"""
-        body = "".join(f"{number} {name}\n" for number, name in RELAY_BLOCKS.items() if number != "4")
-        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
-        write(self.root / RELAY_DOC, "# 转场\n\n" + body + "交付方的 4 环境差别很大。\n落成 `.mozi/handoff/`。\n")
-        self.assert_reports("缺转场包第「4 环境」块")
+        """散文里提一句「4 环境」不算写了第 4 块，内联五行的 1–5 也不算：模板只认围栏内。"""
+        doc = relay_doc(drop_block="4") + "\n交付方的 4 环境差别很大。\n"
+        write(self.root / RELAY_DOC, doc)
+        self.assert_reports("模板缺第「4 环境」块")
+
+    def test_relay_inline_discipline_cannot_impersonate_template(self) -> None:
+        """内联五行纪律也是 1–5 编号：删掉模板 1–5 时，整文件扫编号会静默通过。"""
+        write(self.root / RELAY_DOC, relay_doc(drop_blocks={"1", "2", "3", "4", "5"}))
+        self.assert_reports("模板缺第「1 需求合同」块")
 
     def test_relay_step_count_fails(self) -> None:
         """删掉五步里的一步，整文件子串匹配发现不了；按小节数步骤才行。"""
-        body = "\n".join(f"{number} {name}" for number, name in RELAY_BLOCKS.items())
-        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [RELAY](./RELAY.md)。\n")
-        write(
-            self.root / RELAY_DOC,
-            "# 转场\n\n" + body + "\n\n## 交出方五步\n\n1. 提交。\n2. 过界。\n3. 写包。\n"
-            "## 接收方四步门\n\n1. 复述。\n2. 重建。\n3. 声明缺口。\n4. 续作。\n"
-            "落成 `.mozi/handoff/`。\n",
-        )
-        self.assert_reports("「交出方五步」有 3 步，应为 5")
+        write(self.root / RELAY_DOC, relay_doc(drop_step=("## 交出方五步", 2)))
+        self.assert_reports("「交出方五步」有 4 步，应为 5")
+
+    def test_relay_order_inverted_fails(self) -> None:
+        """把过界写在最后一步之前，包就不在 push/bundle 的范围里。"""
+        write(self.root / RELAY_DOC, relay_doc(swap_order=True))
+        self.assert_reports("最后一步不是过界")
+
+    def test_relay_order_section_missing_fails(self) -> None:
+        """整节删掉时，`先提交` 之类的话还在别处出现，子串匹配发现不了。"""
+        write(self.root / RELAY_DOC, relay_doc(drop_section=RELAY_ORDER_SECTION))
+        self.assert_reports("缺「提交、写包、再过界」一节")
 
     def test_relay_deleted_without_pointers_fails(self) -> None:
         """整份规程连指针一起删：只看 SKILL 的引用就静默放行，转场照旧有损。"""
