@@ -3,6 +3,7 @@
 Status: implemented
 
 > 取代：[界定 v2 的边界——只吸收机制，不吸收体量](../architecture/2026-10-20-v2-scope.md) — 部分取代：并行编排从「明确不做」改为受两道准入约束的默认执行方式，「只吸收机制、不吸收体量」与 40 行预算仍然有效；多层协调、远端 PR 与长时自主仍不做
+> 被取代：[隔离回到 git 原生命令，不再包一层辅助脚本](../simplification/2026-10-27-worktree-back-to-git.md) — 部分取代：`scripts/worktree.py` 的五 verb 契约、拒绝原因闭集与 `ignored_by` 分类删除，隔离改由四条 git 命令承担；两道准入、七项 brief、状态机与串行集成仍有效
 > 被取代：[交付前增加独立验收、独立审查与机械证据门禁](./2026-10-24-independent-acceptance-gates.md) — 部分取代：验收阶段「父级统一执行非作者审查」改为父级派发 B/C，清理前的验收改为证据门禁判定；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
 
 ## 问题
@@ -19,7 +20,7 @@ mozi-mode 在「子 agent」一节允许把独立切片委托出去，但没有�
 
 ## 决策
 
-并行是执行方式，不是新任务类型：任务路由不变（仍是 feature / refactor 等），拆片之后必须过两道检查并留下判定记录，环境允许就真的派发，不允许就显式降级。规程落地在技能根目录的按需加载文件 `PARALLEL.md`（与 `REFERENCE.md` 同层，不进 `playbooks/`），隔离交给可复跑的 `scripts/worktree.py`。
+并行是执行方式，不是新任务类型：任务路由不变（仍是 feature / refactor 等），拆片之后必须过两道检查并留下判定记录，环境允许就真的派发，不允许就显式降级。规程落地在技能根目录的按需加载文件 `PARALLEL.md`（与 `REFERENCE.md` 同层，不进 `playbooks/`），隔离交给四条 git 原生命令（辅助脚本已于 2026-10-27 删除，见[被取代记录](../simplification/2026-10-27-worktree-back-to-git.md)）。
 
 ### 需求与执行信息分层
 
@@ -62,37 +63,23 @@ worktree 路径、分支、基线 SHA、agent ID、交回提交与状态只在�
 
 父级串行创建 worktree 与分支（默认树内容器 `<仓库根>/.worktrees/<切片ID>`，容器不存在就建；树外同级 `<仓库名>.worktrees/<切片ID>` 用 `--location outside` 选。两者都禁止覆盖既有目录）。环境准备成本进准入：需要网络安装或单次准备预计超过 5 分钟（被忽略的依赖目录）的切片不并行。worker 只在自己 worktree 内读写、精确暂存、逐片本地提交并回报基线。回收时父级核对实际 diff、越界与未跟踪产物。集成默认 `git merge --no-ff`：报告的 SHA 在目标分支上保持可见，禁止 squash 与 cherry-pick 后对账。清理只在 worker 已停止、目录干净、成果已验收时进行，禁止强制删除与盲目 prune。
 
-### 辅助命令契约
+### 隔离配方
 
-`skills/mozi/mozi-mode/scripts/worktree.py` 把前置检查、创建、状态与安全清理固化成可复跑命令；它不派生 agent，也不写任何报告文件。契约先于实现写下并让断言先红（`tests/test_worktree.py`；条数以该文件为准，不在正文写计数），实现随后逐条对齐。
+隔离只有四条 git 命令，写在 `PARALLEL.md` 的 worktree 生命周期一节；`docs/USAGE.md` §7.4 给出同一份可复制配方。
 
-| verb | 必填参数 | 可选参数 | 作用 |
-| --- | --- | --- | --- |
-| `check` | `--repo` | — | 判断是否具备并行前置：真实仓库根、HEAD、脏改动 |
-| `create` | `--repo` `--slice` `--base` | `--location inside\|outside`（默认 `inside`） | 在确定 SHA 上建分支与 worktree |
-| `audit` | `--repo` `--base` | — | 只读列出所有切片 worktree 的 clean/merged/removable |
-| `status` | `--repo` `--path` `--base` | — | 回报分支、基线、领先提交数与是否 dirty |
-| `remove` | `--repo` `--path` | `--verified` `--delete-branch` `--allow-ignored` | 安全清理：脏目录、未验收、未合并分支一律拒绝；忽略文件需先归档 |
+```bash
+mkdir -p .worktrees && printf '*\n' > .worktrees/.gitignore      # 先忽略容器，再建切片
+git worktree add -b mozi-<id> .worktrees/<id> <基线SHA>
+git -C .worktrees/<id> status --porcelain -uall                   # 空才开工
+git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清理
+```
 
-stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `reason`（闭集里的一个代码）与 `message`。
+两条 git 不做、错了会静默出事的守卫留在散文里，由 `tests/test_release_surface.py` 的 `PARALLEL_RECIPE` 钉住短语：
+容器忽略必须先于创建（否则 `git add -A` 把切片收成 gitlink，mode `160000`），`git worktree remove` 会连被忽略文件一起删
+（切片的 `.env`、构建产物在 `status` 里不算脏，删除时没有任何提示——先 `status --porcelain --ignored` 归档）。
 
-- `check`：`repo_root`、`head`、`branch`、`dirty`、`problems`
-- `create`：`slice`、`path`、`branch`、`base`、`location`；`inside` 另带 `ignored_by`（`repository` 表示最终由仓库规则忽略——`.gitignore`、`.git/info/exclude` 或全局排除文件都算；`container` 表示由容器自己的 `.gitignore` 忽略。以建完之后 `git check-ignore -v` 报出的来源文件判定，不用预检猜）
-- `audit`：`repo_root`、`base`、`head`、`worktrees[]`（`path`、`slice`、`branch`、`head`、`commits`、`clean`、`ignored`、`merged`、`managed`、`removable`）、`cleanup[]`
-- `status`：`path`、`branch`、`head`、`base`、`commits`、`dirty`
-- `remove`：`path`、`branch`、`branch_deleted`
-
-退出码：`0` 就绪或成功；`1` 拒绝（前置或安全条件不满足，`ok: false` 且带 `reason`）；`2` 用法错误（缺参数或参数取值非法为 `bad-argument`，切片 ID 不合规为 `bad-slice-id`）。参数错误也走 JSON 出口，`stdout` 恒为一个对象。
-
-所有 verb 的锚点是**主工作树**：`--repo` 指向同一仓库的链接 worktree 时以 `not-main-worktree` 拒绝。否则脏主目录检查、`<仓库>.worktrees` 命名与清理判定会各自长出一套基准，隔离纪律被绕过。
-
-`audit` 只读，不改任何 worktree；`removable` 只表示「目录干净、无被忽略文件、head 已合入当前 HEAD、分支是 `mozi-<目录名>`」的机械条件，不等于已验收，真正删除仍要 `remove --verified`。含 `.mozi/artifacts` 等被忽略文件时，先归档到主树再加 `--allow-ignored`；否则 `remove` 以 `ignored-files` 拒绝。收尾时先 `audit` 列出，再逐片清理，最后 `git worktree prune`。
-
-`check` 把「脏改动」也算作不就绪：存在改动时 `ok: false`、`reason` 为该问题的代码、`problems` 按契约顺序列出全部发现（无 HEAD 时也照实报告 `dirty`）。`create` 同样拒绝脏的主工作目录——基线必须无歧义；两种位置都按真实落点校验，`<仓库>/.worktrees` 或 `<仓库>.worktrees` 若把 worktree 送进别人的目录（符号链接到仓库外或指向仓库本身）则以 `location-not-ignored` 拒绝。拒绝原因按下列顺序取第一个：`not-a-git-repository` → `no-head` → `worktree-unsupported` → `dirty-worktree` → `bad-base` → `branch-exists` → `path-exists` → `location-not-ignored`；`check` 的顺序是 `not-a-git-repository` → `no-head` → `dirty-worktree` → `worktree-unsupported`。
-
-拒绝原因闭集：`not-a-git-repository`、`no-head`、`dirty-worktree`、`worktree-unsupported`、`bad-argument`、`bad-slice-id`、`path-exists`、`branch-exists`、`bad-base`、`location-not-ignored`、`unknown-worktree`、`main-worktree`、`not-main-worktree`、`not-verified`、`ignored-files`、`not-slice-branch`、`branch-not-merged`。
-
-固定命名：分支 `mozi-<切片ID>`；树内路径 `<仓库根>/.worktrees/<切片ID>`（默认），树外路径 `<仓库父目录>/<仓库目录名>.worktrees/<切片ID>`。树内容器必须是仓库里的普通目录。**切片有没有被忽略，`create` 只报告、不裁决**：建完之后用 `git check-ignore -v` 看来源，按来源文件的**解析后完整路径**与容器忽略文件比对得出 `ignored_by`——`container`（容器自己的 `.gitignore`）、`repository`（`.gitignore`、`.git/info/exclude` 或全局排除文件）、或 `none`（判不出来）。按完整路径比对是因为全局 `core.excludesFile` 可能恰好也叫 `<某仓库>/.worktrees/.gitignore`，按后缀判会把别的仓库的文件认成自己的容器。报 `none` 时同时给出 `warnings`，写清后果与补法，但 `ok` 仍为 `true`、切片照建：Git 的忽略语义是开放集合（否定规则、仅目录负则、`status.showUntrackedFiles`、嵌套仓库……），工具判不全；为了一个判不全的条件把建好的切片回滚掉，只会把风险搬到「拒绝」这个词后面。`-v` 对否定匹配返回 0，读到 `!` 模式必须当「没被忽略」。脏改动判据显式带 `-uall`：`status.showUntrackedFiles=no`（大仓库常见的省时设置）会把未跟踪项整体隐掉，`--porcelain` 不覆盖它，少了 `-uall` 时「脏」会被读成「干净」。预检只用来决定要不要写容器自己的忽略文件（`ignore_source` 命中就不写）。回滚只发生在 `git worktree add` 自己失败时，顺序固定为 `unlock → worktree remove --force → prune → branch -D`：`add` 可能在建完目录、登记完 worktree、建好分支之后才失败（钩子非零、中断、ENOSPC），此时分支正被那个 worktree 检出，单删分支必然失败；收不干净的部分按收尾时的实际状态列进 message，不声称已回收。容器内的忽略规则对它内部的路径生效，但仓库规则把容器本身排除时 Git 不再深入容器、`.worktrees/.gitignore` 不会被读取；工具不改入库的 `.gitignore`，也不覆写容器里既有的忽略文件。容器是符号链接、被同名文件占用、或建不了/写不了时以 `location-not-ignored` 拒绝：`audit` 的 `managed` 按字面父目录判定，穿链接的切片永远不可回收。切片 ID 只允许 `[a-z0-9][a-z0-9-]*`。`remove` 的判定顺序：未知 worktree、主工作目录、脏目录、未带 `--verified`、`--delete-branch` 时的分支归属与合并判定。分支名必须等于 `mozi-<切片目录名>`，否则以 `not-slice-branch` 拒绝——别人的 `feature-x` 不能被顺手删掉。worktree 处于游离 HEAD 时，`--delete-branch` 要求 HEAD 至少被一个分支包含，否则以 `branch-not-merged` 拒绝：否则删目录就让这些提交只剩 reflog 可达。
+原先的 `worktree.py` 五 verb 契约、17 个拒绝原因码与 `ignored_by` 三分类已删除；取舍与替代方案见
+[那份记录](../simplification/2026-10-27-worktree-back-to-git.md)。
 
 ## 曾考虑的替代方案
 
@@ -108,29 +95,28 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 
 ## 判据
 
-- f1：`worktree.py audit --repo <主工作树> --base <SHA>` 只读列出所有切片 worktree 的 `clean`、`merged`、`removable`，排除主工作树，并给出 `cleanup[]`。
-- f2：`audit` 对脏目录、未合入提交、非法基线给出可判定结果；`removable` 只表示机械条件，不等于验收。
-- f3：`PARALLEL.md` 的 worktree 生命周期包含 `audit` → 逐片 `remove --verified --delete-branch` → `git worktree prune`；`SKILL.md` 收尾、feature/bug-fix/refactor 与 `GATES.md` 都链接到这一步。
-- f4：`remove` 仍拒绝脏目录、未验收、未合入分支；`--verified` 的依据是证据门禁，不是 `audit` 的 `removable` 或 worker 的 PASS。
+- f1：`PARALLEL.md` 的 worktree 生命周期给出四条 git 命令与两条守卫，`tests/test_release_surface.py` 的 `PARALLEL_RECIPE` 钉住对应短语。
+- f2：`tests/parallel_drill.py` 跑通容器忽略先于创建、两片并行、串行集成、冲突定界修复、脏目录被 git 拒绝、被忽略文件先归档再删。
+- f3：`SKILL.md` 收尾与 feature/bug-fix/refactor 各留一句指针指向该节；`GATES.md` 不重复隔离命令。
+- f4：`git worktree remove` 拒绝脏目录、`git branch -d` 拒绝未合入分支；「先验收再清理」由 `GATES.md` 的 D 与父级对账把守，不再有 `--verified` 这种自述标志。
 - f5：本仓库交付后 `git worktree list` 只剩主工作树，`git branch --list 'mozi-*'` 为空。worker report 不落盘，因此没有报告需要归档；跨会话要留的东西是交接包，规程在 mozi-mode 技能的 `handoff` playbook「接收方不是同一个执行者时」一节。
-- f6：`test_worktree.py`、`test_usage_guide.py`、`check.py`、`unittest`、`usage_drill.py`、`parallel_drill.py` 全部通过。
+- f6：`test_usage_guide.py`、`check.py`、`unittest`、`usage_drill.py`、`parallel_drill.py` 全部通过。
 
 ## 验证
 
-- `tests/test_worktree.py` 覆盖前置检查（真实仓库根、无 HEAD、脏改动、链接 worktree 不能当基线、无 HEAD 时 `dirty` 仍如实）、创建（树内默认路径、容器自建并自忽略、仓库已忽略容器、手写容器忽略文件不覆写且归为 `container`、容器内已有忽略文件却没忽略该切片时拒绝、`!` 否定规则把切片目录或整棵树重新纳入时拒绝、仅目录负则 `!<切片>/` 由建后复核兜住并自动补忽略、仓库 `.<切片>/` 规则不误拒、建成功后主工作树仍干净且 `git add -A` 吞不进切片、别处的脏改动不被读成切片失败、同名全局排除文件不被认成容器、容器不可写时 JSON 拒绝、`git worktree add` 注册前失败不留分支、注册后失败（钩子非零）目录/注册/分支全收掉、locked worktree 先 unlock、回收不掉时如实列残留、容器是符号链接/被同名文件占用、树外可选路径、树外父目录成环或被同名文件占用、符号链接落点、路径/分支已存在、非法基线、非法切片 ID、缺参数）、拒绝顺序、状态（分支、基线、领先提交数、dirty、未知路径）、审计（列出切片、排除主树、脏目录/未合入提交/忽略文件/非切片树不可清理、非法基线）、清理（脏目录、未验收、忽略文件需 `--allow-ignored`、未合入分支、非切片分支、游离 HEAD 无分支可达、主工作目录、符号链接到主树、跨仓库 worktree、未知路径、干净已验收可无需 force 删除）；全部跑在 `tempfile` 下的临时仓库。
 - `tests/test_release_surface.py`：并行规程必须含两道准入、`派发决定`/`不派发原因`、四类降级与 `merge --no-ff`；`SKILL.md` 必须链接它；feature/refactor 必含「依赖检查 + 两道准入」；`SKILL.md` 的 description 不得退回「慎重」措辞。删掉 `## 两道准入` 与「修改串行」两句后该用例变红，恢复即绿。
 - `tests/parallel_drill.py`：一次行为试跑覆盖建树、双片提交、串行 `merge --no-ff`、集成后复验、安全清理、脏现场拒绝清理与收尾对账；脚本只报自己看得到的事实，派发次数由父级回复记录。
 - 首轮实测（2026-10-23）数值：见 `## 后果`，随每次重跑刷新命令输出而不是改写这里的计数。
 
 ## 后果
 
-- **收益**：拆片后「能否派发」变成两个固定字段而不是感觉；worktree 与安全清理由命令执行，脏目录、未验收成果与未合入分支不会被顺手删掉；下游只认已验收，worker 的 PASS 不再冒充完成。
-- **代价**：新增一次验收循环（范围检查 + 集成 + 集成后复验 + 审查），交付时间变长；忽略判定要等 `git worktree add` 落地后看 `git status` 才权威，`create` 因此可能做一次「建→回滚→补忽略→重建」；树内默认落点要求切片路径能被忽略（仓库规则或容器自带的 `.gitignore`），两者都不成立时只能改用树外位置或串行。切片清理完只留下 `.worktrees/.gitignore`，它继续让容器被忽略，主工作树不会因此变脏。
+- **收益**：拆片后「能否派发」变成两个固定字段而不是感觉；脏目录与未合入分支由 git 自己拒绝清理；下游只认已验收，worker 的 PASS 不再冒充完成。
+- **代价**：新增一次验收循环（范围检查 + 集成 + 集成后复验 + 审查），交付时间变长；被忽略文件的守卫是散文而不是判定，忘掉它时症状是切片里的构建产物被删；缓解是 `tests/parallel_drill.py` 每次跑一遍该路径。切片清理完只留下 `.worktrees/.gitignore`，它继续让容器被忽略，主工作树不会因此变脏。
 - **边界**：worktree 不隔离外部服务、绝对路径输出与符号链接，也不隔离共享构建；这些资源另行隔离或串行。四类降级写进 `PARALLEL.md`，非 Git 项目照实说明缺口。
 - **退出判据**：启用后累计至少 8 次派发（覆盖就绪、阻塞、重派、清理），逐次记录建/清耗时、环境准备耗时、集成冲突与返工次数；返工或冲突的切片占比超过 1/3，或隔离开销显著超过收益时回退串行，本机制降级为「仅在用户显式要求并行时启用」，并把结论写回本节。`2` 个并发是起点，不是结论。
 
 ## 延后事项
 
 - 8 次派发的度量尚未开始：首轮只完成行为试跑装置与一次端到端试跑（两片 + 一个失败现场），数字不足以判断并发上限。
-- SVN 与其他 VCS 的工作副本隔离未适配；出现真实需求时再按同样的契约形状增加 verb，而不是在提示词里补一句「尽量隔离」。
+- SVN 与其他 VCS 的工作副本隔离未适配；出现真实需求时再按同样的配方形状补一份该 VCS 的命令，而不是在提示词里补一句「尽量隔离」。
 - 多层子协调者、常驻调度、PR 栈与自动远端合并仍不做。

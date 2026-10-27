@@ -251,8 +251,8 @@ def main() -> int:
     print("证据等级：实测")
     print(f"证据：python3 tests/usage_drill.py；临时目录 {work}")
     print(
-        "剩余不确定性：真实项目的构建与测试不在本脚本内；`worktree.py` 与 `gate.py` 的示例用"
-        "占位符表示仓库路径，只由各自的帮助输出与单测覆盖，未在本脚本里端到端跑"
+        "剩余不确定性：真实项目的构建与测试不在本脚本内；`gate.py` 的示例用占位符表示仓库路径，"
+        "只由帮助输出与单测覆盖；并行切片的 git 配方由 `tests/parallel_drill.py` 端到端跑"
     )
     return 0 if not failed else 1
 

@@ -52,7 +52,7 @@ python3 tests/gate_drill.py            # 交付门禁的 C0/C1/C2、豁免与预
 | 路径 | 作用 |
 | --- | --- |
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office、craft），发布为目标 `skills/<技能>` 的平铺链接，指向具体技能目录 |
-| `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook、`GATES.md`（交付证据合同）与 `scripts/`（worktree、gate） |
+| `skills/mozi/mozi-mode/` | 工作流库：路由、原则、playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片）与 `scripts/gate.py` |
 | `skills/mozi/mozi-improve/` | 代码库改进：用架构与质量/对标两条 lens 列出缺陷、能力缺失与深化候选，等确认后按切片执行 |
 | `skills/craft/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |

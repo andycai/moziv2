@@ -954,6 +954,8 @@ DISPATCH_LINK = re.compile(r"\]\(\./PARALLEL\.md\)")
 # 拆片后要判断派发的入口：这两个 playbook 负责按片实现
 DISPATCH_PLAYBOOKS = ("feature.md", "refactor.md")
 
+# 隔离只用 git 原生命令：辅助脚本删掉时护栏一并消失，复活必须先改测试。
+REMOVED_WORKTREE_HELPER = "skills/mozi/mozi-mode/scripts/worktree.py"
 # 两条 git 不做、错了会静默出事的守卫；只留在散文里时，删掉对应句子必须变红。
 PARALLEL_RECIPE = (
     ".worktrees/.gitignore",
@@ -978,6 +980,11 @@ def parallel_doc_problems(root: Path) -> list[str]:
         for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS, *PARALLEL_RECIPE)
         if item not in text
     ]
+    if (root / REMOVED_WORKTREE_HELPER).is_file():
+        problems.append(
+            f"{REMOVED_WORKTREE_HELPER} 又出现了：隔离只保留 git 原生命令与两条散文守卫，"
+            "重新加脚本会再长出第二套 JSON 契约与原因码闭集"
+        )
 
     skill = root / WORKFLOW_SKILL
     if skill.is_file():
@@ -1813,6 +1820,12 @@ class ReleaseSurfaceTest(unittest.TestCase):
         trimmed = PARALLEL_OK.replace("被忽略文件", "")
         write(self.root / PARALLEL_DOC, trimmed)
         self.assertIn(f"{PARALLEL_DOC} 缺「被忽略文件」", "\n".join(parallel_doc_problems(self.root)))
+
+    def test_worktree_helper_must_stay_deleted(self) -> None:
+        """辅助脚本复活：删掉一条 git 命令的前提是没有第二套契约，重新加回来必须先改测试。"""
+        write(self.root / PARALLEL_DOC, PARALLEL_OK)
+        write(self.root / REMOVED_WORKTREE_HELPER, "#!/usr/bin/env python3\n")
+        self.assertIn("又出现了", "\n".join(parallel_doc_problems(self.root)))
 
     def test_parallel_doc_orphan_fails(self) -> None:
         """规程没人链接：文件在、入口没有，等于永不生效。"""

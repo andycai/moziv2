@@ -1,7 +1,7 @@
 """`USAGE.md` 与真实 CLI 的接口对齐。
 
 使用指南最常见的坏法不是写错，而是**漏写**：加了 `--location` 却没人更新文档，读者按文档
-操作就会撞墙。这里把「完整接口」变成可执行判据——四个入口脚本的每个子命令与每个选项都必须
+操作就会撞墙。这里把「完整接口」变成可执行判据——三个入口脚本的每个子命令与每个选项都必须
 在指南里出现；反过来，指南里出现的每个 `--选项` 也必须是真实存在的，避免文档自己发明开关。
 
 还有第三类：指南声称「每个块都能单独复制执行」，但复用上一个块的 shell 变量时单独复制就会
@@ -24,16 +24,17 @@ GUIDE = REPO / "docs" / "USAGE.md"
 MOZI = REPO / "mozi.py"
 CHECK = REPO / "docs/mozi/scripts/check.py"
 GATE = REPO / "skills/mozi/mozi-mode/scripts/gate.py"
-WORKTREE = REPO / "skills/mozi/mozi-mode/scripts/worktree.py"
 
 OPTION = re.compile(r"--[a-z0-9][a-z0-9-]*")
 MOZI_VERBS = ("doctor", "status", "link", "copy", "migrate", "unlink")
-WORKTREE_VERBS = ("check", "create", "audit", "status", "remove")
 # 会被读者整块复制执行的块：bash/sh/shell 语言标记与无语言围栏（GitHub 也按脚本读）。
 # `text`/`json`/`yaml` 是输出与配置样例，不在此列。
 COMMAND_LANGS = {"", "bash", "sh", "shell"}
 # 读者环境里本来就有的变量，不需要文档自己赋值
 AMBIENT = {"EDITOR", "HOME", "PATH", "PWD", "TMPDIR", "SHELL", "USER"}
+# 并行切片的隔离用的是 git 原生命令，它们的选项归 git：允许出现在指南里的就那么几个。
+# 只放行这一组，文档里冒出别的 `--xxx` 仍然是「发明了一个不存在的开关」。
+GIT_OPTIONS = {"--cached", "--force", "--ignored", "--no-ff", "--porcelain"}
 
 
 def run_help(*args: str) -> str:
@@ -95,7 +96,6 @@ def real_options() -> set[str]:
     helps = [run_help(str(MOZI))]
     helps += [run_help(str(MOZI), verb) for verb in MOZI_VERBS]
     helps += [run_help(str(CHECK)), run_help(str(GATE), "check")]
-    helps += [run_help(str(WORKTREE), verb) for verb in WORKTREE_VERBS]
     found: set[str] = set()
     for text in helps:
         found.update(OPTION.findall(text))
@@ -116,16 +116,13 @@ class UsageGuideTest(unittest.TestCase):
         self.assertEqual(missing, [], f"CLI 有这些选项没写进 USAGE.md：{'、'.join(missing)}")
 
     def test_guide_invents_no_option(self) -> None:
-        invented = sorted(documented_options() - real_options())
+        invented = sorted(documented_options() - real_options() - GIT_OPTIONS)
         self.assertEqual(invented, [], f"USAGE.md 提到这些不存在的选项：{'、'.join(invented)}")
 
     def test_every_verb_is_documented(self) -> None:
         for verb in MOZI_VERBS:
             with self.subTest(verb=verb):
                 self.assertIn(f"mozi.py {verb}", self.guide)
-        for verb in WORKTREE_VERBS:
-            with self.subTest(verb=verb):
-                self.assertIn(f"worktree.py {verb}", self.guide)
 
     def test_every_profile_and_playbook_is_documented(self) -> None:
         manifest = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))

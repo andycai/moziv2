@@ -31,7 +31,7 @@
 2. **退出码只有三种。** `0` 通过；`1` 发现违规或漂移（可修）；`2` 用法错误（参数、清单结构、版本号）。
 3. **`-t/--target` 是目标目录，不是项目根。** Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。技能落到 `<目标>/skills/`，知识落到 `<目标>/docs/mozi/`。
 
-前置条件：Python ≥ 3.10（`mozi.py` 运行时使用 `X | None` 注解）、能跑 `git`（`worktree.py` 与 `gate.py` 需要）、`bash`（本文示例）。
+前置条件：Python ≥ 3.10（`mozi.py` 运行时使用 `X | None` 注解）、能跑 `git`（并行切片的隔离、`gate.py` 与发布链需要）、`bash`（本文示例）。
 
 ## 1 五分钟接入
 
@@ -745,7 +745,7 @@ check: 2 项违规（通过 … 项）
 ### 6.4 两份按需规程
 
 - `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、判据载体、门禁出口；预算 ≤45 行 / 2600 字符）。交付行为或结构变更时**必须**读；receipt 字段归 `gate.py schema`。
-- `skills/mozi/mozi-mode/PARALLEL.md`：并行切片的七项 brief、两道准入、隔离与清理。
+- `skills/mozi/mozi-mode/PARALLEL.md`：并行切片的七项 brief、两道准入、隔离（git 配方）与清理。
 
 子 agent 的四种委托（只读调查、可并行切片、独立验收 `B`、冷眼审查 `C`）与三种不委托（同文件并发写、连续调试、纯检索）都写在 `SKILL.md`。
 
@@ -769,7 +769,7 @@ check: 2 项违规（通过 … 项）
 | `review` | A+C+D | 结构复杂、行为面窄 |
 | `minimal` | A+D | 低风险、无行为变化 |
 
-`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过。判据默认只在会话内（receipt 的 `criteria`）；仓库里已有持久判据载体时用 `judgement` 绑定它。
+`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过；没有持久载体时只能记 `skip: 无持久载体，未过 D`，报告写「已实现，未过 D」。
 
 ### 7.2 receipt 形态
 
@@ -783,16 +783,16 @@ python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | he
 
 ```json
 {
-  "schema": 3,
+  "schema": 2,
   "task": "给 USAGE.md 补完整接口示例",
   "parent_session": "<父级会话 id>",
   "grade": "acceptance",
   "grade_reason": "文档交付，无行为变化",
   "downgrade_by": "<授权人>",
-  "judgement": null,
+  "judgement": "docs/mozi/agent-notes/implemented/<class>/<date>-<topic>.md",
   "base": {"sha": "<40 位>"},
   "candidate": {"sha": "<40 位>", "scope": ["docs/USAGE.md"]},
-  "criteria": [{"id": "c1", "text": "会话内确认的判据原文"}],
+  "criteria": [{"id": "c1", "text": "与载体的判据小节逐字一致"}],
   "records": {"A": {"stage": "final", "actor": "author", "base": "<40 位>", "candidate": "<40 位>",
                      "method": "…", "environment": "…",
                      "results": [{"id": "c1", "result": "PASS", "method": "command",
@@ -811,7 +811,7 @@ python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | he
 关键判定点：
 
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 必须覆盖 `base..candidate` 的全部改动，范围内不能有未提交改动。
-- `judgement` 可选：省略或写 `null` 表示判据只在会话内，receipt 的 `criteria` 就是判据清单；写了就必须是仓库内相对路径，判据取**候选提交里**那份内容并与 `criteria` 逐条比对，改写、放宽或删项即新判据。
+- `judgement` 指向已入库的持久判据载体（Agent Note 决策小节或仓库内需求文档），是仓库内相对路径；判据取**候选提交里**那份内容并与 `criteria` 逐条比对，改写、放宽或删项即新判据。任务简报不落盘，不能当载体。
 - 证据至少 12 个字符，不能是 `PASS`/`OK`/`通过` 这类填充词，也不能与 `command` 相同。
 - 否定式检查（确认缺陷不再出现）用 `expect: "failure"` 表达「正常应以失败结束」，不必写 `false`。
 - `P0/P1` 必须带 `reproduction`（`reproduced: true` 表示已复现并修好；`舍弃` 要 `false` 且附 `reason`/`evidence`）。
@@ -823,7 +823,7 @@ python3 <技能目录>/scripts/gate.py check --repo . --receipt path/to/receipt.
 python3 <技能目录>/scripts/gate.py check --repo . --receipt -    # 从 stdin
 ```
 
-stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`judgement`（无载体时为 `null`）、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
+stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
 
 ```text
 $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
@@ -833,40 +833,18 @@ $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate
 
 门禁判的是声明与记录的一致性：不执行 receipt 里的命令，也不证明记录未被伪造，独立性固定为「声明级」。
 
-### 7.4 `worktree.py` — 并行切片的隔离
+### 7.4 并行切片的隔离（git 原生命令）
+
+隔离不装辅助脚本：四条 git 命令，规程见 `skills/mozi/mozi-mode/PARALLEL.md`。
 
 ```bash
-python3 <技能目录>/scripts/worktree.py check  --repo <主工作树>
-python3 <技能目录>/scripts/worktree.py create --repo <主工作树> --slice <id> --base <SHA> [--location inside|outside]
-python3 <技能目录>/scripts/worktree.py audit  --repo <主工作树> --base <SHA>
-python3 <技能目录>/scripts/worktree.py status --repo <主工作树> --path <worktree> --base <SHA>
-python3 <技能目录>/scripts/worktree.py remove --repo <主工作树> --path <worktree> [--verified] [--delete-branch] [--allow-ignored]
+mkdir -p .worktrees && printf '*\n' > .worktrees/.gitignore      # 先忽略容器，再建切片
+git worktree add -b mozi-<id> .worktrees/<id> <基线SHA>
+git -C .worktrees/<id> status --porcelain -uall                   # 空才开工
+git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清理
 ```
 
-stdout 恒为一个 JSON 对象；退出码 `0` 就绪/成功、`1` 拒绝（带 `reason`）、`2` 用法错误。`--repo` 必须是**主工作树**，指到链接 worktree 会被拒（`not-main-worktree`）。
-
-```text
-$ python3 .../worktree.py check --repo .
-{"ok": true, "verb": "check", "repo_root": "<仓库>", "head": "0ccfc1a51d2bfeebd88fbe5205851f14c533a65b", "branch": "main", "dirty": false, "problems": []}
-
-$ python3 .../worktree.py create --repo . --slice feat-a --base HEAD
-{"ok": true, "verb": "create", "slice": "feat-a", "path": "<仓库>/.worktrees/feat-a", "branch": "mozi-feat-a", "base": "0ccfc1a5…", "location": "inside", "ignored_by": "repository"}
-
-$ python3 .../worktree.py audit --repo . --base HEAD
-{"ok": true, "verb": "audit", "repo_root": "<仓库>", "base": "0ccfc1a5…", "head": "0ccfc1a5…", "worktrees": [{"path": "…/feat-a", "slice": "feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "commits": 0, "clean": true, "ignored": false, "merged": true, "managed": true, "removable": true}], "cleanup": ["…/feat-a"]}
-
-$ python3 .../worktree.py status --repo . --path <仓库>/.worktrees/feat-a --base HEAD
-{"ok": true, "verb": "status", "path": "…/feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "base": "0ccfc1a5…", "commits": 0, "dirty": false}
-
-$ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a
-{"ok": false, "verb": "remove", "reason": "not-verified", "message": "父级尚未验收：确认范围检查、集成复验与审查都已通过后再加 --verified"}
-# 退出码 1
-
-$ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --verified --delete-branch
-{"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
-```
-
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略，不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件时一律不覆写。**切片有没有被忽略，工具只报告、不裁决**：建完之后用 `git check-ignore -v` 看来源，判得出来就给出 `ignored_by`——`repository`（`.gitignore`、`.git/info/exclude` 或全局排除文件）或 `container`（容器自己的 `.gitignore`）；判不出来（否定规则把切片重新纳入、`!.worktrees/<id>/` 这类仅目录负则、切片已被跟踪）就报 `ignored_by: "none"`，并在 `warnings` 里写清后果与补法（补一行 `*` 到 `.worktrees/.gitignore`）。**警告不是失败**：切片照样建好、可用，`ok` 仍为 `true`。`ignore_source` 对否定匹配也返回 0，读到 `!` 模式一律当「没被忽略」。脏改动判据显式带 `-uall`：`status.showUntrackedFiles=no`（大仓库常见的省时设置）会把未跟踪项整体隐掉，不看它就会把「脏」读成「干净」。`git worktree add` 失败（钩子非零、中断、ENOSPC）按 `unlock → worktree remove --force → prune → branch -D` 回滚；回收不掉时 message 里列残留（`未收干净（需要人工清理）：…`），不假装已回滚。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`；切片刻度清完后 `.worktrees/.gitignore` 会留着，容器继续被忽略，主工作树不会变脏。
+规矩：建切片前先让 `.worktrees/` 被忽略——少了这一步，`git add -A` 会把切片收成 gitlink（mode `160000`），提交进去就成了嵌入式仓库；容器里已有你自己的忽略文件就不覆写。`git worktree remove` 拒绝脏目录与未跟踪文件，`git branch -d` 拒绝未合入分支，这两个硬失败不要用 `--force` 绕过；它**不提示**的是切片里的**被忽略文件**（构建产物、`.env`、本地缓存）——`remove` 会把它们连目录一起删掉，清理前先 `git -C .worktrees/<id> status --porcelain --ignored`，有输出就先归档。未验收、未合入或要保留的现场留下并写明恢复位置，全部处理完再 `git worktree prune`，核对 `git worktree list` 只剩主工作树。
 
 ## 8 自检与 CI
 
@@ -876,13 +854,13 @@ $ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --ve
 python3 docs/mozi/scripts/check.py            # 知识层形态
 python3 mozi.py status -t .agents             # 清单与文件双向一致 + 目标漂移
 python3 mozi.py doctor -t .agents             # 发布链诊断
-python3 -m unittest discover -s tests         # 发布面、发布器、门禁、worktree 的行为
+python3 -m unittest discover -s tests         # 发布面、发布器、门禁的行为
 python3 tests/gate_drill.py                   # 门禁行为试跑：候选失效、判据放宽、降级、派发冲突
 python3 tests/parallel_drill.py               # 并行切片：建/集成/冲突/清理
 python3 tests/usage_drill.py                  # 本文示例的端到端复跑
 ```
 
-本仓库 CI（`.github/workflows/check.yml`）跑前四条中的 `check.py` 与 `unittest`。`tests/test_usage_guide.py` 把本文与本仓库的 CLI 钉在一起：`mozi.py`、`check.py`、`gate.py`、`worktree.py` 的每个子命令与选项、每个 profile、每个 playbook 都必须在本文出现，缺一个就失败。
+本仓库 CI（`.github/workflows/check.yml`）跑前四条中的 `check.py` 与 `unittest`。`tests/test_usage_guide.py` 把本文与本仓库的 CLI 钉在一起：`mozi.py`、`check.py`、`gate.py` 的每个子命令与选项、每个 profile、每个 playbook 都必须在本文出现，缺一个就失败。
 
 目标项目侧只需要（前提：`.agents/` 已接入过——它是本地目录、通常不进 Git，新 clone 上 `status`/`doctor` 会如实报「全部 missing」）：
 
@@ -913,12 +891,9 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `gate.py` 返回 `bad-criteria` | `criteria` 与判据载体对不上（改写、放宽、删项），或载体不在候选提交树里 | 把载体的判据小节与 `criteria` 改成同一份文本，并让载体随候选提交；改判据即新版本，旧证据作废 |
 | `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
-| `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
-| `worktree.py` 返回 `location-not-ignored` | 落点本身不合格：`.worktrees/` 是符号链接、被同名文件占用、或建不了/写不了（权限）；`--location outside` 的落点穿过符号链接进了仓库工作树 | 把 `.worktrees/` 换成仓库内的普通目录，或修权限；树外落点改用树内位置或修正链接 |
-| `create` 返回 `ignored_by: "none"` 与 `warnings` | 没有任何忽略规则管住这个切片（否定规则把它重新纳入、仅目录负则、或它已被跟踪） | 补一行 `*` 到 `.worktrees/.gitignore`，或让仓库规则忽略 `.worktrees/`；警告不影响切片可用，但此时 `git add -A` 会把它收成 gitlink |
-| `message` 含 `未收干净（需要人工清理）` | 回滚被文件系统挡住（目录只读、`worktree lock`、EBUSY）：残留路径已列出，注册与分支通常已收掉 | 按列出的路径人工删除，再 `git worktree prune`；不要以为工具已回收 |
-| `message` 含 `刚刚被别的进程写入` | 创建容器忽略文件时被并发抢先（O_EXCL） | 重跑一次 `create`；或先确认该文件忽略整个 `.worktrees/` |
-| 未跟踪文件明明存在却报「干净」 | 环境里设了 `status.showUntrackedFiles=no` | `create` 的脏改动判据已带 `-uall`，不受它影响；**已知缺口**：`audit`/`remove` 的「含被忽略文件」判据（`has_ignored_files`）还没带，这条配置下会把带构建产物的切片报成 `removable`，`remove --verified` 不加 `--allow-ignored` 也照删。该配置存在时先手动加 `--allow-ignored` 并先归档，或临时设回 `normal` 再跑 `audit` |
+| 切片里的构建产物、`.env` 被删了 | `git worktree remove` 会连**被忽略文件**一起删，且不提示 | 清理前先 `git -C <切片> status --porcelain --ignored` 归档；已删的从归档恢复，别用 `--force` 补 |
+| `git add -A` 把 `.worktrees/<id>` 收成 gitlink | 建切片前没有让容器被忽略 | `git rm -r --cached .worktrees/<id>` 撤掉，补写 `.worktrees/.gitignore`（内容 `*`）后重建切片 |
+| `git worktree remove` 报 `contains modified or untracked files` | 切片有未提交改动或未跟踪产物 | 先回收成果（提交或归档），不要 `--force`；未验收的现场保留并写明位置 |
 
 ## 10 速查表
 
@@ -958,7 +933,6 @@ python3 mozi.py unlink -t .agents
 python3 docs/mozi/scripts/check.py [lessons|links|notes|knowledge|notes-candidates]
 python3 skills/mozi/mozi-mode/scripts/gate.py schema
 python3 skills/mozi/mozi-mode/scripts/gate.py check --repo . --receipt -
-python3 skills/mozi/mozi-mode/scripts/worktree.py check --repo .
 ```
 
 ## 11 设计边界（不做什么）
