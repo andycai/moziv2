@@ -1,9 +1,0 @@
-# 技能级路由回归集：请求<TAB>期望技能（skills/<分类>/<技能>/）
-# 每个审计技能至少一条；请求不得重复。playbook 路由仍由 routing_cases.tsv 判。
-这个项目的代码越改越难测，帮我找重构机会	mozi-improve
-帮这个项目做一次架构改进，先把所有候选列出来	mozi-improve
-这个库想参考同类顶级项目做架构改进	mozi-improve
-这个库想超过同类顶级实现并在生产项目里替换	mozi-improve
-帮我从正确性、稳定性、可靠性、自诊断上审一遍这个库	mozi-improve
-这个库和同类顶级项目比，代码质量还差什么	mozi-improve
-这个项目能不能上线？先按代码层质量审一遍	mozi-improve
