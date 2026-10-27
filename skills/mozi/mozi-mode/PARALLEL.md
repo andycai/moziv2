@@ -105,20 +105,31 @@ brief 与 report 都是会话内联文本。worker 不得在仓库里新建报�
 
 ## worktree 生命周期
 
-隔离用 git 原生命令，不装辅助脚本：
+隔离用 git 原生命令，不装辅助脚本；四条命令加两条守卫，与 `docs/USAGE.md` §7.4 是同一份。
 
 ```bash
-mkdir -p .worktrees && printf '*\n' > .worktrees/.gitignore      # 先忽略容器，再建切片
-git worktree add -b mozi-<id> .worktrees/<id> <基线SHA>
-git -C .worktrees/<id> status --porcelain -uall                   # 空才开工
-git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清理
+test -L .worktrees && { echo '.worktrees 是符号链接：换成仓库内的普通目录'; exit 1; }   # 容器必须是普通目录
+mkdir -p .worktrees
+[ -e .worktrees/.gitignore ] || printf '*\n' > .worktrees/.gitignore   # 已有就不覆写
+git worktree add -b mozi-<id> .worktrees/<id> <基线SHA> \
+  || { git worktree prune; git branch -D mozi-<id>; exit 1; }                  # add 失败：清掉它刚建的分支
+git -C .worktrees/<id> status --porcelain -uall                        # 空才开工
+git worktree remove .worktrees/<id> && git branch -d mozi-<id>         # 交付后清理
 ```
 
-- **先忽略、再创建。** 容器忽略文件的内容是 `*`：没有它，`git add -A` 会把切片收成 gitlink（mode `160000`）。容器里已有你自己的忽略文件就不覆写。前置是主工作树干净（`.mozi/` 入库，未提交同样算脏）、`HEAD` 有效、基线是确定 SHA；做不到就串行，不退回共享目录并发写。
+- **先忽略、再创建。** 容器忽略文件的内容是 `*`：没有它，`git add -A` 会把切片收成 gitlink（mode `160000`），提交进去就是嵌入式仓库。容器里已有你自己的忽略文件就不覆写，它管不管得住这个切片由后面的 `status` 说话。容器是符号链接时拒绝：切片会落到仓库外。前置是主工作树干净（`.mozi/` 入库，未提交同样算脏）、`HEAD` 有效、基线是确定 SHA；做不到就串行，不退回共享目录并发写。
 - **环境准备计入准入。** 未跟踪、被忽略的依赖目录与密钥不随 worktree 出现；需要网络安装或单次准备超 5 分钟的一片改串行。
 - **回收。** worker 停止写入后，父级核对实际 diff、越界、未跟踪产物、提交集合与证据；缺证据或越界不算完成。
 - **集成。** 父级在目标分支串行 `git merge --no-ff`，报告的 SHA 因此保持可见；随后跑跨切片验证。
-- **清理。** `remove` 拒绝脏目录、`branch -d` 拒绝未合入分支，这两个硬失败不要用 `--force` 绕过；它**不提示**的是切片里的**被忽略文件**（构建产物、`.env`、本地缓存），`remove` 会连它们一起删——先 `git -C .worktrees/<id> status --porcelain --ignored`，有输出就先归档。未验收、未合入或要保留的现场留下并写明恢复位置，最后 `git worktree prune`，核对只剩主工作树。
+- **清理。** `remove` 拒绝脏目录、`branch -d` 拒绝未合入分支，这两个硬失败不要用 `--force` 绕过。它**不提示**的是切片里的**被忽略文件**（构建产物、`.env`、本地缓存）：先归档再删，判据必须带 `-uall`，否则 `status.showUntrackedFiles=no` 会把它们整体隐掉——
+
+  ```bash
+  git -C .worktrees/<id> status --porcelain --ignored -uall    # 有输出：先归档到主树
+  git -C .worktrees/<id> rev-list --count <基线>..HEAD         # 这片领先基线多少提交
+  git merge-base --is-ancestor mozi-<id> HEAD; echo "已合入=$?" # 0 才是已合入，才可删分支
+  ```
+
+  未验收、未合入或要保留的现场留下并写明恢复位置；全部处理完再 `git worktree prune`，核对 `git worktree list` 只剩主工作树。
 
 实现可并行，集成始终串行。worktree 共享仓库对象与管理状态：worker 不得操作公共引用、配置或其他 worktree；它也不隔离外部服务、绝对路径输出与符号链接——这些资源另行隔离或串行。
 
