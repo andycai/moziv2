@@ -52,7 +52,7 @@ T=$(mktemp -d) && python3 mozi.py link -t "$T" --profile core \
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
-| `docs/mozi/agent-notes/` | 决策记录：活跃（`*.md`）+ 封存（`archived/`），活跃上限 15 条 |
+| `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
 | `mozi.py` | 发布器：`status` / `link` / `copy` / `unlink` |
 | `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
 

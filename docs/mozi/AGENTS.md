@@ -50,4 +50,4 @@ T=$(mktemp -d) && python3 mozi.py link -t "$T" --profile core \
 
 ## Agent Notes
 
-Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。**活跃记录超过 15 条即为积压**，必须合并或归档；归档的处置权归人。
+Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。归档是人的决定：不自动处置。

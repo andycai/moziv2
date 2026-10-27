@@ -212,10 +212,10 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 完整规范见 [`agent-notes/README.md`](mozi/agent-notes/README.md)。要点：
 
-- 两层目录：`agent-notes/<日期>-<slug>.md` 活跃，`agent-notes/archived/` 封存。
+- 路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`：生命周期分 `proposed` / `implemented` / `rejected` / `archived`，分类分 `feature` / `bug-fix` / `simplification` / `architecture` / `process` / `testing`。
 - 必需四节：`## 问题`、`## 决策`、`## 曾考虑的替代方案`、`## 后果`。
-- 一个变更最多新增一条记录；已有同类记录时改写它。
-- **活跃记录超过 15 条即为积压**，必须合并或归档。归档的处置权归人。
+- 写入门槛：同一变更最多新增一条记录，已有同类记录时改写它；普通实现、测试增补与无取舍的跨文件修改不建记录。
+- 归档的处置权归人；候选条件与执行者见 README 的「归档与删除」。
 
 ### 5.3 `LESSONS.md` 条目
 

@@ -32,7 +32,7 @@
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 平铺链接解析，单独 link 模式技能时其触发表全是死链。
 - **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本，不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这两个分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。`.pi-lens.json` 把这两个目录排除在诊断之外，规则级 `ignorePaths` 保证显式点探也不报警。
 - **行数预算：** `SKILL.md` ≤110 行、每个 playbook ≤40 行、技能根目录按需规程 ≤200 行 / 11000 字符、`description` ≤200 字，数值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`。**当前没有脚本执行这些预算**，超限靠复审发现。
-- **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。活跃记录上限 15 条，超了即积压。
+- **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`，五层生命周期与六个分类见 `agent-notes/README.md`。
 - **无脚本、无测试目录：** 本仓库没有 `docs/mozi/scripts/`、没有 `tests/`、没有交付证据门禁。可复跑的回归只有三条：死引用 grep、`py_compile`、临时目录跑通 `link`/`copy`/`status`。
 - **交付证据合同在技能里：** `skills/mozi/mozi-mode/GATES.md` 32 行写四段与分级；D 段是回复里的文字，没有 receipt、没有判定脚本，独立性是声明级。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用——模式技能没有自己的 playbook，缺了 `mozi-mode` 就是死链；「边界」一节的互相说明不算依赖。
