@@ -117,7 +117,7 @@ python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --
 ```
 
 1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [`handoff`](./playbooks/handoff.md) 第 6 条），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的任务简报与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
-2. **分配。** 父 agent 串行建唯一 worktree 与分支，基线用确定 SHA。默认落在树内容器 `<仓库根>/.worktrees/<切片ID>`：容器不存在就建，仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略自己，不替用户改入库的 `.gitignore`，容器里已有用户的忽略文件一律不覆写。忽略的权威判据是**建完之后的 `git status`**（`git check-ignore` 对不存在的路径看不见 `!<切片>/` 这类仅目录负则）：脏了就回滚再补写一次容器忽略文件，补不了就拒绝，绝不留下未跟踪的切片目录。`create` 返回的 `ignored_by` 说明忽略来自 `repository` 还是 `container`。容器必须是仓库里的普通目录（符号链接、同名文件都拒绝）；树外同级 `<仓库名>.worktrees/<切片ID>` 用 `--location outside` 选，同样按真实落点校验（指向仓库本身时拒绝）。两者都不覆盖既有目录，切片 ID 只用小写字母、数字与连字符。
+2. **分配。** 父 agent 串行建唯一 worktree 与分支，基线用确定 SHA。默认落在树内容器 `<仓库根>/.worktrees/<切片ID>`：容器不存在就建，仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略自己，不替用户改入库的 `.gitignore`，容器里已有用户的忽略文件一律不覆写。忽略的权威判据是**建完之后 `git status` 对切片路径那一行**（`git check-ignore` 对不存在的路径看不见 `!<切片>/` 这类仅目录负则）：切片进了版本控制就回滚、补写一次容器忽略文件再重建复判，补不了就拒绝。失败按 `unlock → remove --force → prune → branch -D` 回滚，回收不掉时把残留列进 message——不假装已回收。`create` 返回的 `ignored_by` 说明忽略来自 `repository` 还是 `container`。容器必须是仓库里的普通目录（符号链接、同名文件都拒绝）；树外同级 `<仓库名>.worktrees/<切片ID>` 用 `--location outside` 选，同样按真实落点校验（指向仓库本身时拒绝）。两者都不覆盖既有目录，切片 ID 只用小写字母、数字与连字符。
 3. **环境准备。** 未跟踪、被忽略的必要配置不会随 worktree 出现（依赖目录、密钥文件）。只按明确清单准备；需要网络安装、或单次准备预计超过 5 分钟时该片不并行——改串行，或先做一次共享准备。
 4. **实现。** worker 只在自己的 worktree 内读写与执行检查，按对应 playbook 保留 TDD 或可见的 skip；精确暂存、逐片本地提交，回报基线与提交 SHA。
 5. **回收。** worker 停止写入后，父级核对实际 diff、越界、未跟踪产物、提交集合与验证证据。缺证据、越界或阻塞都不算完成。

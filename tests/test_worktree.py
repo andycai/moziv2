@@ -55,6 +55,18 @@ def run(*args: str) -> tuple[int, dict[str, Any]]:
     return result.returncode, payload
 
 
+
+def hook(repo: Path, name: str, body: str) -> None:
+    """装一个 git 钩子：用来让 `git worktree add` 在**注册之后**失败，或往主树写别的脏改动。"""
+    path = repo / ".git" / "hooks" / name
+    path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def worktrees(repo: Path) -> int:
+    return len(git(repo, "worktree", "list", "--porcelain").split("\n\n"))
+
+
 class WorktreeCase(unittest.TestCase):
     """每个用例一套独立仓库：主目录 + 已提交的一个基线提交。"""
 
@@ -359,6 +371,7 @@ class CreateTest(WorktreeCase):
         self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*.log\n")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
+    @unittest.skipIf(os.geteuid() == 0, "root 无视目录权限，造不出不可写容器")
     def test_unwritable_container_is_refused_with_json(self) -> None:
         """容器目录只读时 `os.open` 抛 PermissionError：必须转成 JSON 拒绝，不带 traceback。"""
         container = self.repo / ".worktrees"
@@ -375,12 +388,81 @@ class CreateTest(WorktreeCase):
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-ro"), "")
 
     def test_worktree_add_failure_leaves_no_branch(self) -> None:
-        """`git worktree add` 失败时不能留下只有分支没有目录的现场。"""
+        """`git worktree add` 在**注册之前**失败：不留只有分支没有目录的现场。"""
         (self.repo / ".git" / "worktrees").write_text("occupied\n", encoding="utf-8")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "wf", "--base", self.head)
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "worktree-unsupported")
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-wf"), "")
+
+    def test_post_registration_failure_rolls_everything_back(self) -> None:
+        """钩子非零退出 = 目录、注册、分支都已存在之后才失败：三者都必须收掉。
+
+        只 `branch -D` 收不干净——分支正被那个 worktree 检出，删除必然失败，现场留下
+        「目录 + 注册 + 分支」，主工作树变脏，`git add -A` 还会把切片提交成 gitlink。
+        """
+        hook(self.repo, "post-checkout", "exit 1")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "hk", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "worktree-unsupported")
+        self.assertIn("已回滚", payload["message"])
+        self.assertEqual(worktrees(self.repo), 1, "只剩主工作树")
+        self.assertFalse((self.repo / ".worktrees" / "hk").exists())
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-hk"), "")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        git(self.repo, "add", "-A")
+        self.assertEqual(git(self.repo, "ls-files", ".worktrees"), "", "不能落 gitlink")
+
+    def test_post_registration_failure_unlocks_before_removing(self) -> None:
+        """钩子把 worktree lock 住再失败：回滚先 unlock，否则 `remove --force` 与删分支都失败。"""
+        hook(
+            self.repo,
+            "post-checkout",
+            'git worktree lock "$PWD" >/dev/null 2>&1\nexit 1',
+        )
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "lk", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(worktrees(self.repo), 1)
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-lk"), "")
+        self.assertFalse((self.repo / ".worktrees" / "lk").exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "root 无视目录权限，造不出删不掉的目录")
+    def test_uncollectable_residue_is_reported_not_claimed_as_rolled_back(self) -> None:
+        """目录真删不掉时不许说「已回滚」：message 要列出残留，让接手的人知道现场在哪。"""
+        hook(self.repo, "post-checkout", 'chmod 555 "$(dirname "$PWD")"\nexit 1')
+        try:
+            code, payload = run("create", "--repo", str(self.repo), "--slice", "rz", "--base", self.head)
+        finally:
+            (self.repo / ".worktrees").chmod(0o755)
+        self.assertEqual(code, 1)
+        self.assertIn("未收干净", payload["message"])
+        self.assertIn(".worktrees/rz", payload["message"])
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-rz"), "", "分支仍要收掉")
+
+    def test_unrelated_dirt_in_the_main_worktree_is_not_read_as_an_ignored_failure(self) -> None:
+        """切片自己确实被忽略时，别处的脏文件不能把它判成「没被忽略」并回滚掉。"""
+        hook(
+            self.repo,
+            "post-checkout",
+            'touch "$(git rev-parse --git-common-dir)/../unrelated.txt"\nexit 0',
+        )
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "ok", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+        self.assertTrue((self.repo / ".worktrees" / "ok").is_dir(), "切片不该被回滚")
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".worktrees"), "")
+
+    def test_ignored_by_is_not_fooled_by_a_same_named_global_excludes_file(self) -> None:
+        """全局排除文件恰好也叫 `<某仓库>/.worktrees/.gitignore` 时不许报成 `container`。"""
+        other = self.root / "other"
+        (other / ".worktrees").mkdir(parents=True)
+        excludes = other / ".worktrees" / ".gitignore"
+        excludes.write_text(".worktrees/\n", encoding="utf-8")
+        git(self.repo, "config", "core.excludesFile", str(excludes))
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "gl", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "repository")
+        self.assertFalse((self.repo / ".worktrees" / ".gitignore").exists())
 
     def test_inside_location_uses_the_repository_ignore_rule(self) -> None:
         """仓库已有忽略规则时不再多写容器忽略文件。"""
