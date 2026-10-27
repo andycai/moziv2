@@ -116,7 +116,7 @@ python3 "$SKILL/scripts/worktree.py" status --repo <仓库> --path <worktree> --
 python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --verified [--delete-branch] [--allow-ignored]
 ```
 
-1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [RELAY.md](./RELAY.md)），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的任务简报与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
+1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [`handoff`](./playbooks/handoff.md) 第 6 条），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的任务简报与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
 2. **分配。** 父 agent 串行建唯一 worktree 与分支，基线用确定 SHA。默认树外同级 `<仓库名>.worktrees/<切片ID>`；退到树内 `.worktrees/` 时要求它已被忽略，否则命令拒绝。两者都不覆盖既有目录，切片 ID 只用小写字母、数字与连字符。
 3. **环境准备。** 未跟踪、被忽略的必要配置不会随 worktree 出现（依赖目录、密钥文件）。只按明确清单准备；需要网络安装、或单次准备预计超过 5 分钟时该片不并行——改串行，或先做一次共享准备。
 4. **实现。** worker 只在自己的 worktree 内读写与执行检查，按对应 playbook 保留 TDD 或可见的 skip；精确暂存、逐片本地提交，回报基线与提交 SHA。

@@ -18,8 +18,8 @@ disable-model-invocation: true
 | 复审："看看我这堆服务端改动"、"能不能合" | [review](../mozi-mode/playbooks/review.md) | 要的是修掉 → bug-fix |
 | 吞吐、延迟、内存必须变好 | [hillclimb](../mozi-mode/playbooks/hillclimb.md) | 只是 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆服务、改名、移动模块 | [refactor](../mozi-mode/playbooks/refactor.md) | 需要改变行为才能完成 → feature |
-| 把半路工作交给下一个会话或另一个人 | [handoff](../mozi-mode/playbooks/handoff.md) | 接手别人的半路工作 → session-pickup；跨 harness/跨机器 → 先读 [RELAY.md](../mozi-mode/RELAY.md) |
-| 接手半路的分支/会话 | [session-pickup](../mozi-mode/playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先读 [RELAY.md](../mozi-mode/RELAY.md) |
+| 把半路工作交给下一个会话或另一个人 | [handoff](../mozi-mode/playbooks/handoff.md) | 接手别人的半路工作 → session-pickup；跨 harness/跨机器 → 同一份的「接收方不是同一个执行者时」 |
+| 接手半路的分支/会话 | [session-pickup](../mozi-mode/playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先看交接文件头的基线与交接 SHA |
 | 整理提交 | [commit](../mozi-mode/playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
 | 同一类错误犯了第二次，要把教训变成结构 | [correct](../mozi-mode/playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
 | 给本项目加技能、改技能结构 | [authoring-a-skill](../mozi-mode/playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |

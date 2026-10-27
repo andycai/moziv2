@@ -22,8 +22,8 @@ disable-model-invocation: true
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
-| 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup；换 harness/换机器/换人 → 先按 [RELAY.md](./RELAY.md) 组包 |
-| 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先读 [RELAY.md](./RELAY.md) |
+| 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup；换 harness/换机器/换人 → 同一份 playbook 的「接收方不是同一个执行者时」 |
+| 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先看交接文件头的基线与交接 SHA |
 | 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
 | 同一类错误犯了第二次，要把教训变成结构 | [correct](./playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
 | 改完触发表，想知道请求会不会落到对的 playbook | [eval](./playbooks/eval.md) | 只是用现有技能做事 → 其他 playbook |
@@ -38,7 +38,7 @@ disable-model-invocation: true
 ## 上下文预算
 
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
-- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`、`SKILL.md → GATES.md`、`SKILL.md → RELAY.md`，不再往下一层追。
+- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`、`SKILL.md → GATES.md`，不再往下一层追。
 - 读代码按「入口 → 执行路径 → 相关测试」的顺序，不做全仓通读；搜索先窄后宽。
 - 知识文件按项目入口文档给的顺序加载；`docs/mozi/local/LESSONS.md` 超容量时先合并相近条目再加。
 
