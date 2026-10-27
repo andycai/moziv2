@@ -155,7 +155,8 @@ link: <目标>/.agents/skills/pdf -> <墨子>/skills/office/pdf
 link: <目标>/.agents/skills/docx -> <墨子>/skills/office/docx
 link: <目标>/.agents/skills/xlsx -> <墨子>/skills/office/xlsx
 link: <目标>/.agents/skills/pptx -> <墨子>/skills/office/pptx
-done: 链接 9 项，跳过 1 项
+link: <目标>/.agents/skills/photocraft -> <墨子>/skills/craft/photocraft
+done: 链接 10 项，跳过 1 项
 ```
 
 从 `unity` 换回 `core` 时，profile 外的链接被清掉：
@@ -164,6 +165,7 @@ done: 链接 9 项，跳过 1 项
 $ python3 mozi.py link -t .agents --profile core
 unlink (not in profile): <目标>/.agents/skills/docx
 unlink (not in profile): <目标>/.agents/skills/mozi-improve
+unlink (not in profile): <目标>/.agents/skills/photocraft
 unlink (not in profile): <目标>/.agents/skills/pdf
 unlink (not in profile): <目标>/.agents/skills/pptx
 unlink (not in profile): <目标>/.agents/skills/ui-ugui
@@ -171,7 +173,7 @@ unlink (not in profile): <目标>/.agents/skills/unity-cli
 unlink (not in profile): <目标>/.agents/skills/unity-mode
 unlink (not in profile): <目标>/.agents/skills/unity-pipeline
 unlink (not in profile): <目标>/.agents/skills/xlsx
-done: 链接 0 项，跳过 1 项，清理 profile 外链接 9 项
+done: 链接 0 项，跳过 1 项，清理 profile 外链接 10 项
 ```
 
 目标位置被真实目录占着时（例如有人把技能拷了一份进去），不加 `--force` 会拒绝：
@@ -305,7 +307,7 @@ text 输出（stdout）只列**不健康**的项，汇总里 `same` 是全部健
 $ python3 mozi.py status -t .agents
 profile: unity（version 5.0.0，schema 5）
 differs  docs/mozi/AGENTS.md
-status: same 25、missing 0、differs 1、foreign 0、broken 0
+status: same 26、missing 0、differs 1、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：managed 会被上游版本覆盖，要保留本地改动先手工合并或加 --managed=preserve-local
 # 退出码 1
@@ -317,15 +319,14 @@ next: python3 mozi.py copy -t <目标>/.agents（docs/mozi/AGENTS.md）：manage
 $ rm .agents/skills/ui-ugui && python3 mozi.py status -t .agents
 next: python3 mozi.py link -t <目标>/.agents --profile unity（skills/ui-ugui）
 profile: custom（version 5.0.0，schema 5）
-missing  skills/photocraft
 missing  skills/skynet-mode
 missing  skills/ui-ugui
-status: same 25、missing 3、differs 0、foreign 0、broken 0
+status: same 26、missing 2、differs 0、foreign 0、broken 0
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 # 退出码 1
 ```
 
-注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 干脆与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode` 与 `photocraft`」。按提示跑一次 `link --profile unity` 就回到正常。
+注意上面 `profile: custom`：目标链接集合与任何 profile 都不一致时，`status` 与**源树全部技能**比对，所以除了你删掉的那个，还会多报「本该在 unity profile 里不存在的 `skynet-mode`」。按 `next:` 提示跑一次 `link` 就回到正常——补回被删的那个时，提示会给出覆盖缺失技能的 profile（这里两个都缺，所以是 `all`）。
 
 `profile` 行的取值：`none`（目标上一条本 checkout 的技能链接都没有，通常是还没 `link`）、`custom`（有链接但与任何 profile 都不一致）、`core`/`engineering`/`unity`/`skynet`/`photocraft`/`all`（完全匹配该 bundle），或者 `all`（`manifest.json` 没定义 profiles 时的退化值）。
 
@@ -711,7 +712,7 @@ check: 2 项违规（通过 … 项）
 | `unity-pipeline` | Unity Pipeline 包相关操作 | `unity`、`all` |
 | `ui-ugui` | uGUI 界面开发 | `unity`、`all` |
 | `pdf` / `docx` / `xlsx` / `pptx` | 办公文档读写 | `unity`、`skynet`、`all` |
-| `photocraft` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP | `photocraft`、`all` |
+| `photocraft` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP | `unity`、`photocraft`、`all` |
 
 ### 6.2 一次任务的最小流程
 

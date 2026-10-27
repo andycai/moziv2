@@ -137,6 +137,37 @@ class UsageGuideTest(unittest.TestCase):
             with self.subTest(playbook=book.stem):
                 self.assertIn(f"`{book.stem}`", self.guide)
 
+    def test_skill_table_matches_manifest_profiles(self) -> None:
+        """§6.1 技能表的 profile 列必须与 `manifest.json` 一致。
+
+        只判「profile 名字出现在文档里」时，「技能加了、表格没跟上」不会红：`2026-10-25`
+        把 `mozi-improve` 放进 unity、`d77f3db` 又把 `photocraft` 放进去，两次都是表格晚
+        一步。这里把表格那一列当数据判，成员对不上就失败。
+        """
+        manifest = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))
+        section = self.guide.split("### 6.1", 1)[-1].split("###", 1)[0]
+        rows = re.findall(r"^\| `([^`]+)` (?:/ `[^`]+` )*\|[^|]*\| ([^|]+) \|$", section, re.M)
+        self.assertGreater(len(rows), 6, f"只解析到 {len(rows)} 行技能表：表格格式变了")
+        known = {path.parent.name for path in (REPO / "skills").glob("*/*/SKILL.md")}
+        for cell_names, cell_profiles in rows:
+            documented = {
+                name.strip("` ") for name in re.split(r"[、,]", cell_profiles) if name.strip("` ")
+            } - {"all"}
+            if "全部" in documented:
+                documented = set(manifest["profiles"]) - {"all"}
+            for name in re.findall(r"`([^`]+)`", f"`{cell_names}`"):
+                if name not in known:
+                    continue
+                expected = {
+                    profile for profile, members in manifest["profiles"].items() if name in members
+                } - {"all"}
+                with self.subTest(skill=name):
+                    self.assertEqual(
+                        documented,
+                        expected,
+                        f"§6.1 技能表的 `{name}` 行写的 profile 与 manifest.json 不一致",
+                    )
+
     def test_every_command_block_defines_the_variables_it_uses(self) -> None:
         """每个命令块都能单独复制执行：用了 `$M` 就必须在同块里赋值。
 
