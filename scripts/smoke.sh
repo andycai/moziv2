@@ -192,6 +192,13 @@ mkdir -p "$N"
 want 0 "publish --only copy" $MOZI publish -t "$N" --profile core --only copy
 if grep -q '"skills"' "$N/.mozi/publish.json"; then bad "--only copy 没造 skills 段" "skills 段出现了"; else ok "--only copy 没造 skills 段"; fi
 
+echo "== 13b. 拷贝摘要要报出 seeded 保留数（否则 15 项的发布看起来只有 8 项）"
+K="$TMP/kept"
+mkdir -p "$K"
+want 0 "publish 建基线" $MOZI publish -t "$K" --profile core
+want 0 "幂等再发布" $MOZI publish -t "$K" --profile core
+hasre "摘要含 seeded 保留" "^拷贝: 0 项，跳过 8 项，seeded 保留 8 项"
+
 echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
 F="$TMP/fail"
 mkdir -p "$F"

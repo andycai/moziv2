@@ -1134,10 +1134,13 @@ def cmd_publish(args: argparse.Namespace) -> int:
         copied = sync_knowledge(roots.project, manifest, managed_policy, seeded_policy, args.dry_run)
         conflicts.extend(copied["conflicts"])
         prefix = "would " if args.dry_run else ""
-        print(
-            f"{prefix}拷贝: {copied['actioned']} 项，跳过 {copied['skipped']} 项"
-            f"，创建目录 {copied['created']} 项"
-        )
+        # seeded 保留数必须报出来：只写「拷贝 N 项」会让 15 项的发布看起来只有 8 项，
+        # 读者无法从摘要判断剩下的条目是被跳过了还是根本没被看过
+        tail = f"，创建目录 {copied['created']} 项" if copied["created"] else ""
+        if copied["kept"]:
+            tail += f"，seeded 保留 {copied['kept']} 项"
+            tail += f"（其中上游模板已变 {copied['stale']} 项）" if copied["stale"] else ""
+        print(f"{prefix}拷贝: {copied['actioned']} 项，跳过 {copied['skipped']} 项{tail}")
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
