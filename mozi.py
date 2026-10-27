@@ -1206,14 +1206,16 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
     knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES] + directory_drift
     if knowledge_drift:
         detail = f"（{listing(knowledge_drift)}）"
-        # 建议按状态分：upstream-newer 的文件还是我们发的原件，publish 直接覆盖就好，
-        # 把它们也归进「要保留本地改动先合并」会让人白白翻一遍 diff。
-        fresh = [row["path"] for row in knowledge if row["state"] == "upstream-newer"]
+        # 建议按状态分：missing/upstream-newer 的文件根本没有本地改动可保，publish 直接
+        # 覆盖就好；把它们归进「要保留本地改动先合并」会让人白翻一遍 diff 去找那个改动。
+        fresh = [
+            row["path"] for row in knowledge if row["state"] in ("upstream-newer", "missing")
+        ]
         local = [path for path in knowledge_drift if path not in fresh]
         if fresh and not local:
-            actions.append(f"python3 mozi.py publish -t {project}{detail}：目标还是我们发的原件，直接覆盖")
+            actions.append(f"python3 mozi.py publish -t {project}{detail}：目标上没有本地改动，直接覆盖")
         else:
-            suffix = "；其中 upstream-newer 的无需合并" if fresh else ""
+            suffix = "；其中 missing 与 upstream-newer 的无需合并" if fresh else ""
             actions.append(
                 f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
                 f"要保留本地改动先手工合并或加 --managed=preserve-local{suffix}"
@@ -1670,7 +1672,8 @@ def copy_entry(
     """把一份源文件写到目标；写失败时回报而不是让异常冒出去。
 
     `text` 给出时写入这段文本而不是源文件的字节：`managed` 与 `seeded` 条目都要先剪掉
-    上游专有片段（`seed:cut`）。
+    上游专有片段（`seed:cut`）。走文本路径时仍把源文件的权限位搬过去——`copy2` 会带，
+    不补的话同一个文件会因为「里面有没有标记块」而拿到不同权限（755 变 644）。
     `replacing` 表示目标已有旧内容：打印 `overwrite:` 而不是 `copy:`，让覆盖在输出里可见。
     """
     verb = "overwrite" if replacing else "copy"
@@ -1683,6 +1686,7 @@ def copy_entry(
                 shutil.copy2(source, dest)
             else:
                 dest.write_text(text, encoding="utf-8")
+                shutil.copymode(source, dest)
         except OSError as exc:
             print(f"error: 无法写入 {dest}：{exc}", file=sys.stderr)
             return False
