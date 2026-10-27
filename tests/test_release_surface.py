@@ -95,7 +95,7 @@ def read_frontmatter(text: str) -> dict[str, str] | None:
     for line in lines[1:]:
         if line.strip() == "---":
             return fields
-        if key and (line.startswith("  ") or line.startswith("\t")):
+        if key and line.startswith(("  ", "\t")):
             fields[key] = (fields[key] + " " + line.strip()).strip()
         elif ":" in line:
             key, _, value = line.partition(":")
@@ -212,7 +212,7 @@ def is_note_record(path: Path) -> bool:
 
 def unpublished_markdown(root: Path) -> list[Path]:
     """不在知识层里、也不随发布出去的 Markdown：仓库根文档与技能树。"""
-    files = [path for path in sorted(root.glob("*.md"))]
+    files = sorted(root.glob("*.md"))
     skills_dir = root / "skills"
     if skills_dir.is_dir():
         files += [path for path in sorted(skills_dir.rglob("*.md")) if not SKIP_DIRS.intersection(path.parts)]
