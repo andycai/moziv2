@@ -18,7 +18,7 @@ Status: implemented
 
 两个技能的确认门都是硬门：列出候选或报告后停止当前回合，等用户明确回复；确认前不改代码、不提交、不部署。执行阶段复用 mozi-mode 的 `refactor`、`feature`、`bug-fix` playbook 与 `GATES.md`，不为审计另造一套交付合同。
 
-`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.4.0。README、USAGE 与仓库测试中的 profile 期望同步更新。确认门、description 触发词与技能级路由由 `tests/test_release_surface.py` 与 `tests/skill_routing_cases.tsv` 检查；根目录规程的 200 行预算也接进发布面，新增 `CHECKLIST.md` 超限会让测试失败。早停审计的未审组与 `未知` 一样进入判定表：没有逐组具名接受就不能给「可上线」；批准菜单把修复、P0/P1 豁免与 `未知`/未审接受分开，`全部执行` 不隐含后两类。
+`manifest.json` 新增 `engineering` profile（`mozi-mode` + 两个审计技能），`all` 覆盖全部技能；`core` 保持只有 `mozi-mode`，最小接入不变。发布版本记为 4.4.0。README 与仓库测试中的 profile 期望同步更新。确认门、description 触发词与技能级路由由 `tests/test_release_surface.py` 与 `tests/skill_routing_cases.tsv` 检查；根目录规程的 200 行预算也接进发布面，新增 `CHECKLIST.md` 超限会让测试失败。早停审计的未审组与 `未知` 一样进入判定表：没有逐组具名接受就不能给「可上线」；批准菜单把修复、P0/P1 豁免与 `未知`/未审接受分开，`全部执行` 不隐含后两类。
 
 ## 曾考虑的替代方案
 
@@ -56,4 +56,4 @@ Status: implemented
 - `python3 docs/mozi/scripts/check.py`：知识层形态与 Agent Note 骨架。
 - `python3 mozi.py status -t .agents`：清单、profile 与目标链接双向一致。
 - `python3 -m unittest discover -s tests`：技能 frontmatter、行数预算、playbook 入口、相对链接与 profile 行为。
-- `python3 tests/usage_drill.py`：USAGE 示例的端到端复跑，含新 profile 与版本号。
+- `python3 tests/usage_drill.py`：命令示例的端到端复跑，含新 profile 与版本号。

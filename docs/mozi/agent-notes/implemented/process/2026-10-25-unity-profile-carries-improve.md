@@ -28,7 +28,7 @@ Status: implemented
 
 收益：Unity 项目跑一次 `link --profile unity` 就能同时拿到模式技能与改进技能，不需要在「丢掉 `unity-mode`」和「多拿 `skynet-mode`」之间选；`unity` 与 `engineering` 在改进技能上行为一致，路由与文档只需解释一条规则。
 
-代价：`link --profile unity` 的链接数从 9 项变 10 项，`USAGE.md` 的 `link` 示例、裁剪示例、`profile: custom` 示例与技能表都要同步改，`tests/usage_drill.py` 的事实对账随之变动；已按旧 `unity` 接入的目标重跑一次 `link` 会自动补上链接。原本只想拿 `mozi-mode` + `unity-mode` 的目标，现在需要接受多一个技能，或者退回 `core` 再手工选。
+代价：`link --profile unity` 的链接数从 9 项变 10 项，`link` 示例、裁剪示例、`profile: custom` 示例与技能表都要同步改，`tests/usage_drill.py` 的事实对账随之变动；已按旧 `unity` 接入的目标重跑一次 `link` 会自动补上链接。原本只想拿 `mozi-mode` + `unity-mode` 的目标，现在需要接受多一个技能，或者退回 `core` 再手工选。
 
 风险：Unity 项目里「改个 bug」的请求可能被更宽的改进技能抢走。边界仍由 `mozi-improve` 的「不用于」与 `mozi-mode` 路由表约束，本次不新增文案；若路由回归集出现误吸，再按 `authoring-a-skill` 的触发表流程收紧。
 
@@ -36,7 +36,7 @@ Status: implemented
 
 - f1：`manifest.json` 的 `unity` 含 `mozi-mode` 与 `mozi-improve`，仍含 `unity-mode`、`unity-cli`、`unity-pipeline`、`ui-ugui` 与四个办公技能；`skynet` 不含 `mozi-improve`。
 - f2：`python3 -m unittest discover -s tests` 失败于 `unity` profile 内容被改回或顺序漂移的位置（`tests/test_mozi.py` 的 `test_real_manifest_profiles_are_consistent`）。
-- f3：`python3 tests/usage_drill.py` 通过，`USAGE.md` 里 `--profile unity` 的链接数、裁剪数与 `profile: custom` 的缺失项与实测输出逐字一致。
+- f3：`python3 tests/usage_drill.py` 通过，`--profile unity` 的链接数、裁剪数与 `profile: custom` 的缺失项与实测输出逐字一致。
 - f4：对真实 Unity 项目跑 `python3 mozi.py link -t <目标> --profile unity` 后，`status` 报 `profile: unity` 且退出 0，`doctor` 通过。
 
 ## 验证

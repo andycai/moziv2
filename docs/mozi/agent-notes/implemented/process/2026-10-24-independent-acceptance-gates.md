@@ -67,7 +67,7 @@ Status: implemented
 
 stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；成功时 `verdict`（`PASS`）、`grade`、`base`、`candidate`、`judgement`、`independence`（固定 `声明级`）与 `checks`；失败时 `reason`（闭集里的一个代码）与 `message`。退出码：`0` 通过；`1` 证据不成立或仓库不可用；`2` 用法错误（`bad-argument`）。
 
-字段定义不在本文复述：`gate.py schema` 是唯一事实源，它同时输出 receipt / record / review / result / dispatch / finding 的键名、四种分级、取值闭集、证据阈值与拒绝原因。`GATES.md`（45 行预算）与 `USAGE.md` 只指向它——本文早先那版把同一张表抄在这里，正是「三到四份副本互相钉死」的来源之一。
+字段定义不在本文复述：`gate.py schema` 是唯一事实源，它同时输出 receipt / record / review / result / dispatch / finding 的键名、四种分级、取值闭集、证据阈值与拒绝原因。`GATES.md`（45 行预算）只指向它——本文早先那版把同一张表抄在这里，正是「三到四份副本互相钉死」的来源之一。
 
 门禁的判定边界：`grade` 必须是字符串（对象或数组以 `bad-grade` 拒绝，不抛 traceback）；`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选与基线必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 只允许「改 + 已解决 + 复现记录」或「舍弃 + 核实误报 + 反证记录」，「讨论」「仅记录」与阻塞严重度互斥。校验一开始就取快照、结束前再取一次，且两次都要求 `HEAD` 仍等于候选：检查期间出现新提交或范围脏改动，以 `changed-during-check` 拒绝。`git diff --name-only --no-renames` 取变更路径，避免 rename 检测只报新路径而藏起范围外的删除。
 

@@ -65,7 +65,7 @@ worktree 路径、分支、基线 SHA、agent ID、交回提交与状态只在�
 
 ### 隔离配方
 
-隔离只有四条 git 命令，写在 `PARALLEL.md` 的 worktree 生命周期一节；`docs/USAGE.md` §7.4 给出同一份可复制配方。
+隔离只有四条 git 命令，写在 `PARALLEL.md` 的 worktree 生命周期一节。
 
 ```bash
 mkdir -p .worktrees && printf '*\n' > .worktrees/.gitignore      # 先忽略容器，再建切片

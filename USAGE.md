@@ -219,7 +219,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 ### 5.2 Agent Notes（决策记录）
 
-完整规范见 [`agent-notes/README.md`](mozi/agent-notes/README.md)。要点：
+完整规范见 [`agent-notes/README.md`](docs/mozi/agent-notes/README.md)。要点：
 
 - 路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`：生命周期分 `proposed` / `implemented` / `rejected` / `archived`，分类分 `feature` / `bug-fix` / `simplification` / `architecture` / `process` / `testing`。
 - 必需四节：`## 问题`、`## 决策`、`## 曾考虑的替代方案`、`## 后果`。

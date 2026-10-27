@@ -53,5 +53,5 @@ Status: implemented
 - `python3 mozi.py status -t .agents`：profile、版本与目标链接双向一致。
 - `python3 mozi.py doctor -t .agents`：清单、技能树与发布面。
 - `python3 -m unittest discover -s tests`：技能契约、路由、确认门、profile 与预算。
-- `python3 tests/usage_drill.py`：USAGE 示例与事实行复跑。
+- `python3 tests/usage_drill.py`：命令示例与事实行复跑。
 - 人工复核：9 组 45 条逐条看证据是否能在代码/CI 取得；参考/替换场景是否能按 BENCHMARK 落成 workload 与 parity 矩阵。

@@ -10,14 +10,14 @@ Status: implemented
 
 - **体裁混装。** 「一次交付什么时候算完成」大约 25 行，剩下的是 receipt 的 JSON 字段手册（占 48% 字符）、`gate.py` 的判定边界与已知旁路说明。
 - **测试只允许变长。** `tests/test_release_surface.py` 逐项要求文档含有 31 个拒绝原因码、7 个小节名、`MIN_EVIDENCE_CHARS` 的数值与若干固定短语，却没有任何行数上限。同类文档里 playbook 有 40 行预算、`SKILL.md` 有 150 行——只有这份没有。
-- **三到四份副本互相钉死。** 同一批事实同时写在 `GATES.md`、`USAGE.md` §7、Agent Note 的「辅助命令契约」与 `gate.py` 的 docstring 里，改一处要改四处。
+- **三到四份副本互相钉死。** 同一批事实同时写在 `GATES.md`、Agent Note 的「辅助命令契约」与 `gate.py` 的 docstring 里，改一处要改三处。
 - **承诺与成本错配。** 证据内容启发式（212 行，占脚本 19%）自己声明「包装命令、编造输出都能通过」。按反伪造的规格写，只交付声明级保证。
 
 文档没法比它描述的机器更简单：只要脚本保留这些判定，文档就必须解释它们。
 
 ## 决策
 
-- **`gate.py schema` 是 receipt 形态的唯一事实源。** 新动词打印字段模板、取值闭集、分级表、证据阈值与拒绝原因。`GATES.md` 与 `USAGE.md` 只指向它，不抄副本；发布面测试改为断言「模板键与 `REQUIRED` 一致」「模板填上真实 SHA 后能过门禁」「文档抄了超过 3 个原因码就失败」。
+- **`gate.py schema` 是 receipt 形态的唯一事实源。** 新动词打印字段模板、取值闭集、分级表、证据阈值与拒绝原因。`GATES.md` 只指向它，不抄副本；发布面测试改为断言「模板键与 `REQUIRED` 一致」「模板填上真实 SHA 后能过门禁」「文档抄了超过 3 个原因码就失败」。
 - **`GATES.md` 只写合同，45 行预算。** 四段角色、分级表、判据载体、门禁命令、失效与声明级边界。预算由 `tests/test_release_surface.py` 的 `GATES_LINE_BUDGET` 执行，并写进 `authoring-a-skill.md`（技能随链接发布，目标项目看不到仓库侧测试）。
 - **删掉判据哈希（`judgement{path,hash}` → `judgement: <path>`）。** 两重绑定是同一件事的第二个事实源：候选 SHA 已经绑定版本，`validate_judgement` 又从候选 blob 取内容、`validate_criteria` 再逐条比对文本。`dirty-criteria` 保留但换了语义：不再比对哈希，而是「载体在工作区有未提交改动即拒」——载体常先提交在基线里、不进 `scope`，`dirty-scope` 兜不住它，而作者取证读的正是工作区那份。
 - **删掉 `exemption{authorized_by,reason,gaps}`。** 保留 `downgrade_by`（谁授权的）与 `grade_reason`（为什么）。`verdict` 恒为 `PASS`，输出里的 `grade` 说明这是哪一档；不再有「已按豁免交付」这个第二出口。

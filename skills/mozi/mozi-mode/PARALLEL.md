@@ -105,7 +105,7 @@ brief 与 report 都是会话内联文本。worker 不得在仓库里新建报�
 
 ## worktree 生命周期
 
-隔离用 git 原生命令，不装辅助脚本；四条命令加两条守卫，与 `docs/USAGE.md` §7.4 是同一份。
+隔离用 git 原生命令，不装辅助脚本；四条命令加两条守卫。
 
 ```bash
 test -L .worktrees && { echo '.worktrees 是符号链接：换成仓库内的普通目录'; exit 1; }   # 容器必须是普通目录

@@ -11,7 +11,7 @@ Status: implemented
 - **大半判定是 git 的原生行为。** `create` 拒绝已存在分支/路径/非法基线、`remove` 拒绝脏目录、`branch -d` 拒绝未合入分支——这些 git 自己会 `fatal` 退出。脚本只是把同样的判定重写一遍，再翻译成 JSON 与原因码。
 - **一条判定无法核实自己。** `remove --verified` 只检查这个 flag 在不在，它无法知道验收是否真的通过；`--allow-ignored` 同理。这和 2026-10-27 那次「删掉证明不了自己声称的东西的字段」是同一形状。
 - **增长来自审查轮，不来自需求。** 20 次提交里绝大多数是 `fix: 处置审查方的 F1/F2/F3`：每发现一个边界就加一条原因码 + 一条 message + 一句 `PARALLEL.md` + 一到两条测试 + 一段 Agent Note。脚本从 327 行长到 661 行，测试长到 951 行 / 73 例。
-- **文档被迫替脚本背实现细节。** `PARALLEL.md` 的 worktree 生命周期 22 行在逐字解释 JSON 字段、`ignored_by` 三分类与回滚顺序；同一份事实在 `docs/USAGE.md` §7.4（34 行）、本目录的「辅助命令契约」节与 `worktree.py` 的 docstring 里各有一份。文档没法比它描述的机器更简单。
+- **文档被迫替脚本背实现细节。** `PARALLEL.md` 的 worktree 生命周期 22 行在逐字解释 JSON 字段、`ignored_by` 三分类与回滚顺序；同一份事实在本目录的「辅助命令契约」节与 `worktree.py` 的 docstring 里各有一份。文档没法比它描述的机器更简单。
 
 真正只有 git 不做、且做错会**静默出事**的，只有两条：
 
@@ -20,7 +20,7 @@ Status: implemented
 
 ## 决策
 
-- **删掉 `skills/mozi/mozi-mode/scripts/worktree.py` 与 `tests/test_worktree.py`。** 隔离用四条命令，写在 `PARALLEL.md` 的 worktree 生命周期一节，并在 `docs/USAGE.md` §7.4 给出可复制的同一份配方。
+- **删掉 `skills/mozi/mozi-mode/scripts/worktree.py` 与 `tests/test_worktree.py`。** 隔离用四条命令，写在 `PARALLEL.md` 的 worktree 生命周期一节。
 - **守卫从脚本降级为配方，但保留可失败的断言。** 断言只看「worktree 生命周期」这一节，且每条守卫一个可执行标记：容器忽略先于创建（`.worktrees/.gitignore`）、不覆写既有忽略文件（`[ -e … ] ||`）、符号链接容器被拒（`test -L`）、`add` 失败不吞成成功（`exit 1`）、删前看得见被忽略文件（`status --porcelain --ignored -uall`）与归档动作。判整份文档时别处的同词能把删除掩盖掉——实测删掉整条「清理」仍全绿，所以改成按节判。`REMOVED_WORKTREE_HELPER` 钉住脚本不会复活。
 - **清理义务从四处副本收敛成一句指针。** `SKILL.md` 收尾、`bug-fix` / `feature` / `refactor` 各留一行指向 `PARALLEL.md`，不再复述 `audit` / `remove --verified --delete-branch` 这串命令。
 - **`tests/parallel_drill.py` 直接执行文档里那段配方。** 它从 `PARALLEL.md` 抽出 bash 段落（替换 `<id>` 与 `<基线SHA>`）再跑，文档与命令分叉就红；覆盖容器忽略先于创建、既有忽略文件不被覆写、两片并行、串行集成、冲突定界修复、脏目录被 git 拒绝、被忽略文件先归档再删、`add` 失败后的孤儿分支回收、符号链接容器被拒、收尾对账。
@@ -45,7 +45,7 @@ Status: implemented
 
 - c1：`skills/mozi/mozi-mode/scripts/worktree.py` 与 `tests/test_worktree.py` 不存在，且 `parallel_doc_problems` 对此有反向断言。
 - c2：`PARALLEL.md` 的 worktree 生命周期给出配方与两条守卫，`PARALLEL_RECIPE` 的每条标记只在该节内判定；删掉整条「清理」、去掉 `--ignored`/`-uall`、去掉符号链接检查或「不覆写」都会变红。
-- c3：`docs/USAGE.md` §7.4 是同一份配方，排障表覆盖被忽略文件被删、gitlink、脏目录三种症状；`test_usage_guide.py` 不再把 `worktree.py` 当 CLI 判。
+- c3：排障表覆盖被忽略文件被删、gitlink、脏目录三种症状；`test_usage_guide.py` 不再把 `worktree.py` 当 CLI 判。
 - c4：`python3 tests/parallel_drill.py` 全步通过，且它执行的是从文档抽出的配方；覆盖容器忽略、不覆写、被忽略文件归档、`add` 失败回收与符号链接容器。
 - c5：`python3 -m unittest discover -s tests` 与 `python3 docs/mozi/scripts/check.py` 全通过。
 

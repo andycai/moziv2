@@ -12,7 +12,7 @@ Status: implemented
 - 为它写的护栏 336 行（`relay_contract_problems` 与三个辅助函数 220 行 + 12 条用例 116 行），测试/正文比 3.3:1。同层的 `PARALLEL.md` 131 行配 5 条用例、`GATES.md` 44 行（压缩后；当时的 117 行）配 9 条。
 - 同一事实写了两遍就要两条用例：「提交、写包、再过界」与「交出方五步」各写一遍顺序，于是顺序断言要判两次（`test_relay_order_inverted_fails` 与 `test_relay_giver_order_inverted_fails`）。
 - 5 次提交里 4 次是 `fix`，且都在改文档自身的形状与顺序；判法修了三轮，记录自己承认残余「词表仍为闭集，换同义动作可绕」。
-- 发布面要维护 13 处指针：三张触发表（`SKILL.md`、skynet-mode、unity-mode）、两个 playbook、`PARALLEL.md`、`USAGE.md` 三处。而 `tests/routing_cases.tsv` 把「换另一个 harness」判给 `handoff`、把「这个会话用不了了」判给 `session-pickup`——`RELAY.md` 是唯一进了触发表却路由不到的规程，只能挂在「不适用」那一栏。
+- 发布面要维护 13 处指针：三张触发表（`SKILL.md`、skynet-mode、unity-mode）、两个 playbook、`PARALLEL.md`、其余三处。而 `tests/routing_cases.tsv` 把「换另一个 harness」判给 `handoff`、把「这个会话用不了了」判给 `session-pickup`——`RELAY.md` 是唯一进了触发表却路由不到的规程，只能挂在「不适用」那一栏。
 
 换句话说：**复杂度不来自它写了什么，而来自它是一个没有归属的副本。** 护栏只能钉措辞（钉不住行为），钉不住时就得改判法，改判法又产生新的措辞。
 
@@ -47,7 +47,7 @@ Status: implemented
 ## 交付边界（本次的环境限制，不是设计的一部分）
 
 本次交付与另一个会话在同一分支上交替提交，因此候选提交是一个合成树：`base..candidate` 含 17 项改动，
-其中 12 项属于那边的交付（`gate.py` schema v2 收缩、切片 worktree 的容器落点、`PARALLEL.md` 与 `USAGE.md`
+其中 12 项属于那边的交付（`gate.py` schema v2 收缩、切片 worktree 的容器落点、`PARALLEL.md`
 同步等），只有 5 项属本交付。作者用 `git add -A` 提交时把对方未提交的 9 个文件卷进了同一个提交（`983a113`）。
 
 - **为什么不改写历史**：对方已在此之上继续提交（`8ed0cf9`），rebase 会把它们一起搬走。

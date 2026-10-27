@@ -54,5 +54,5 @@ Status: implemented
 - `python3 mozi.py status -t .agents`：profile、版本与目标链接双向一致。
 - `python3 mozi.py doctor -t .agents`：清单与发布面可发布。
 - `python3 -m unittest discover -s tests`：技能契约、路由回归、确认门与 profile 行为。
-- `python3 tests/usage_drill.py`：USAGE 示例与版本事实行复跑。
+- `python3 tests/usage_drill.py`：命令示例与版本事实行复跑。
 - 人工复核：9 组 45 条逐条看证据是否都能在代码/CI 取得；旧 Note 与新 Note 的取代标记互链。

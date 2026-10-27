@@ -4,8 +4,6 @@
 
 发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
 
-完整接口、逐条示例与故障排查见 [USAGE.md](docs/USAGE.md)。
-
 ```bash
 python3 mozi.py publish -t <项目根> --profile core            # 技能 → <项目根>/.agents/skills/，知识 → <项目根>，写 .mozi/publish.json
 python3 mozi.py status  -t <项目根>                           # 只读门禁：清单、源技能树、两个根、版本戳

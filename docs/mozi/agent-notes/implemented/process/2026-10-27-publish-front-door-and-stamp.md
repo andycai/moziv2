@@ -52,6 +52,6 @@ Status: implemented
 
 收益：一条命令发完、一条命令判完；目标侧第一次有了「我基于哪一版」的可核对记录，于是「技能已更新、知识还是旧版」从不可见变成 `upstream-newer`；v1 与 v2 并存从静默的 `foreign` 变成 `checkout-mismatch`。
 
-代价：目标仓库多一个随发布变化的文件（`.mozi/publish.json`），它的 `published_at` 每次发布都会变——不想要就 `--no-stamp`，代价是回到两方比对。`status` 的输出从 5 列变成 8 列，读的人要分得清 `local-modified` 与 `upstream-newer`，因此两者的处置写在 `README.md` 与 `USAGE.md` §3.4 的同一张表里。
+代价：目标仓库多一个随发布变化的文件（`.mozi/publish.json`），它的 `published_at` 每次发布都会变——不想要就 `--no-stamp`，代价是回到两方比对。`status` 的输出从 5 列变成 8 列，读的人要分得清 `local-modified` 与 `upstream-newer`，因此两者的处置写成同一张表。
 
 `status --format json` 新增 `roots`、`publish`、`stale_templates`、`harnesses` 四个字段并扩了 `counts` 的键；技能行加了 `harness` 与 `target`。只增不改，按清单 `schema` 的规则，改语义时才升版。`publish.profile` 改成 `publish.profiles`（按 harness 列出），这是本版唯一一处语义变更，因为单值在多 harness 下没有意义。
