@@ -9,6 +9,10 @@
 
 锚点是**主工作树**，不是「任意工作树根」：从链接 worktree 也能 `rev-parse --show-toplevel`，
 若以它为基准，脏主目录检查、`<仓库>.worktrees` 命名与清理判定都会各自长出一套。
+
+默认落点是树内容器 `<仓库>/.worktrees/<切片ID>`：容器缺就建，仓库没忽略它时由容器自己
+忽略自己（写 `<仓库>/.worktrees/.gitignore`），不动仓库那份入库的 `.gitignore`。
+树外同级 `<仓库名>.worktrees/<切片ID>` 仍可用 `--location outside` 选择。
 """
 
 from __future__ import annotations
@@ -24,6 +28,8 @@ from typing import Any
 SLICE_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 BRANCH_PREFIX = "mozi-"
 WORKTREE_DIR = ".worktrees"
+CONTAINER_IGNORE = "# 由 worktree.py 建：切片 worktree 不随仓库入库\n*\n"
+CONTAINER_MARK = CONTAINER_IGNORE.splitlines()[0]
 
 
 class Refused(Exception):
@@ -148,8 +154,8 @@ def worktree_entries(repo: Path) -> list[dict[str, str]]:
     return entries
 
 
-def default_location(repo: Path, slice_id: str) -> Path:
-    return repo.parent / f"{repo.name}.worktrees" / slice_id
+def outside_location(repo: Path, slice_id: str) -> Path:
+    return repo.parent / f"{repo.name}{WORKTREE_DIR}" / slice_id
 
 
 def inside_location(repo: Path, slice_id: str) -> Path:
@@ -179,6 +185,41 @@ def lands_inside(repo: Path, path: Path) -> bool:
     """按真实落点判断：`<仓库>.worktrees` 若是指向仓库的符号链接，outside 会落进工作树。"""
     resolved = path.parent.resolve() if not path.exists() else path.resolve()
     return resolved == repo or repo in resolved.parents
+
+
+def container_ignores_itself(container: Path) -> bool:
+    """容器里的忽略文件是不是本工具写的：用来区分忽略来自仓库规则还是容器自己。"""
+    gitignore = container / ".gitignore"
+    return gitignore.is_file() and CONTAINER_MARK in gitignore.read_text(encoding="utf-8", errors="replace")
+
+
+def prepare_container(repo: Path) -> str:
+    """备好树内容器 `<仓库>/.worktrees/`，返回忽略来自哪一层（`repository` / `container`）。
+
+    容器缺目录就建；仓库没忽略它时由容器自己忽略自己，而不是替用户改入库的 `.gitignore`。
+    容器若被符号链接到仓库外，写进去的 worktree 会落在别人目录里却仍自称 inside，直接拒绝。
+    """
+    container = repo / WORKTREE_DIR
+    if (container.is_symlink() or container.exists()) and (
+        not container.is_dir() or not lands_inside(repo, container)
+    ):
+        raise Refused(
+            "location-not-ignored",
+            f"{WORKTREE_DIR}/ 的真实落点不在仓库内（{container}）：换成仓库内的普通目录再建切片",
+        )
+    by_repository = ignored(repo, container) and not container_ignores_itself(container)
+    container.mkdir(parents=True, exist_ok=True)
+    if by_repository:
+        return "repository"
+    gitignore = container / ".gitignore"
+    if not container_ignores_itself(container):
+        gitignore.write_text(CONTAINER_IGNORE, encoding="utf-8")
+    if not ignored(repo, container):
+        raise Refused(
+            "location-not-ignored",
+            f"{WORKTREE_DIR}/ 无法被 Git 忽略：检查仓库 .gitignore 里的否定规则",
+        )
+    return "container"
 
 
 def require_slice(args: argparse.Namespace) -> str:
@@ -232,29 +273,26 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
     branch = f"{BRANCH_PREFIX}{slice_id}"
     if branch_exists(repo, branch):
         raise Refused("branch-exists", f"分支 {branch} 已存在，不接管别人的成果")
+    ignored_by = ""
     if args.location == "inside":
         path = inside_location(repo, slice_id)
         if path.exists():
             raise Refused("path-exists", f"{path} 已存在，不覆盖既有目录")
-        if not ignored(repo, path.parent):
-            raise Refused(
-                "location-not-ignored",
-                f"{WORKTREE_DIR}/ 没有被 Git 忽略：先加入 .gitignore，避免 worktree 污染仓库",
-            )
+        ignored_by = prepare_container(repo)
     else:
-        path = default_location(repo, slice_id)
+        path = outside_location(repo, slice_id)
         if path.exists():
             raise Refused("path-exists", f"{path} 已存在，不覆盖既有目录")
         if lands_inside(repo, path):
             raise Refused(
                 "location-not-ignored",
-                f"{path} 的真实落点在仓库工作树内（符号链接）：改用树内位置并先忽略，或修正链接",
+                f"{path} 的真实落点在仓库工作树内（符号链接）：改用树内位置，或修正链接",
             )
     path.parent.mkdir(parents=True, exist_ok=True)
     ok, out, err = git_try(repo, "worktree", "add", "-b", branch, str(path), base)
     if not ok:
         raise Refused("worktree-unsupported", f"git worktree add 失败：{err or out}")
-    return {
+    payload: dict[str, Any] = {
         "ok": True,
         "verb": "create",
         "slice": slice_id,
@@ -263,6 +301,9 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
         "base": base,
         "location": args.location,
     }
+    if args.location == "inside":
+        payload["ignored_by"] = ignored_by
+    return payload
 
 
 def find_worktree(repo: Path, target: Path) -> dict[str, str] | None:
@@ -429,7 +470,7 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument("--repo", required=True)
     create.add_argument("--slice", required=True)
     create.add_argument("--base", required=True)
-    create.add_argument("--location", choices=("outside", "inside"), default="outside")
+    create.add_argument("--location", choices=("inside", "outside"), default="inside")
     create.set_defaults(func=cmd_create)
 
     audit = verbs.add_parser("audit", help="列出所有切片 worktree 的干净/合入状态")

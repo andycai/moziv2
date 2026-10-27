@@ -837,7 +837,7 @@ $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate
 
 ```bash
 python3 <技能目录>/scripts/worktree.py check  --repo <主工作树>
-python3 <技能目录>/scripts/worktree.py create --repo <主工作树> --slice <id> --base <SHA> [--location outside|inside]
+python3 <技能目录>/scripts/worktree.py create --repo <主工作树> --slice <id> --base <SHA> [--location inside|outside]
 python3 <技能目录>/scripts/worktree.py audit  --repo <主工作树> --base <SHA>
 python3 <技能目录>/scripts/worktree.py status --repo <主工作树> --path <worktree> --base <SHA>
 python3 <技能目录>/scripts/worktree.py remove --repo <主工作树> --path <worktree> [--verified] [--delete-branch] [--allow-ignored]
@@ -850,23 +850,23 @@ $ python3 .../worktree.py check --repo .
 {"ok": true, "verb": "check", "repo_root": "<仓库>", "head": "0ccfc1a51d2bfeebd88fbe5205851f14c533a65b", "branch": "main", "dirty": false, "problems": []}
 
 $ python3 .../worktree.py create --repo . --slice feat-a --base HEAD
-{"ok": true, "verb": "create", "slice": "feat-a", "path": "<仓库>.worktrees/feat-a", "branch": "mozi-feat-a", "base": "0ccfc1a5…", "location": "outside"}
+{"ok": true, "verb": "create", "slice": "feat-a", "path": "<仓库>/.worktrees/feat-a", "branch": "mozi-feat-a", "base": "0ccfc1a5…", "location": "inside", "ignored_by": "repository"}
 
 $ python3 .../worktree.py audit --repo . --base HEAD
 {"ok": true, "verb": "audit", "repo_root": "<仓库>", "base": "0ccfc1a5…", "head": "0ccfc1a5…", "worktrees": [{"path": "…/feat-a", "slice": "feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "commits": 0, "clean": true, "ignored": false, "merged": true, "managed": true, "removable": true}], "cleanup": ["…/feat-a"]}
 
-$ python3 .../worktree.py status --repo . --path <仓库>.worktrees/feat-a --base HEAD
+$ python3 .../worktree.py status --repo . --path <仓库>/.worktrees/feat-a --base HEAD
 {"ok": true, "verb": "status", "path": "…/feat-a", "branch": "mozi-feat-a", "head": "0ccfc1a5…", "base": "0ccfc1a5…", "commits": 0, "dirty": false}
 
-$ python3 .../worktree.py remove --repo . --path <仓库>.worktrees/feat-a
+$ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a
 {"ok": false, "verb": "remove", "reason": "not-verified", "message": "父级尚未验收：确认范围检查、集成复验与审查都已通过后再加 --verified"}
 # 退出码 1
 
-$ python3 .../worktree.py remove --repo . --path <仓库>.worktrees/feat-a --verified --delete-branch
+$ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --verified --delete-branch
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在 `<仓库>.worktrees/<id>`（树外），`--location inside` 落在 `<仓库>/.worktrees/<id>` 且要求该目录已被忽略。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建，仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略（`ignored_by` 说明忽略来自 `repository` 还是 `container`），不替你改入库的 `.gitignore`；`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
 
 ## 8 自检与 CI
 
@@ -914,7 +914,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
 | `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
-| `worktree.py` 返回 `location-not-ignored` | 树内 worktree 目录没被忽略 | 把 `.worktrees/` 加进 `.gitignore`，或改用默认的树外位置 |
+| `worktree.py` 返回 `location-not-ignored` | `.worktrees/` 容器被符号链接到仓库外，或仓库规则否定了容器的忽略文件 | 把 `.worktrees/` 恢复成仓库内的普通目录；检查 `.gitignore` 里与之冲突的否定规则 |
 
 ## 10 速查表
 

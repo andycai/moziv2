@@ -132,6 +132,7 @@ class CheckTest(WorktreeCase):
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "not-main-worktree")
         self.assertFalse((self.root / "linked.worktrees").exists())
+        self.assertFalse((self.repo / ".worktrees").exists(), "拒绝发生在建容器之前")
 
     def test_dirty_worktree_is_refused(self) -> None:
         (self.repo / "README.md").write_text("# changed\n", encoding="utf-8")
@@ -144,29 +145,49 @@ class CheckTest(WorktreeCase):
 
 
 class CreateTest(WorktreeCase):
-    def test_default_location_is_outside_the_repository(self) -> None:
+    def test_default_location_is_inside_the_repository(self) -> None:
         code, payload = run("create", "--repo", str(self.repo), "--slice", "p1", "--base", self.head)
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["verb"], "create")
         self.assertEqual(payload["branch"], "mozi-p1")
         self.assertEqual(payload["base"], self.head)
-        self.assertEqual(payload["location"], "outside")
-        expected = self.root / "proj.worktrees" / "p1"
+        self.assertEqual(payload["location"], "inside")
+        expected = self.repo / ".worktrees" / "p1"
         self.assertEqual(Path(payload["path"]).resolve(), expected.resolve())
         self.assertTrue(expected.is_dir())
         self.assertEqual(git(expected, "rev-parse", "HEAD"), self.head)
         self.assertEqual(git(expected, "rev-parse", "--abbrev-ref", "HEAD"), "mozi-p1")
         self.assertIn(str(expected.resolve()), git(self.repo, "worktree", "list", "--porcelain"))
+        self.assertFalse((self.root / "proj.worktrees").exists())
 
-    def test_inside_location_requires_an_ignored_directory(self) -> None:
-        """树内位置会进 `git status`：没有忽略规则就拒绝，不静默污染仓库。"""
-        code, payload = run(
-            "create", "--repo", str(self.repo), "--slice", "p2", "--base", self.head, "--location", "inside"
-        )
+    def test_container_is_created_and_ignores_itself(self) -> None:
+        """容器不存在就建；仓库没忽略它时由容器自己忽略，不碰仓库的 `.gitignore`。"""
+        self.assertFalse((self.repo / ".worktrees").exists())
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c1", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+        self.assertTrue((self.repo / ".worktrees").is_dir())
+        self.assertTrue((self.repo / ".worktrees" / ".gitignore").is_file())
+        self.assertEqual(git(self.repo, "check-ignore", ".worktrees/c1"), ".worktrees/c1")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "容器不该让主工作树变脏")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c2", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+
+    def test_container_symlinked_outside_the_repository_is_refused(self) -> None:
+        """容器指向仓库外时 worktree 会写进别人的目录却自称 inside：拒绝并保持现场干净。"""
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (self.repo / ".git" / "info" / "exclude").write_text(".worktrees\n", encoding="utf-8")
+        (self.repo / ".worktrees").symlink_to(elsewhere)
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "c3", "--base", self.head)
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
-    def test_inside_location_after_ignore_rule(self) -> None:
+    def test_inside_location_uses_the_repository_ignore_rule(self) -> None:
+        """仓库已有忽略规则时不再多写容器忽略文件。"""
         (self.repo / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-qm", "ignore")
@@ -176,12 +197,38 @@ class CreateTest(WorktreeCase):
         )
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["location"], "inside")
+        self.assertEqual(payload["ignored_by"], "repository")
         self.assertEqual(Path(payload["path"]).resolve(), (self.repo / ".worktrees" / "p2").resolve())
         self.assertTrue((self.repo / ".worktrees" / "p2").is_dir())
+        self.assertFalse((self.repo / ".worktrees" / ".gitignore").exists())
 
-    def test_existing_path_is_refused(self) -> None:
+    def test_outside_location_remains_available(self) -> None:
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "p11", "--base", self.head, "--location", "outside"
+        )
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["location"], "outside")
+        self.assertEqual(Path(payload["path"]).resolve(), (self.root / "proj.worktrees" / "p11").resolve())
+        self.assertNotIn("ignored_by", payload)
+        self.assertFalse((self.repo / ".worktrees").exists())
+
+    def test_existing_outside_path_is_refused(self) -> None:
         target = self.root / "proj.worktrees" / "p3"
         target.mkdir(parents=True)
+        (target / "keep.txt").write_text("don't touch\n", encoding="utf-8")
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "p3", "--base", self.head, "--location", "outside"
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "path-exists")
+        self.assertEqual((target / "keep.txt").read_text(encoding="utf-8"), "don't touch\n")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-p3"), "")
+
+    def test_existing_slice_path_inside_the_container_is_refused(self) -> None:
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        target = self.repo / ".worktrees" / "p3"
+        target.mkdir()
         (target / "keep.txt").write_text("don't touch\n", encoding="utf-8")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "p3", "--base", self.head)
         self.assertEqual(code, 1)
@@ -194,18 +241,20 @@ class CreateTest(WorktreeCase):
         code, payload = run("create", "--repo", str(self.repo), "--slice", "p4", "--base", self.head)
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "branch-exists")
-        self.assertFalse((self.root / "proj.worktrees" / "p4").exists())
+        self.assertFalse((self.repo / ".worktrees" / "p4").exists())
 
     def test_bad_base_is_refused(self) -> None:
         code, payload = run("create", "--repo", str(self.repo), "--slice", "p5", "--base", "deadbeef")
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "bad-base")
-        self.assertFalse((self.root / "proj.worktrees" / "p5").exists())
+        self.assertFalse((self.repo / ".worktrees" / "p5").exists())
 
     def test_outside_location_following_symlink_into_repo_is_refused(self) -> None:
         """`<仓库>.worktrees` 指向仓库本身时，outside 会写进工作树却仍自称 outside。"""
         (self.root / "proj.worktrees").symlink_to(self.repo)
-        code, payload = run("create", "--repo", str(self.repo), "--slice", "leak", "--base", self.head)
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "leak", "--base", self.head, "--location", "outside"
+        )
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "location-not-ignored")
         self.assertFalse((self.repo / "leak").exists())
@@ -251,7 +300,7 @@ class CreateTest(WorktreeCase):
         code, payload = run("create", "--repo", str(self.repo), "--slice", "p7", "--base", self.head)
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "dirty-worktree")
-        self.assertFalse((self.root / "proj.worktrees" / "p7").exists())
+        self.assertFalse((self.repo / ".worktrees" / "p7").exists())
 
     def test_non_repository_is_refused(self) -> None:
         plain = self.root / "plain"
