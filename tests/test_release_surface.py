@@ -1604,10 +1604,15 @@ class ReleaseSurfaceTest(unittest.TestCase):
         self.assert_reports("缺「40 行」或与常量 PLAYBOOK_MAX_LINES 不一致")
 
     def test_budget_statement_present_passes(self) -> None:
+        # 数值从常量取：写死一份副本时，任何一次调阈值都会让这条「能通过」的用例变红，
+        # 红的原因还与它要守的东西无关（2026-10-27 SKILL_MAX_LINES 150→110 踩过）。
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行 / 11000 字符、"
-            "`GATES.md` ≤45 行 / 2600 字符、`description` ≤200 字。\n",
+            "# 编写技能\n\n"
+            f"`SKILL.md` ≤{SKILL_MAX_LINES} 行、每个 playbook ≤{PLAYBOOK_MAX_LINES} 行、"
+            f"根目录规程 ≤{ROOT_DOC_MAX_LINES} 行 / {ROOT_DOC_MAX_CHARS} 字符、"
+            f"`GATES.md` ≤{GATES_LINE_BUDGET} 行 / {GATES_CHAR_BUDGET} 字符、"
+            f"`description` ≤{DESCRIPTION_MAX_CHARS} 字。\n",
         )
         self.assertEqual(budget_statement_problems(self.root), [])
 
