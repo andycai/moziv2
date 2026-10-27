@@ -153,6 +153,8 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 
 `status` 把落后分成两类：`upstream-newer`（目标还是我们发的原件，上游前进了，`publish` 直接覆盖）与 `local-modified`（目标改过，先手工合并，或加 `--managed=preserve-local` 保留）。`publish` 覆盖 managed 时逐条打印 `overwrite:`；seeded 已存在即跳过，模板变了打印 `stale:`。`publish` 末尾会重写版本戳，所以下一次 `status` 的基线就是你刚发布的这一版。
 
+升级只加不删：上游删掉的机制不会随 `publish` 从目标消失，`status` 会把它们列为「目标里有多余的未声明文件」，要人手工 `git rm`。先改引用、再删文件，否则文档与 CI 会指向不存在的路径。
+
 ### 3.3 本地改了 managed 文件
 
 有版本戳时 `status` 报 `local-modified`（没有戳时只能报 `differs`，两者混在一起），退出 1。三种处理：不要这些改动（跑 `publish` 覆盖）；要这些改动（先合到上游再发布）；暂时保留（`--managed=preserve-local`，`status` 会一直红着，这是有意的）。
@@ -169,6 +171,7 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 | `foreign` | 目标位置被非普通文件占着；移走占用后重跑 |
 | `broken` | 链接指向已不存在的路径；`link`/`publish` 会自动清理失效链接 |
 | `dead_links` | 技能引用了 `../<技能>/playbooks/`，但那个技能没发布；补进 profile |
+| 目标里有多余的未声明文件 | 上游已不再发布的文件（例如 v6 删掉的 `docs/mozi/scripts/check.py`）留在目标里。`publish` 只建链接、升 managed、补 seeded，**没有删除路径**：先改掉引用它的命令与文档，再 `git rm` 掉。`local/` 与 `agent-notes/` 归目标项目所有，不在此判 |
 | `stale:` | 上游 seeded 模板变了；目标副本归你，需要时 `--seeded=overwrite` 重装 |
 | `warn: 版本戳被忽略` | `.mozi/publish.json` 坏了或是更高版本的 schema；本次降级成两方比对，`publish` 不会覆盖那份戳，要你先处置 |
 | `版本戳记的 harness 在项目根之外` | 戳里的槽越界（手改或从别处拷来）；退出 2，改掉或删掉那份戳 |
@@ -297,10 +300,11 @@ git worktree remove .worktrees/<id> && git branch -d mozi-<id>    # 交付后清
 | --- | --- |
 | `status` 退出 2 | 用法错误：参数、清单结构或版本号。看 stderr 的 `error:` 行 |
 | `status` 报 `未声明的知识文件` | 清单漏声明该文件，补进 `managed`/`seeded`，或删除该文件 |
+| `status` 报 `目标里有多余的未声明文件` | 上游已不再发布它（或曾经发过、已删）。`publish` 不会删，手工 `git rm`；先改掉引用它的命令与文档 |
 | `status` 报 `profile ... 依赖 ... 未包含` | 该技能引用了 `../<技能>/playbooks/`，但 profile 没含那个技能 |
 | `link` 后技能不可见 | 目标 `skills/` 里应是**平铺**链接；镜像层级解析不到 |
 | `copy` 报 `seed:cut 标记不配对` | 检查 `<!-- seed:cut -->` 与 `<!-- /seed:cut -->` 是否成对 |
-| 目标上有旧版本残留文件 | 本版本不再有 `retired` 清理机制，需手工删除 |
+| 目标上有旧版本残留文件 | 本版本不再有 `retired` 清理机制，需手工删除；`status` 会列为「目标里有多余的未声明文件」 |
 | 从 5.x 升级上来 | `doctor`/`migrate` 已删除；用 `status` 代替 `doctor`，迁移按 §3.2 手工做 |
 
 ## 9 速查表
@@ -330,7 +334,7 @@ python3 mozi.py unlink  -t <技能根>                      # 只删指向本 ch
 
 - **`publish` 是唯一聚合，也只聚两件。** 它等于 `link` + `copy` + 写版本戳，没有装依赖、没有改 `.gitignore`、没有 `migrate`；`link`/`copy` 仍在，用于只动一半的场合。
 - **不锁技能版本。** 技能是符号链接，内容随 checkout 走；版本戳只记下「发布时指向哪个 HEAD」，不改链接语义。真锁版本要 vendored 拷贝，会丢掉「改源头即生效」。
-- **不做版本迁移工具。** `migrate`、`retired`、`min_compatible` 已删除；升级按 §3.2 手工做，旧文件手工删。
+- **不做版本迁移工具。** `migrate`、`retired`、`min_compatible` 已删除；升级按 §3.2 手工做，旧文件手工删（`status` 会点名，不替你删）。
 - **不做交付证据门禁。** 没有 receipt、没有 `gate.py`；证据写在回复里。
 - **不做自检脚本。** 没有 `check.py`、没有 `tests/`、没有 `scripts/`；改完按 §5.4 的四条核，发布器行为靠人工核。
 - **不做自动归档。** 只有条数上限会指出积压，处置权归人。

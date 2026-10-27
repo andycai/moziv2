@@ -82,7 +82,10 @@ ROOT = Path(__file__).resolve().parent
 SKILLS_DIR = ROOT / "skills"
 MANIFEST_PATH = ROOT / "manifest.json"
 KNOWLEDGE_DIR = ROOT / "docs/mozi"
+KNOWLEDGE_REL = KNOWLEDGE_DIR.relative_to(ROOT)
 NOTES_DIR = KNOWLEDGE_DIR / "agent-notes"
+# 目标侧 `docs/mozi/` 下归目标项目所有的子目录：`status` 不判它们漏声明
+PROJECT_OWNED_DIRS = ("local", "agent-notes")
 
 SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -746,6 +749,37 @@ def undeclared_knowledge_files(*groups: list[Path]) -> list[str]:
     return problems
 
 
+def undeclared_target_files(project: Path, *groups: list[Path]) -> list[str]:
+    """清单的反方向（目标侧）：目标 `docs/mozi/` 里上游名下的多余文件。
+
+    `publish` 只建链接、升 managed、补 seeded，没有删除路径：上游删掉的机制（v6 删掉的
+    `docs/mozi/scripts/check.py` 就是）会原样留在目标里，甚至继续被目标的 CI 执行，而此前
+    `status` 一个字也不报——源侧漏声明有 `undeclared_knowledge_files` 判，目标侧残留只能靠
+    人记得。`local/` 与 `agent-notes/` 归目标项目所有，不在这里判。
+    """
+    relatives = [rel for group in groups for rel in group]
+    files = {rel.as_posix() for rel in relatives if (ROOT / rel).is_file()}
+    directories = [rel.as_posix() for rel in relatives if (ROOT / rel).is_dir()]
+    knowledge = project / KNOWLEDGE_REL
+    if not knowledge.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(knowledge.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        rel = path.relative_to(project)
+        if SKIP_PARTS.intersection(rel.parts) or any(part.startswith(".") for part in rel.parts):
+            continue
+        inner = rel.parts[len(KNOWLEDGE_REL.parts) :]
+        if inner and inner[0] in PROJECT_OWNED_DIRS:
+            continue
+        key = rel.as_posix()
+        if key in files or any(key.startswith(directory + "/") for directory in directories):
+            continue
+        problems.append(key)
+    return problems
+
+
 def skill_dependencies(rel: Path) -> list[tuple[str, str]]:
     """技能树里 `../<技能>/playbooks/…` 形式的同分类跨技能引用：发布后必须同行到达的依赖。"""
     directory = SKILLS_DIR / rel
@@ -1108,6 +1142,7 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
     ]
     directory_drift = [row["path"] for row in directories if row["state"] != "present"]
     undeclared = undeclared_knowledge_files(manifest.managed, manifest.seeded)
+    undeclared_target = undeclared_target_files(project, manifest.managed, manifest.seeded)
     manifest_problems = profile_problems(manifest, sources)
     source_problems = source_skill_problems(sources)
     head, dirty = source_head()
@@ -1145,10 +1180,15 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         )
     if undeclared:
         actions.append("把漏声明的知识文件补进 manifest.json，或删除该文件")
+    if undeclared_target:
+        actions.append(
+            f"目标里有上游已不再发布的文件：{listing(undeclared_target)}；"
+            "publish 没有删除路径，手工 git rm 掉（先改掉引用它的命令与文档）"
+        )
     if manifest_problems or source_problems:
         actions.append("修好 manifest.json 的 profiles 定义与 skills/ 源技能树")
     drift = any(counts[state] for state in DRIFT_STATES) or bool(directory_drift)
-    ok = not (drift or undeclared or dead or manifest_problems or source_problems)
+    ok = not (drift or undeclared or undeclared_target or dead or manifest_problems or source_problems)
     all_profiles = sorted(set(profiles.values()))
     # 只判了一个槽时，顶层 profile 就是那一槽的值；吐 mixed 会让
     # `status -t X --harness .agents` 报一个并不存在的「混合状态」
@@ -1196,6 +1236,7 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         "broken_links": [row["path"] for row in skills if row["state"] == "broken"],
         "dead_links": dead,
         "undeclared": undeclared,
+        "undeclared_target": undeclared_target,
         "manifest_problems": manifest_problems,
         "source_problems": source_problems,
         "actions": actions,
@@ -1268,6 +1309,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"stale: {rel}（上游模板已变，目标副本保留；--seeded=overwrite 可重装）")
     for problem in payload["undeclared"]:
         print(f"error: {problem}", file=sys.stderr)
+    for rel in payload["undeclared_target"]:
+        print(
+            f"error: 目标里有多余的未声明文件：{rel}（上游已不再发布它，publish 不会删）",
+            file=sys.stderr,
+        )
     for message in payload["dead_links"]:
         print(f"error: {message}", file=sys.stderr)
     for message in payload["manifest_problems"]:
