@@ -22,8 +22,14 @@
 - c11：口径一致：`PARALLEL.md`、`GATES.md`、`SKILL.md`、`USAGE.md`、`worktree.py` 都不再把 `.mozi/` 当被忽略文件，且都不再要求归档 worker report
 - c12：`skills/**` 无仓库专属路径（`tests/`、`mozi.py`、`/Users/`）、无断链、无超预算文件
 - c13：四份 Agent Note 与实测一致，分类符合 `docs/mozi/agent-notes/README.md`；转场记录写明顺序规则与结构护栏
-- c14：`git ls-files` 里没有 `acceptance/`、没有 `a9125ec` 引入的 22 个越权文件、没有背包设计产物
-- c15：`python3 tests/usage_drill.py` 全步通过（USAGE 的事实行与实测输出逐字一致）
+- c14：`git ls-files` 里没有 `acceptance/`；没有那 22 个越权过程文件（worker report、`delivery-receipt-*.json`、`*-plan.md`、重复的终审报告、evidence receipt）；没有背包设计产物。用路径与文件名判，不依赖 rewrite 前的 SHA
+- c15：`python3 tests/usage_drill.py` 全步通过（USAGE 的事实行与实测输出逐字一致）；`tests/test_usage_guide.py` 的技能表 profile 列与 `manifest.json` 对账，改表格会红
+- c16：技能文档承诺写入 `.mozi/` 的路径都在白名单内（`clarify` 的 `brief.md`、`mozi-improve` 的候选清单、`handoff` 的包）；把任一文档改回白名单外的落点时测试失败
+- c17：判据只有一个落点：仓库里不存在 `criteria.md`，`receipt.json` 的 `judgement.path` 指向 `<主题>/brief.md`
+- c18：五步小节里「写复验命令」必须早于「提交包」；把两步倒置时测试失败
+- c19：过界步骤只按推出动作（`git push`/`git bundle`/推分支/导出）识别，且交接 SHA 必须出现在它之前的步骤里；把「写包并提交…写完后过界已完成（push 前问用户）」放到末位时测试失败
+- c20：`tests/test_usage_guide.py` 的表格对账逐行覆盖每个技能；删掉技能表的一整行、或给某技能加一个 profile 成员时测试失败
+- c21：`GATES.md` 写明判据小节名（`## 完成判据` 及等价写法）、一个载体只写一个，以及「没有 brief 也没有 Agent Note 时不开 receipt」的三分支
 
 ## 这次不做
 

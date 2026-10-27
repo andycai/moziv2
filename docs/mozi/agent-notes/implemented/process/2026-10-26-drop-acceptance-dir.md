@@ -41,6 +41,7 @@ Status: implemented
 - **代价**：`GATES.md` 的判据载体说明多两行；发布面测试多两个检查（`legacy_dir_problems`、`tracked_forbidden_artifacts`），其中后者依赖 Git，无 Git 的临时夹具树会跳过——跳过是刻意的，不猜。
 - **边界**：检查判「有没有被跟踪」，判不了「这份 report 的内容是否被当成验收依据」；`.mozi/` 下不检索仍只有文字执行者。
 - **对既有交付的影响**：移除提交会改动其后所有提交的 SHA。已提交的 receipt 记录的是旧 SHA，靠 `refs/backup/pre-mozi-cleanup` 仍可解析；新交付按新 SHA 记账。
+- **备份引用的处置**：`refs/backup/pre-mozi-cleanup` 与 `refs/backup/pre-backpack-move` 只存在本机，不随 `clone`/`push` 传输。删除条件：确认旧 receipt 不再需要复核、背包设计稿已归档到仓库外（`../psd2ui/Tools/game-backpack/`）之后；删前先 `git bundle create` 一份或确认资产另有副本。两者都不该长期留在 `.git/refs` 里当隐形依赖。
 
 ## 验证
 

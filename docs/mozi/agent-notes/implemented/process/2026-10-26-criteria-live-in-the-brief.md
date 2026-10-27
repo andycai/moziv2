@@ -15,9 +15,11 @@ Status: implemented
 ## 决策
 
 - `clarify` 落盘的任务简报是唯一载体：`.mozi/artifacts/<主题>/brief.md`，判据是其中的 `## 判据` 一节。不另存 `criteria.md`。
-- 五个交付的判据并回 `brief.md`；`receipt.json` 的 `judgement.path` 指向它（重命名不改内容，内容哈希不变）。
+- 仓库里两份 `criteria.md`（本次交付与 photocraft）重命名为同目录的 `brief.md`；photocraft 的 `receipt.json` 把 `judgement.path` 指向它，内容未改，哈希不变（`000bfae2…` 在重命名前后相同）。此前 `acceptance/` 下的三份判据是**随目录删除**的，没有并回：它们记录的是当次投递的判据版本，没有留存价值；需要留下来的决策在 Agent Note 里。
 - `.mozi/` 的入库内容改为白名单，不再是黑名单：只收 `handoff/<名>.md`、`<主题>/brief.md`、`<主题>/receipt.json`。黑名单按「被删文件的确切命名」写，改名、换大小写、加后缀都能绕过，而那些命名本来没有任何文档规定。
 - 任意层级名为 `acceptance` 的目录都失败，不再只判根目录。
+- 落点跟着统一：`clarify` 的简报固定为 `.mozi/artifacts/<主题>/brief.md`（主题目录名已含主题，文件名不再重复日期），`feature`/`review` 的引用同步，`mozi-improve` 的改进候选清单写进同一份 `brief.md` 的一节，不再另建 `-improvements.md`。
+- 新增对账：技能文档里承诺写入 `.mozi/` 的路径，必须被白名单接受。收紧白名单时最容易误伤正当产物——这次就差点挡掉 `clarify` 与 `mozi-improve` 的落点，而那两处在文档里已经承诺了很久。
 
 ## 曾考虑的替代方案
 
@@ -25,13 +27,16 @@ Status: implemented
 
 **继续用黑名单，只修掉 `^delivery-receipt` 的前缀错误。** 落选：修好一条还有下一条（`report.md`、`B1-REPORT.MD`、`*-findings.md`），而白名单只需要列三个有归属的路径。
 
+**白名单只放三个固定文件名，不动 `clarify` / `mozi-improve` 的落点。** 落选：那会把两处早已承诺的正当产物判成违规；白名单与文档对账（`documented_artifact_landings`）比让文档去迁就检查更便宜。
+
 **让 `gate.py` 校验 `judgement.path` 的落点（必须是 `brief.md` 或 Agent Note）。** 延后：门禁管证据一致性，不管目录规范；这条用仓库侧检查就够，放进 `gate.py` 会让它同时承担两件事。
 
 ## 后果
 
 - **收益**：一个任务一份文档，判据跟需求同命运；`.mozi/` 的入库内容从「什么都可能」变成三类白名单；`acceptance` 换个位置也复活不了。
 - **代价**：`GATES.md` 的载体说明多两句；白名单要随新的过程产物类型扩一次（是有意的摩擦）；已有两份 `criteria.md` 要迁移。
-- **边界**：白名单判的是「被 Git 跟踪的路径」，判不了「brief 里那份判据写得好不好」；`brief.md` 是否真的由 `clarify` 产出，仍只有文字执行者。
+- **边界**：白名单**只判路径归属，不判内容**——`.mozi/handoff/b1-report.md` 或 brief 里写满 `PASS` 都能通过；它拦的是「执行态文件被当成证据入库」这一类，不是伪造。`brief.md` 是否真的由 `clarify` 产出，仍只有文字执行者。
+- **白名单按文档承诺写**：`PROCESS_ALLOWED` 与技能文档里出现的 `.mozi/` 落点对账（`documented_artifact_landings`）。按「此刻仓库里恰好有的文件」反推时，`clarify` 与 `mozi-improve` 明写的两条路径会被判违规，而 `brief_contract_problems` 又要求 `clarify` 保留那条路径——两条护栏互斥，仓库无法靠改文档自洽。
 - **对既有 receipt 的影响**：photocraft 的 receipt 改了 `judgement.path`，hash 不变（内容未改）。该 receipt 本身仍过不了门禁（`dispatch.B/C` 同一 worktree、`budget.fix_rounds` 超限），这是它自己的问题，另记。
 
 ## 验证

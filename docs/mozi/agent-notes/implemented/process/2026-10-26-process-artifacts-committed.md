@@ -45,4 +45,4 @@ Status: implemented
 
 ## 相关内容
 
-`acceptance/` 下那两份旧判据已随目录一并删除（连同它们过时的「`.mozi/` 被忽略」结论），见[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md)。落盘顺序改由 `GATES.md` 的「先过 D 再提交」承担；worker report 与临时 receipt 不落盘的执行者见同一记录的「后果」。
+`acceptance/` 下那三份旧判据已随目录一并删除（连同它们过时的「`.mozi/` 被忽略」结论），见[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md)。落盘顺序改由 `GATES.md` 的「先过 D 再提交」承担；worker report 与临时 receipt 不落盘的执行者见同一记录的「后果」。
