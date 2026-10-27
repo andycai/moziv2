@@ -1059,7 +1059,14 @@ def cmd_publish(args: argparse.Namespace) -> int:
     if getattr(args, "no_stamp", False):
         print("stamp: 跳过（--no-stamp）")
         return 0
-    return write_stamp(roots, build_stamp(roots, manifest, sources, profile), args.dry_run)
+    stamp_data = build_stamp(roots, manifest, sources, profile)
+    if only and stamp is not None:
+        # --only 只更新跑过的那一段：没跑的那一段的指纹仍代表目标上的实际内容，
+        # 用本次源内容覆盖它会写下一份没人验证过的记录。
+        for key in (("skills",) if only == "copy" else ("managed", "seeded")):
+            if key in stamp:
+                stamp_data[key] = stamp[key]
+    return write_stamp(roots, stamp_data, args.dry_run)
 
 
 def sync_links(

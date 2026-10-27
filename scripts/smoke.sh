@@ -115,6 +115,21 @@ want 0 "publish --only copy" $MOZI publish -t "$H" --harness .claude --profile c
 has "--only copy 只拷知识" "拷贝: 0 项"
 want 0 "status 认 --harness .claude" $MOZI status -t "$H" --harness .claude
 
+echo "== 9. --only 只更新跑过的那一段版本戳"
+O="$TMP/only"
+mkdir -p "$O"
+want 0 "publish 全量" $MOZI publish -t "$O" --profile core
+python3 - "$O" <<'PY3'
+import json, sys
+from pathlib import Path
+stamp = Path(sys.argv[1]) / ".mozi/publish.json"
+data = json.loads(stamp.read_text(encoding="utf-8"))
+data["skills"]["mozi-mode"]["head"] = "deadbeef"  # 假装上一次是另一个 HEAD
+stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY3
+want 0 "publish --only copy" $MOZI publish -t "$O" --profile core --only copy
+if grep -q deadbeef "$O/.mozi/publish.json"; then ok "--only copy 没动 skills 段"; else bad "--only copy 没动 skills 段" "skills 段被覆盖了"; fi
+
 echo
 printf 'smoke: %d 项通过，%d 项失败\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
