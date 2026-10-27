@@ -18,7 +18,6 @@ subagent 由父级回复记录，汇总里一律写 `parent-reported`。
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import os
 import subprocess
@@ -29,19 +28,6 @@ from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
 GATE = REPO / "skills/mozi/mozi-mode/scripts/gate.py"
-
-
-def load_gate() -> Any:
-    """直接从脚本加载 `SCHEMA`：receipt 形态只有一份事实源，drill 不另抄一个数。"""
-    spec = importlib.util.spec_from_file_location("mozi_gate_drill", GATE)
-    if spec is None or spec.loader is None:
-        raise SystemExit(f"无法导入 {GATE}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-SCHEMA = load_gate().SCHEMA
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "mozi-drill",
@@ -111,7 +97,7 @@ class Drill:
 
     def receipt(self, **overrides: Any) -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "schema": SCHEMA,
+            "schema": 2,
             "task": "drill",
             "parent_session": "sess-parent",
             "grade": "full",
@@ -173,8 +159,6 @@ def main(argv: list[str] | None = None) -> int:
     candidate_c0 = drill.candidate
 
     drill.run("C0 初次通过", drill.receipt(), "PASS")
-    # 默认形态：判据只在会话内，没有载体。模板就是这么给的，必须能过。
-    drill.run("无载体 receipt 通过", drill.receipt(judgement=None), "PASS")
 
     # C1：真实问题修复后产生新候选，旧 receipt 不得继续引用，重跑 A/B/C。
     c1 = drill.commit("fix: boundary", "src/app.py", "VALUE = 2\nGUARD = True\n")

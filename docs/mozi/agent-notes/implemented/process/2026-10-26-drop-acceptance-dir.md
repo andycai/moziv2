@@ -18,7 +18,7 @@ Status: implemented
 
 ## 决策
 
-- 删除 `acceptance/` 整个目录。判据载体是 receipt 的 `criteria`，或该交付的 Agent Note。
+- 删除 `acceptance/` 整个目录。判据载体是该交付的 Agent Note 或仓库内需求文档（任务简报不落盘）。
 - 不为「装判据」新建任何目录。`GATES.md` 写明这条，并给出落点。
 - 根目录出现 `acceptance/` 即失败：`tests/test_release_surface.py` 的 `legacy_dir_problems`。
 - 同时收掉配套的两类执行态文件：worker report、临时 receipt、plan 文档被 Git 跟踪即失败（`tracked_forbidden_artifacts`）。它们此前的落盘路径是派发时自创的，先于任何文档提到该路径。
