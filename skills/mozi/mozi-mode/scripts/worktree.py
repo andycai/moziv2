@@ -117,8 +117,18 @@ def current_branch(repo: Path) -> str:
     return out
 
 
+def dirty_state(repo: Path, *paths: str) -> str:
+    """`git status` 的 porcelain 输出，未跟踪项按 `-uall` 逐项列出。
+
+    `status.showUntrackedFiles=no`（大仓库常见的省时设置，可来自 `~/.gitconfig`）会把未跟踪项
+    整体隐掉，而 `--porcelain` 不覆盖它——只有 `-uall` 覆盖。少了它，「工作树脏不脏」与「切片
+    有没有被忽略」两个判据都会静默变成「干净」，基线纪律与 gitlink 防护一起失效。
+    """
+    return git_try(repo, "status", "--porcelain", "--ignored=no", "-uall", "--", *paths)
+
+
 def is_dirty(repo: Path) -> bool:
-    ok, out = git_ok(repo, "status", "--porcelain")
+    ok, out, _ = dirty_state(repo)
     return not ok or bool(out)
 
 
@@ -242,19 +252,24 @@ def prepare_container(repo: Path, path: Path) -> None:
     write_container_ignore(gitignore)
 
 
-def discard_own_file(path: Path, handle: int) -> None:
-    """写入失败时只删自己刚建的那个 inode：路径可能已被别人换成新文件，按路径删会删错。"""
+def discard_own_file(path: Path, handle: int) -> bool:
+    """写入失败时只删自己刚建的那个 inode；返回是否确认没留下自己的文件。
+
+    路径可能已被别人换成新文件（按路径删会删错），也可能删不掉（目录只读）：两种情况都不算
+    「清干净了」，调用方要把残留写进 message。
+    """
     try:
         opened = os.fstat(handle)
         current = os.stat(path)
     except OSError:
-        return
+        return True  # 文件已经不在，没有可留的
     if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
-        return
+        return True  # 那个路径现在装的是别人的文件，我们的已经不存在
     try:
         path.unlink()
     except OSError:
-        pass
+        return False
+    return True
 
 
 
@@ -293,10 +308,13 @@ def write_container_ignore(gitignore: Path) -> None:
         data = CONTAINER_IGNORE.encode("utf-8")
         written = 0
         while written < len(data):
-            written += os.write(handle, data[written:])
+            step = os.write(handle, data[written:])
+            if step <= 0:  # 兜底：返回 0 会让 while 变成死循环
+                raise OSError("写入没有进展")
+            written += step
     except OSError as exc:
-        discard_own_file(gitignore, handle)
-        raise Refused("location-not-ignored", f"写不了 {gitignore}：{exc}") from exc
+        residue = "" if discard_own_file(gitignore, handle) else f"；残留半截文件 {gitignore}，请手工删除"
+        raise Refused("location-not-ignored", f"写不了 {gitignore}：{exc}{residue}") from exc
     finally:
         os.close(handle)
 
@@ -386,7 +404,13 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
         "location": args.location,
     }
     if args.location == "inside":
-        payload["ignored_by"] = ignore_layer(repo, path)
+        try:
+            payload["ignored_by"] = ignore_layer(repo, path)
+        except Refused as exc:
+            # 走到这里说明建完的切片没有被任何规则忽略：拒绝之前必须把成果收回，
+            # 否则「拒绝」变成「现场留着未跟踪切片」，正是 gitlink 的入口。
+            leftovers = drop_slice(repo, path, branch)
+            raise Refused(exc.reason, f"{exc.message}{rollback_note(leftovers)}") from exc
     return payload
 
 
@@ -397,9 +421,7 @@ def slice_status(repo: Path, path: Path) -> str:
     权威判据必须限定到切片：全仓库 `git status` 会把别处的脏改动（并发会话、钩子写出物）
     误算成「切片没被忽略」，于是正确的切片被回滚，或者反过来把「主树本来就脏」当成成功。
     """
-    ok, out, err = git_try(
-        repo, "status", "--porcelain", "--ignored=no", "--", path.relative_to(repo).as_posix()
-    )
+    ok, out, err = dirty_state(repo, path.relative_to(repo).as_posix())
     if not ok:
         raise Refused("not-a-git-repository", f"无法读取切片状态：{err or out}")
     return out
@@ -426,8 +448,10 @@ def drop_slice(repo: Path, path: Path, branch: str) -> list[str]:
     """
     if find_worktree(repo, path) is not None:
         git_try(repo, "worktree", "unlock", str(path))
-        git_try(repo, "worktree", "remove", "--force", str(path))
-    git_try(repo, "worktree", "prune")
+        ok, _, _ = git_try(repo, "worktree", "remove", "--force", str(path))
+        if not ok:
+            # 只清理这个已失效的登记项，不顺手 prune 全仓库的 worktree 元数据。
+            git_try(repo, "worktree", "prune")
     if branch and branch_exists(repo, branch):
         git_try(repo, "branch", "-D", branch)
     return slice_residue(repo, path, branch)

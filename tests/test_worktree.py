@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -65,6 +66,60 @@ def hook(repo: Path, name: str, body: str) -> None:
 
 def worktrees(repo: Path) -> int:
     return len(git(repo, "worktree", "list", "--porcelain").split("\n\n"))
+
+
+def load_module() -> Any:
+    """直接导入辅助脚本：子进程用例够不到的纯函数在这里测。"""
+    spec = importlib.util.spec_from_file_location("mozi_worktree", WORKTREE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class DiscardOwnFileTest(unittest.TestCase):
+    """写入失败时的清理：只删自己那个 inode，删不掉要如实返回 False。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+        self.module = load_module()
+
+    def tearDown(self) -> None:
+        self.dir.chmod(0o755)
+        self._tmp.cleanup()
+
+    def test_removes_the_file_it_opened(self) -> None:
+        target = self.dir / ".gitignore"
+        handle = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            self.assertTrue(self.module.discard_own_file(target, handle))
+        finally:
+            os.close(handle)
+        self.assertFalse(target.exists())
+
+    def test_keeps_a_file_that_was_replaced_by_someone_else(self) -> None:
+        """按路径删会删错：路径上现在装的是别人的文件，必须保留。"""
+        target = self.dir / ".gitignore"
+        handle = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            target.unlink()
+            target.write_text("mine\n", encoding="utf-8")
+            self.assertTrue(self.module.discard_own_file(target, handle))
+        finally:
+            os.close(handle)
+        self.assertEqual(target.read_text(encoding="utf-8"), "mine\n")
+
+    @unittest.skipIf(os.geteuid() == 0, "root 无视目录权限，删不掉这件事造不出来")
+    def test_reports_failure_when_it_cannot_unlink(self) -> None:
+        target = self.dir / ".gitignore"
+        handle = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        try:
+            self.dir.chmod(0o555)
+            self.assertFalse(self.module.discard_own_file(target, handle), "删不掉就要说没清干净")
+        finally:
+            os.close(handle)
+            self.dir.chmod(0o755)
+        self.assertTrue(target.exists())
 
 
 class WorktreeCase(unittest.TestCase):
@@ -451,6 +506,63 @@ class CreateTest(WorktreeCase):
         self.assertEqual(payload["ignored_by"], "container")
         self.assertTrue((self.repo / ".worktrees" / "ok").is_dir(), "切片不该被回滚")
         self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".worktrees"), "")
+
+    def test_hidden_untracked_files_do_not_defeat_the_authority_check(self) -> None:
+        """`status.showUntrackedFiles=no` 会隐掉未跟踪项：判据必须显式 `-uall`，否则拒绝变假成功。
+
+        这条配置常来自 `~/.gitconfig`（大仓库省时），它是用户环境而不是本工具的输入。
+        """
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*.log\n", encoding="utf-8")
+        git(self.repo, "add", "-f", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "keep")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "hid", "--base", base)
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertIn("已回滚", payload["message"], "拒绝之前必须把切片收回")
+        self.assertFalse((container / "hid").exists())
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-hid"), "")
+        self.assertEqual(worktrees(self.repo), 1)
+        git(self.repo, "add", "-A")
+        self.assertEqual(git(self.repo, "ls-files", ".worktrees/hid"), "", "不能落 gitlink")
+
+    def test_hidden_untracked_files_still_allow_the_repair_path(self) -> None:
+        """开了隐藏未跟踪项时，仅目录负则仍要走到「补写忽略并重建」，不能退化成拒绝。
+
+        判据里少了 `-uall` 就看不见 `?? .worktrees/keep/`，repair 不会触发；随后
+        `ignore_layer` 读到 `!` 规则报「不在忽略规则里」，于是本可修复的配置被拒。
+        """
+        (self.repo / ".gitignore").write_text(".worktrees/*\n!.worktrees/keep/\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "rules")
+        base = git(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+        self.assertTrue((self.repo / ".worktrees" / "keep").is_dir())
+
+    def test_hidden_untracked_files_still_count_as_a_dirty_baseline(self) -> None:
+        """同一配置也不能让未跟踪脏文件从基线检查里消失。"""
+        (self.repo / "junk.txt").write_text("x\n", encoding="utf-8")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "dbt", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertTrue(payload["dirty"])
+
+    def test_hidden_untracked_files_do_not_break_the_normal_path(self) -> None:
+        """开启了这条配置，正常的创建仍要成功：`-uall` 是纠正判据，不是把一切都判脏。"""
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "fine", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "container")
+        self.assertTrue((self.repo / ".worktrees" / "fine").is_dir())
 
     def test_ignored_by_is_not_fooled_by_a_same_named_global_excludes_file(self) -> None:
         """全局排除文件恰好也叫 `<某仓库>/.worktrees/.gitignore` 时不许报成 `container`。"""

@@ -866,7 +866,7 @@ $ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --ve
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略，不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件时一律不覆写。**权威判据是建完之后 `git status` 限定到切片路径（`.worktrees/<id>`）的那一行**：`git check-ignore` 对尚不存在的路径按「非目录」匹配，`!<切片>/` 这类仅目录负则在建之前看不见（容器里是它自己写的话，工具补写忽略文件后重建并复判一次；是你自己的文件就回滚并拒绝）。判据只看切片，别处的脏改动算你自己的，不算切片没被忽略。`ignored_by` 说明最终是哪一层让切片被忽略：`repository`（`.gitignore`、`.git/info/exclude` 或全局排除文件）或 `container`（容器自己的 `.gitignore`）。失败按 `unlock → worktree remove --force → prune → branch -D` 回滚，`git worktree add` 在建完目录、登记、建分支之后才失败（钩子非零、中断、ENOSPC）也走这条；回收不掉时 message 里列残留（`未收干净（需要人工清理）：…`），不假装已回滚。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`；切片刻度清完后 `.worktrees/.gitignore` 会留着，容器继续被忽略，主工作树不会变脏。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略，不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件时一律不覆写。**权威判据是建完之后 `git status` 限定到切片路径（`.worktrees/<id>`）的那一行**：`git check-ignore` 对尚不存在的路径按「非目录」匹配，`!<切片>/` 这类仅目录负则在建之前看不见（容器里是它自己写的话，工具补写忽略文件后重建并复判一次；是你自己的文件就回滚并拒绝）。判据只看切片，别处的脏改动算你自己的，不算切片没被忽略。两条 `git status` 判据都显式带 `-uall`：`status.showUntrackedFiles=no`（大仓库常见的省时设置）会把未跟踪项整体隐掉，不看它就会把「脏」与「没被忽略」双双读成「干净」。`ignored_by` 说明最终是哪一层让切片被忽略：`repository`（`.gitignore`、`.git/info/exclude` 或全局排除文件）或 `container`（容器自己的 `.gitignore`）。失败按 `unlock → worktree remove --force → prune → branch -D` 回滚，`git worktree add` 在建完目录、登记、建分支之后才失败（钩子非零、中断、ENOSPC）也走这条；回收不掉时 message 里列残留（`未收干净（需要人工清理）：…`），不假装已回滚。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`；切片刻度清完后 `.worktrees/.gitignore` 会留着，容器继续被忽略，主工作树不会变脏。
 
 ## 8 自检与 CI
 
@@ -917,6 +917,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `worktree.py` 返回 `location-not-ignored` | `.worktrees/` 是符号链接或被同名文件占用；容器里的 `.gitignore` 不管这个切片；`!` 否定规则把切片目录重新纳入；容器目录不可写；切片路径已被版本控制跟踪 | 把 `.worktrees/` 换成仓库内的普通目录；给已有的 `.worktrees/.gitignore` 补一条 `*` 并去掉 `!<切片>` 类规则，或挪走它；检查仓库忽略规则里的 `!`；确认容器目录可写 |
 | `message` 含 `未收干净（需要人工清理）` | 回滚被文件系统挡住（目录只读、`worktree lock`、EBUSY）：残留路径已列出，注册与分支通常已收掉 | 按列出的路径人工删除，再 `git worktree prune`；不要以为工具已回收 |
 | `message` 含 `刚刚被别的进程写入` | 创建容器忽略文件时被并发抢先（O_EXCL） | 重跑一次 `create`；或先确认该文件忽略整个 `.worktrees/` |
+| 未跟踪文件明明存在却报「干净」 | 环境里设了 `status.showUntrackedFiles=no` | 本工具的判据已带 `-uall`，不受它影响；你自己核对仓库状态时也加 `-uall` 或临时设回 `normal` |
 
 ## 10 速查表
 
