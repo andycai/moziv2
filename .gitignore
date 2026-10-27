@@ -15,3 +15,6 @@ node_modules/
 # Python
 __pycache__/
 *.pyc
+
+# scripts/mutation_check.sh 的中途产物（正常由 trap 删；被打断会留在仓库根）
+.mozi-mutant.py

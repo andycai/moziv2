@@ -25,6 +25,10 @@ jobs:
       - name: 发布链冒烟
         run: ./scripts/smoke.sh
 
+      # 冒烟全绿也可能是断言空跑；这一步故意改坏被测行为，要求冒烟变红
+      - name: 变异检查
+        run: ./scripts/mutation_check.sh
+
       # 死引用只判活文档：agent-notes 是历史记录，必须能点名已删机制；
       # docs/mozi/local/ 归目标项目所有，不归上游判
       - name: 死引用

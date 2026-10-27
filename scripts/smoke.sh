@@ -10,7 +10,8 @@
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-MOZI="python3 $ROOT/mozi.py"
+# MOZI_OVERRIDE 供 scripts/mutation_check.sh 指向被注入缺陷的副本
+MOZI=${MOZI_OVERRIDE:-python3 $ROOT/mozi.py}
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/mozi-smoke.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 VERBOSE=${1:-}
@@ -227,6 +228,18 @@ rm "$M/.agents/skills/mozi-mode"
 want 1 "弄坏 .agents 后不带 --harness 也红" $MOZI status -t "$M"
 want 0 "publish --harness .agents 修回" $MOZI publish -t "$M" --harness .agents --profile core
 want 0 "再修回后两个都绿" $MOZI status -t "$M"
+
+echo "== 13d2. 戳里记的 profile 让「少了一个技能」也被发现"
+# 按 engineering 发布后删掉其中一个：记着 profile 时它会报 missing；改成从链接
+# 反推，剩下的 1 条恰好等于 core profile，漂移就被误判成「降级成 core」而全绿。
+P2="$TMP/profiletruth"
+mkdir -p "$P2"
+want 0 "publish --harness .agents --profile engineering" $MOZI publish -t "$P2" --harness .agents --profile engineering
+rm "$P2/.agents/skills/mozi-improve"
+want 1 "删掉一个技能后 status 变红" $MOZI status -t "$P2"
+# 单槽时不加 [槽] 前缀，只有多槽才加：断言按实际的单槽格式写
+hasre "指名少的是哪一个" "^missing +skills/mozi-improve"
+hasre "profile 仍是戳里记的 engineering" "^profile: engineering"
 
 echo "== 13e. 旧 schema 1 的戳仍能读（不报错、不丢判定）"
 S1="$TMP/schema1"
