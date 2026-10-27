@@ -14,7 +14,7 @@ Status: implemented
 
 ## 决策
 
-- `clarify` 落盘的任务简报是唯一载体：`.mozi/artifacts/<主题>/brief.md`，判据是其中的 `## 判据` 一节。不另存 `criteria.md`。
+- `clarify` 落盘的任务简报是唯一载体：`.mozi/artifacts/<主题>/brief.md`，判据是其中的 `## 完成判据` 一节（门禁也认 `## 判据` / `## 验收判据` / `## 验收标准`，但只读第一个命中的小节）。不另存 `criteria.md`。
 - 仓库里两份 `criteria.md`（本次交付与 photocraft）重命名为同目录的 `brief.md`；photocraft 的 `receipt.json` 把 `judgement.path` 指向它，内容未改，哈希不变（`000bfae2…` 在重命名前后相同）。此前 `acceptance/` 下的三份判据是**随目录删除**的，没有并回：它们记录的是当次投递的判据版本，没有留存价值；需要留下来的决策在 Agent Note 里。
 - `.mozi/` 的入库内容改为白名单，不再是黑名单：只收 `handoff/<名>.md`、`<主题>/brief.md`、`<主题>/receipt.json`。黑名单按「被删文件的确切命名」写，改名、换大小写、加后缀都能绕过，而那些命名本来没有任何文档规定。
 - 任意层级名为 `acceptance` 的目录都失败，不再只判根目录。
@@ -36,8 +36,10 @@ Status: implemented
 - **收益**：一个任务一份文档，判据跟需求同命运；`.mozi/` 的入库内容从「什么都可能」变成三类白名单；`acceptance` 换个位置也复活不了。
 - **代价**：`GATES.md` 的载体说明多两句；白名单要随新的过程产物类型扩一次（是有意的摩擦）；已有两份 `criteria.md` 要迁移。
 - **边界**：白名单**只判路径归属，不判内容**——`.mozi/handoff/b1-report.md` 或 brief 里写满 `PASS` 都能通过；它拦的是「执行态文件被当成证据入库」这一类，不是伪造。`brief.md` 是否真的由 `clarify` 产出，仍只有文字执行者。
+- **对账是单向的**：`documented_artifact_landings` 只判「文档承诺了但白名单不收」，不判「白名单收了但没文档承诺」，也只扫 `skills/`（`docs/` 里混着历史记录）。放宽白名单不会红，这是刻意的取舍，代价是散落在散文里的白名单副本可能漂移。
+- **D 可被省略，但要写在报告里**：既无 brief 也无 Agent Note 时 `judgement.path` 无处可指，此时按 `SKILL.md` 记 `skip: 无持久载体，未过 D`，不得写成「已完成」；安全、协议、数据、持久化、并发五类不接受这条。
 - **白名单按文档承诺写**：`PROCESS_ALLOWED` 与技能文档里出现的 `.mozi/` 落点对账（`documented_artifact_landings`）。按「此刻仓库里恰好有的文件」反推时，`clarify` 与 `mozi-improve` 明写的两条路径会被判违规，而 `brief_contract_problems` 又要求 `clarify` 保留那条路径——两条护栏互斥，仓库无法靠改文档自洽。
-- **对既有 receipt 的影响**：photocraft 的 receipt 改了 `judgement.path`，hash 不变（内容未改）。该 receipt 本身仍过不了门禁（`dispatch.B/C` 同一 worktree、`budget.fix_rounds` 超限），这是它自己的问题，另记。
+- **对既有 receipt 的影响**：photocraft 的 receipt 改了 `judgement.path`，hash 不变（内容未改）。该 receipt 本身过不了门禁：先以 `stale-candidate` 拒绝（`2510c82` 已被 rewrite 甩在 `HEAD` 之外），按其字段还各自违反 `dispatch.B/C` 同一 worktree、`budget.fix_rounds` 超限与 `redispatch` 超限。这是那次交付自己的问题，另记。
 
 ## 验证
 

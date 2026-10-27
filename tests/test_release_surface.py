@@ -455,7 +455,6 @@ COMMIT_GATE_SKILL = "skills/mozi/mozi-mode/SKILL.md"
 COMMIT_GATE_ENTRY = "docs/mozi/AGENTS.md"
 AUTONOMY_HEADING = "## 自主度"
 DISCIPLINE_HEADING = "## 任务纪律"
-DIRECT_ACTION = "可逆操作直接做"
 
 
 def markdown_section(text: str, heading: str) -> list[str] | None:
@@ -944,10 +943,12 @@ RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进�
 RELAY_STEPS = (("## 提交、写包、再过界", 3), ("## 交出方五步", 5), ("## 接收方四步门", 4))
 # 两个写顺序的小节都判「过界是最后一步」：只判三步小节时，把五步小节改回旧顺序仍能全绿
 RELAY_ORDER_SECTIONS = ("## 提交、写包、再过界", "## 交出方五步")
-# 过界这一步只按**动作**认：`过界`/`push` 这类词也会出现在「push 前问用户」的告警里，
-# 而每个顺序小节都被要求写那句话——用它们判定时，把「写包并提交…写完后过界已完成
-# （push 前问用户）」放在末位就能蒙过顺序检查。
-RELAY_CROSSING_WORDS = ("git push", "git bundle", "推分支", "推到", "导出 bundle")
+# 过界这一步只按**推出动作**认，且是带宾语的命令形态：
+# - 用 `过界`/`push` 这类词判：每个顺序小节都被要求写「push 前问用户」，那句话会把
+#   「写包并提交…写完后过界已完成（push 前问用户）」顶成过界步骤，顺序检查失效。
+# - 用裸 `推到`：日常措辞「推到第 6 块」「推到下一轮」会误报，作者看不出是措辞问题。
+# - 用裸 `git bundle`/`bundle`：块 0 要写取包方式（bundle 路径），那一步会被算成第二个过界。
+RELAY_CROSSING_WORDS = ("git push", "git bundle create", "推分支到", "推到接收方", "导出 bundle")
 # 交接 SHA 必须在过界**之前**的步骤里出现：包提交早于过界，这是整条规则的目的
 RELAY_HANDOFF_SHA = "交接 SHA"
 RELAY_ORDER_SECTION = RELAY_ORDER_SECTIONS[0]
@@ -1136,16 +1137,23 @@ def relay_contract_problems(root: Path) -> list[str]:
         if len(crossing) != 1 or crossing[0] != len(steps) - 1:
             problems.append(
                 f"{RELAY_DOC} 的「{heading[3:]}」里过界必须是唯一且最后一步"
-                f"（推分支/导出 bundle 的步骤在第 {[i + 1 for i in crossing] or '无'} 步，共 {len(steps)} 步）"
-                "：包提交必须发生在过界之前"
+                f"（推出动作在第 {[i + 1 for i in crossing] or '无'} 步，共 {len(steps)} 步）："
+                "包提交必须发生在过界之前。若只是某步提到了 bundle 或推送方式而不是真的要推，"
+                "改写那一步的措辞（写「块 0 记录取包方式」而不是写命令行），不要调换顺序"
             )
-        verify = [index for index, line in enumerate(steps) if "复验命令" in line and "写" in line]
-        commit_package = [index for index, line in enumerate(steps) if "提交包" in line]
-        if heading == "## 交出方五步" and verify and commit_package and min(verify) > min(commit_package):
-            problems.append(
-                f"{RELAY_DOC} 的「{heading[3:]}」把写复验命令排在提交包之后"
-                "：改命令就是改已提交的文件，交接 SHA 与包内容会脱钩"
-            )
+        if heading == "## 交出方五步":
+            # 只比较「写复验命令」与「提交包」的先后会漏：把这一步改写成「自己先跑一遍块 5
+            # 的命令」时，「复验命令」四个字消失，次序断言就不再触发。所以判两件事：
+            # 提交包之前必须出现过「复验命令」，且写它的那一步在提交包之前。
+            verify = [index for index, line in enumerate(steps) if "复验命令" in line]
+            commit_package = [index for index, line in enumerate(steps) if "提交包" in line]
+            if not commit_package:
+                problems.append(f"{RELAY_DOC} 的「{heading[3:]}」没有提交包这一步：交接 SHA 无处产生")
+            elif not verify or min(verify) > min(commit_package):
+                problems.append(
+                    f"{RELAY_DOC} 的「{heading[3:]}」没有在提交包之前写复验命令"
+                    "：改命令就是改已提交的文件，交接 SHA 与包内容会脱钩"
+                )
         if crossing and not any(RELAY_HANDOFF_SHA in line for line in steps[: crossing[0]]):
             problems.append(
                 f"{RELAY_DOC} 的「{heading[3:]}」没有在过界之前记下{RELAY_HANDOFF_SHA}"
@@ -1253,7 +1261,11 @@ def legacy_dir_problems(root: Path) -> list[str]:
 
 
 # 技能文档里承诺的落点：`<...>` 是占位符，替换成 x 后必须落在白名单内
-DOCUMENTED_ARTIFACT = re.compile(r"`(\.mozi/(?:artifacts|handoff)/[^`]+)`")
+# 任何 `.mozi/<目录>/<文件>` 都算承诺：只认 artifacts|handoff 时，文档里约定一个新目录
+# （下一个 `acceptance/` 的形态）不会被发现。
+DOCUMENTED_ARTIFACT = re.compile(r"`(\.mozi/[a-z0-9][a-z0-9-]*/[^`]+)`")
+# 「不要写 `.mozi/artifacts/x/report.md`」是禁止而不是承诺，跳过这类行
+DOCUMENTED_FORBIDDEN = ("不要", "禁止", "不得", "别")
 
 
 def documented_artifact_landings(root: Path) -> list[str]:
@@ -1272,6 +1284,8 @@ def documented_artifact_landings(root: Path) -> list[str]:
             continue
         for line_no, line, in_code in check_cli.iter_markdown_lines(path.read_text(encoding="utf-8")):
             if in_code:
+                continue
+            if any(word in line for word in DOCUMENTED_FORBIDDEN):
                 continue
             for documented in DOCUMENTED_ARTIFACT.findall(line):
                 probe = re.sub(r"<[^>]*>", "x", documented)
