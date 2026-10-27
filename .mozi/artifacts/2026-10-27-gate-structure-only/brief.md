@@ -14,6 +14,6 @@
 - c1：`GATES.md` ≤45 行，且文档内抄录的拒绝原因码不超过 3 个、含 `gate.py schema` 指针
 - c2：`gate.py schema` 打印的模板与实现常量一致，把占位符换成真实数据后能通过 `gate.py check`
 - c3：已删除的三类判定不再存在于脚本中（空转启发式、判据内容哈希、预算计数器）
-- c4：仓库自检全绿：知识层检查、清单一致性、全量单元测试
+- c4：仓库自检全绿：知识层检查（`check.py`）与全量单元测试（含清单与发布面一致性）
 - c5：文档不再描述已删机制（「已按豁免交付」、`exemption` 对象、`criteria-hash-mismatch`、`budget-exceeded`）
 - c6：门禁自身行为试跑通过（`tests/gate_drill.py` 全部步骤按期望结束）
