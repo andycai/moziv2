@@ -65,7 +65,7 @@ disable-model-invocation: true
 
 ## 证据输出
 
-investigate、review、handoff、session-pickup 的结论，以及上游发布器诊断命令（`doctor`）的输出，统一成四行，缺一行就是没交差：
+investigate、review、handoff、session-pickup 的结论，以及 `python3 mozi.py status` 的输出，统一成四行，缺一行就是没交差：
 
 ```text
 结论：……
