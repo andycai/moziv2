@@ -44,10 +44,11 @@ T=$(mktemp -d) && python3 mozi.py link -t "$T" --profile core \
 
 每个会话结束前执行以下自查；这是兜底安全网，不改变「教训定型当下立即处理」的主路径：
 
-1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛判定见 [`agent-notes/README.md`](agent-notes/README.md)「何时写一份」。）
+1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛判定见 [`agent-notes/README.md`](agent-notes/README.md)「何时需要写一份」。）
 2. 上面四条自检跑过并留了输出吗？
 3. 本次踩到的教训定型了吗？定型就当场写进 `local/LESSONS.md`。
+4. Agent Note 积压了吗？跑 `ls docs/mozi/agent-notes/implemented/*/*.md | wc -l`，超过 20 条就按 [`agent-notes/README.md`](agent-notes/README.md)「归档与删除」的三项挑一批归档或合并。这是归档唯一的执行位置。
 
 ## Agent Notes
 
-Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。归档是人的决定：不自动处置。
+Agent Notes 以 [`agent-notes/README.md`](agent-notes/README.md) 为唯一权威。决策一律落在 Agent Note，不使用旁路台账。写入门槛是闭集（见 README「何时需要写一份」），默认不写；归档是人的决定，没有脚本提候选。
