@@ -12,6 +12,7 @@ grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                          # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                       # 发布器语法
 ./scripts/smoke.sh                                                  # 发布链冒烟（CI 跑同一份）
+./scripts/mutation_check.sh                                         # 证明冒烟里的断言真会红
 ```
 
 本仓库没有 `tests/`。这三条就是可复跑的全部回归：第一条防死引用，第二条防语法，第三条在临时目录里跑通

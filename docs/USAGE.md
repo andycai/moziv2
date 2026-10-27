@@ -172,6 +172,7 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 | `stale:` | 上游 seeded 模板变了；目标副本归你，需要时 `--seeded=overwrite` 重装 |
 | `warn: 版本戳被忽略` | `.mozi/publish.json` 坏了或是更高版本的 schema；本次降级成两方比对，`publish` 不会覆盖那份戳，要你先处置 |
 | `版本戳记的 harness 在项目根之外` | 戳里的槽越界（手改或从别处拷来）；退出 2，改掉或删掉那份戳 |
+| `目录存在但未记进版本戳` | 该 harness 目录里有指向本 checkout 的技能链接，却没有对应的戳记录；按 `all` 判，`publish --harness <它>` 可把它正式收进戳 |
 | `[.claude]` 前缀 | 多 harness 时标明这条漂移属于哪一槽；修复命令是 `publish --harness .claude` |
 
 ### 3.5 解除接入
