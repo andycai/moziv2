@@ -15,11 +15,11 @@ Status: implemented
 
 ## 决策
 
-- `clarify` 落盘的任务简报是唯一载体：`.mozi/artifacts/<主题>/brief.md`，判据是其中的 `## 完成判据` 一节（门禁也认 `## 判据` / `## 验收判据` / `## 验收标准`，但只读第一个命中的小节）。不另存 `criteria.md`。
+- 原写：`clarify` 落盘的任务简报是唯一载体：`.mozi/artifacts/<主题>/brief.md`，判据是其中的 `## 完成判据` 一节（已退役，见[任务简报只在会话内](./2026-10-27-brief-stays-in-session.md)）。不另存 `criteria.md`。
 - 仓库里两份 `criteria.md`（本次交付与 photocraft）重命名为同目录的 `brief.md`；photocraft 的 `receipt.json` 把 `judgement.path` 指向它，内容未改，哈希不变（`000bfae2…` 在重命名前后相同）。此前 `acceptance/` 下的三份判据是**随目录删除**的，没有并回：它们记录的是当次投递的判据版本，没有留存价值；需要留下来的决策在 Agent Note 里。
-- `.mozi/` 的入库内容改为白名单，不再是黑名单：只收 `handoff/<名>.md`、`<主题>/brief.md`、`<主题>/receipt.json`。黑名单按「被删文件的确切命名」写，改名、换大小写、加后缀都能绕过，而那些命名本来没有任何文档规定。
+- `.mozi/` 的入库内容改为白名单，不再是黑名单：原写收三类 `handoff/<名>.md`、`<主题>/brief.md`、`<主题>/receipt.json`；现在收两类 `handoff/<名>.md` 与 `<主题>/receipt.json`。黑名单按「被删文件的确切命名」写，改名、换大小写、加后缀都能绕过，而那些命名本来没有任何文档规定。
 - 任意层级名为 `acceptance` 的目录都失败，不再只判根目录。
-- 落点跟着统一：`clarify` 的简报固定为 `.mozi/artifacts/<主题>/brief.md`（主题目录名已含主题，文件名不再重复日期），`feature`/`review` 的引用同步，`mozi-improve` 的改进候选清单写进同一份 `brief.md` 的一节，不再另建 `-improvements.md`。
+- 原写：落点跟着统一：`clarify` 的简报固定为 `.mozi/artifacts/<主题>/brief.md`，`feature`/`review` 的引用同步，`mozi-improve` 的改进候选清单写进同一份 `brief.md` 的一节（通报已退役：简报只在会话内，候选清单留在回复或交接包里）。
 - 新增对账：技能文档里承诺写入 `.mozi/` 的路径，必须被白名单接受。收紧白名单时最容易误伤正当产物——这次就差点挡掉 `clarify` 与 `mozi-improve` 的落点，而那两处在文档里已经承诺了很久。
 
 ## 曾考虑的替代方案
@@ -40,12 +40,12 @@ Status: implemented
 - **这一层全是字面断言**：词表、禁止词、`.mozi/` 路径都按字面匹配，改写措辞即可绕过或误报（`推到第 6 块`、`把包提交`、`别为它单独造一份简报` 三例都实测过）。它拦的是无意漂移，不是刻意规避。
 - **对账是单向的**：`documented_artifact_landings` 只判「文档承诺了但白名单不收」，不判「白名单收了但没文档承诺」，也只扫 `skills/`（`docs/` 里混着历史记录）。放宽白名单不会红，这是刻意的取舍，代价是散落在散文里的白名单副本可能漂移。
 - **白名单的文字载体只在仓库侧**：`docs/mozi/AGENTS.md` 随发布走，所以它只写行为规则（不落盘、入库、不检索），不写 `.mozi/artifacts/` 只收哪两个文件名——那条是仓库侧约定，目标项目没有这个检查。代号在 `GATES.md`（随技能发布）与本文件。
-- **D 可被省略，但要写在报告里**：既无 brief 也无 Agent Note 时 `judgement` 无处可指，此时按 `SKILL.md` 记 `skip: 无持久载体，未过 D`，不得写成「已完成」；分级表 `full` 行的任一情形都不接受这条。
-- **白名单按文档承诺写**：`PROCESS_ALLOWED` 与技能文档里出现的 `.mozi/` 落点对账（`documented_artifact_landings`）。按「此刻仓库里恰好有的文件」反推时，`clarify` 与 `mozi-improve` 明写的两条路径会被判违规，而 `brief_contract_problems` 又要求 `clarify` 保留那条路径——两条护栏互斥，仓库无法靠改文档自洽。
+- **原写：D 可被省略，但要写在报告里**：既无 brief 也无 Agent Note 时 `judgement` 无处可指，于是记 `skip: 无持久载体，未过 D`。（该豁免已取消：判据恒在 receipt 的 `criteria` 里，没有载体不是省略 D 的理由。）
+- **白名单按文档承诺写**：`PROCESS_ALLOWED` 与技能文档里出现的 `.mozi/` 落点对账（`documented_artifact_landings`）。按「此刻仓库里恰好有的文件」反推时，`clarify` 与 `mozi-improve` 明写的两条路径会被判违规，而 `brief_contract_problems` 又要求 `clarify` 保留那条路径——两条护标互斥；现在 `clarify` 不产出任何 `.mozi/` 落点，对账不再互相拉扯。
 - **对既有 receipt 的影响**：photocraft 的 receipt 在当次改动里把 `judgement.path` 指向重命名后的 `brief.md`。该 receipt 今天过不了门禁，首先要过的是 schema：它是 `schema: 1`，现在以 `schema-unsupported` 拒绝（判据哈希字段也已删除，见[门禁只判结构](../simplification/2026-10-27-gate-structure-only.md)）。它只剩历史证据的用途，不迁移。
 
 ## 验证
 
 2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 全绿；`python3 tests/usage_drill.py` 55 步通过。
 
-反向验证：`.mozi/handoff/x.md`、`<主题>/brief.md`、`<主题>/receipt.json` 三类各自通过；`delivery-receipt-*.json`、`x/report.md`、`x/B1-REPORT.MD`、`evidence-gates/*-plan.md` 各自失败——上一版的 `^delivery-receipt` 前缀锚点永远撞不上 `.mozi/` 开头的路径，实测恒不匹配。`.mozi/acceptance/x.md` 失败。
+反向验证（2026-10-26 当时）：`.mozi/handoff/x.md`、`<主题>/brief.md`、`<主题>/receipt.json` 三类各自通过（`brief.md` 已于 2026-10-27 退出白名单）；`delivery-receipt-*.json`、`x/report.md`、`x/B1-REPORT.MD`、`evidence-gates/*-plan.md` 各自失败——上一版的 `^delivery-receipt` 前缀锚点永远撞不上 `.mozi/` 开头的路径，实测恒不匹配。`.mozi/acceptance/x.md` 失败。

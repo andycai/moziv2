@@ -860,9 +860,11 @@ BRIEF_FIELDS = (
 # 简报只在会话内：写进待办清单，不产生任何文件；跨会话靠交接包。
 BRIEF_SESSION_ONLY = "只在会话内"
 BRIEF_NO_LANDING = "不做任何落盘"
-# 旧落盘形态的名字与目录：它们回来就是第二份真相
-BRIEF_LEGACY_NAME = "brief.md"
-BRIEF_FORBIDDEN_LANDING = ".mozi/artifacts"
+# 旧落盘形态的名字与目录：它们回来就是第二份真相。
+# 用模式而不是精确字符串：`brief-v2.md`、`任务简报-brief.md` 同为落盘形态。
+BRIEF_LEGACY_NAME = re.compile(r"brief[\w.\-]*\.md")
+# `clarify` 不该出现任何 `.mozi/` 落点：它只产出会话内的简报。
+BRIEF_FORBIDDEN_LANDING = re.compile(r"\.mozi/")
 # 单片派发 brief 的字段：写在技能根目录的并行规程里，不进 clarify 的简报合同
 DISPATCH_FIELDS = ("SCOPE：", "FORBIDDEN：", "REPORT：")
 
@@ -887,13 +889,14 @@ def brief_contract_problems(root: Path) -> list[str]:
     ):
         if literal not in text:
             problems.append(f"{CLARIFY_PLAYBOOK} 缺{meaning}「{literal}」")
-    for literal, meaning in (
+    for pattern, meaning in (
         (BRIEF_LEGACY_NAME, "落盘文件名"),
         (BRIEF_FORBIDDEN_LANDING, "过程产物落点"),
     ):
-        if literal in text:
+        match = pattern.search(text)
+        if match:
             problems.append(
-                f"{CLARIFY_PLAYBOOK} 又把简报写回{meaning} {literal}：落盘的那份与会话内的合同不可能是同一份"
+                f"{CLARIFY_PLAYBOOK} 又把简报写回{meaning} {match.group(0)}：落盘的那份与会话内的合同不可能是同一份"
             )
     problems += [
         f"{CLARIFY_PLAYBOOK} 出现单片派发字段 {field}：执行信息归并行规程，主简报保持需求合同"
@@ -1097,7 +1100,7 @@ LEGACY_DIR_NAME = "acceptance"
 
 
 def legacy_dir_problems(root: Path) -> list[str]:
-    """任意层级都不得出现 `acceptance/`：它的存在前提已经消失（判据载体是任务简报）。
+    """任意层级都不得出现 `acceptance/`：它的存在前提已经消失（判据载体是 receipt 的 `criteria`）。
 
     只判根目录时，`.mozi/acceptance/` 换个位置就能复活同一个东西。
     """
@@ -1106,7 +1109,7 @@ def legacy_dir_problems(root: Path) -> list[str]:
         if not path.is_dir() or SKIP_DIRS.intersection(path.parts):
             continue
         problems.append(
-            f"{relative(path, root)}/ 仍然存在：判据载体是任务简报或 Agent Note，这个目录不归任何检查管"
+            f"{relative(path, root)}/ 仍然存在：判据载体是 receipt 的 `criteria` 或 Agent Note，这个目录不归任何检查管"
         )
     return problems
 
@@ -1134,8 +1137,8 @@ def documented_artifact_landings(root: Path) -> list[str]:
     """文档承诺写入 `.mozi/` 的路径，必须真的被白名单接受。
 
     白名单收紧时最容易发生的事：护栏挡住了执行态文件，顺带把文档承诺的正当产物也挡了。
-    `clarify` 的简报、`mozi-improve` 的候选清单都是这种情况——文档说「写到这里」，
-    而写入会被仓库侧检查判违规。这里把两边对账。
+    交接包与留证 receipt 就是这种情况——文档说「写到这里」，而写入会被仓库侧检查判违规。
+    这里把两边对账。
     """
     skills = root / "skills"
     if not skills.is_dir():
@@ -1164,9 +1167,9 @@ def documented_artifact_landings(root: Path) -> list[str]:
 def tracked_forbidden_artifacts(root: Path) -> list[str]:
     """`.mozi/` 下被 Git 跟踪的文件必须在白名单内。
 
-    `PARALLEL.md` 写「report 一律不落盘」，`clarify` 写「不写 FRD/设计/计划」，GATES 写
+    `PARALLEL.md` 写「report 一律不落盘」，`clarify` 写「不做任何落盘」，GATES 写
     receipt 只在用户要求留证时写。落盘一旦进了提交，读者会把文件里的 PASS 当验收；
-    所以这里判 Git 的跟踪状态（磁盘上的临时稿不算违规），且只放行三类有归属的文件。
+    所以这里判 Git 的跟踪状态（磁盘上的临时稿不算违规），且只放行两类有归属的文件。
     """
     if not (root / ".git").exists():
         return []  # 临时夹具树没有 Git：这里判不了，不猜
