@@ -15,7 +15,7 @@
 | 发布方式 | 符号链接 `<技能根>/skills/<技能>` | 真实文件副本，落在 `<项目根>/` 下的仓库相对路径 |
 | 源码份数 | 只有一份（`skills/<分类>/<技能>/`），改源头即生效 | 每个项目一份自己的副本 |
 | 归属 | 上游（本仓库） | 目标项目 |
-| `status` 怎么判 | 链接是否指向本 checkout：`same / missing / foreign / broken / checkout-mismatch`（后者指指向另一份 checkout） | managed 三方比对（`same / missing / foreign / varies`，有戳时分成 `local-modified` 与 `upstream-newer`），seeded 只比存在性 |
+| `status` 怎么判 | 链接是否指向本 checkout：`same / missing / foreign / broken / checkout-mismatch`（后者指指向另一份 checkout） | managed 三方比对：`same / missing / foreign`；有戳时内容不同的那一项分成 `local-modified`（目标改过）与 `upstream-newer`（上游前进过），没有戳时统一报 `differs`。seeded 只比存在性 |
 | `publish` 默认怎么升 | 重建链接 | managed 覆盖并打印 `overwrite:`；seeded 存在即跳过 |
 | 想改内容 | 改 `skills/` 源树 | 直接改目标项目里的副本 |
 
@@ -54,7 +54,7 @@ $ python3 ~/tools/mozi/mozi.py status -t .
 profile: core（version 6.0.0，schema 6）
 roots:   project=<目标> harness=<目标>/.agents（版本戳记录）
 publish: 6.0.0 @ 9331006（2026-10-27T22:53:06+08:00，profile core）
-status: missing 0、differs 0、foreign 0、broken 0、local-modified 0、upstream-newer 0、checkout-mismatch 0、same 16
+status: same 16
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 ```
 

@@ -3,8 +3,10 @@
 #
 # 用法：scripts/smoke.sh [--verbose]
 #
-# 覆盖七项：旧单根链、publish 两个根、单条 status 能绿、目标侧改动、
-# 上游落后、技能指向别的 checkout、--dry-run 不落盘。
+# 逐段覆盖：旧单根链、publish 两个根、单条 status 能绿、目标侧改动、
+# 上游落后、技能指向别的 checkout、--dry-run/--no-stamp/--harness/--only、
+# 各类写入失败（不能退出 0）、坏掉的版本戳、用户自己的 skills/ 不被占、
+# 旧布局识别的两个方向。
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -60,7 +62,7 @@ P="$TMP/project"
 mkdir -p "$P/.agents" "$P/docs/mozi/local"
 printf '# 我自己的入口\n' >"$P/AGENTS.md"
 want 0 "publish -t project" $MOZI publish -t "$P" --profile core
-if [ -L "$P/.agents/skills/mozi-mode" ]; then ok "技能落在 .agents/skills/"; else bad "技能落在 .agents/skills/" "$(ls -a "$P/.agents" 2>&1 | tr '\n' ' ')"; fi
+if [ -L "$P/.agents/skills/mozi-mode" ]; then ok "技能落在 .agents/skills/"; else bad "技能落在 .agents/skills/" "$(find "$P/.agents" -maxdepth 2 2>&1 | tr '\n' ' ')"; fi
 if [ -f "$P/docs/mozi/AGENTS.md" ]; then ok "知识落在项目根 docs/mozi/"; else bad "知识落在项目根 docs/mozi/"; fi
 if [ -f "$P/.mozi/publish.json" ]; then ok "写出 .mozi/publish.json"; else bad "写出 .mozi/publish.json"; fi
 if [ -f "$P/.agents/skills" ]; then bad "技能没跑到知识根" "$P/.agents/skills 是文件"; fi
@@ -189,6 +191,53 @@ N="$TMP/nostamp"
 mkdir -p "$N"
 want 0 "publish --only copy" $MOZI publish -t "$N" --profile core --only copy
 if grep -q '"skills"' "$N/.mozi/publish.json"; then bad "--only copy 没造 skills 段" "skills 段出现了"; else ok "--only copy 没造 skills 段"; fi
+
+echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
+F="$TMP/fail"
+mkdir -p "$F"
+want 0 "publish 建基线" $MOZI publish -t "$F" --profile core
+# 14a 目录建不出来
+rm -rf "$F/.mozi/handoff"
+chmod 555 "$F/.mozi"
+want 1 "目录建不出时 publish 退出 1" $MOZI publish -t "$F" --profile core
+chmod 755 "$F/.mozi"
+# 14b copy 写不进去
+printf '\n改\n' >>"$F/docs/mozi/AGENTS.md"
+chmod 444 "$F/docs/mozi/AGENTS.md"
+want 1 "copy 写失败退出 1" $MOZI copy -t "$F"
+chmod 644 "$F/docs/mozi/AGENTS.md"
+# 14c link 删不掉旧条目
+mkdir -p "$TMP/other/skills/mozi-mode"
+: >"$TMP/other/skills/mozi-mode/SKILL.md"
+rm -f "$F/.agents/skills/mozi-mode"
+ln -s "$TMP/other/skills/mozi-mode" "$F/.agents/skills/mozi-mode"
+chmod 555 "$F/.agents/skills"
+want 1 "link 删不掉旧条目时退出 1" $MOZI link -t "$F/.agents" --force
+chmod 755 "$F/.agents/skills"
+
+echo "== 15. -t 技能根 + --project 知识根（USAGE 主推的布局）"
+G="$TMP/split"
+mkdir -p "$G/.claude"
+want 0 "publish -t .claude --project ." $MOZI publish -t "$G/.claude" --project "$G" --profile core
+hasre "roots 认两个根" "^roots: .*harness=.*\\.claude（--project 与 -t 分开）"
+if [ -L "$G/.claude/skills/mozi-mode" ] && [ -f "$G/docs/mozi/AGENTS.md" ]; then
+    ok "技能在 .claude/skills、知识在项目根"
+else bad "技能在 .claude/skills、知识在项目根" "$(find "$G" -maxdepth 2 2>&1 | tr '\n' ' ')"; fi
+want 0 "status 复判同一组根" $MOZI status -t "$G/.claude" --project "$G"
+
+echo "== 16. 旧布局识别的两个方向"
+# 正方向：用户 skills/ 里那条链接长得像 skills/a/b，但落点不是墨子 checkout → 不能认
+L1="$TMP/fakepkg"
+mkdir -p "$L1/skills/ui/button" "$TMP/userlike/skills"
+ln -s "$L1/skills/ui/button" "$TMP/userlike/skills/button"
+want 1 "误伤构造：不认成旧单根" $MOZI status -t "$TMP/userlike"
+hasre "仍然落到 .agents" "^roots: .*harness=.*\\.agents"
+# 反方向：真 v1 目标但 checkout 没了（链接全失效）→ 仍要认成旧单根
+L2="$TMP/oldharness/.agents"
+mkdir -p "$L2/skills"
+ln -s "$TMP/gone/skills/mozi/mozi-mode" "$L2/skills/mozi-mode"
+want 1 "漏判构造：全失效仍认旧单根" $MOZI status -t "$L2"
+hasre "认成旧单根布局" "^roots: .*旧单根布局"
 
 echo
 printf 'smoke: %d 项通过，%d 项失败\n' "$PASS" "$FAIL"

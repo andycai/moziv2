@@ -528,22 +528,35 @@ def in_linked_worktree() -> str | None:
 
 
 LEGACY_SKILL = re.compile(r"(?:^|/)skills/[^/]+/[^/]+$")
+HARNESS_DIRS = (".agents", ".claude")
 
 
 def looks_like_legacy_target(directory: Path) -> bool:
-    """`<dir>/skills` 是不是 v1 发布出来的技能根（而不是用户自己的源码目录）。
+    """`<dir>` 是不是 v1 发布出来的单根目标（知识与技能同层）。
 
-    v1 把技能平铺成 `<分类>/<技能>` 再链接到目标，所以它的链接解析结果一定长成
-    `…/skills/<分类>/<技能>`。只凭「目录里有 skills/」就认定为技能根，会把链接写进
-    用户自己的 `skills/`，还会顺手清掉那里与墨子无关的失效链接。
+    正方向（必须活着）：v1 的技能链接解析到**某个墨子 checkout** 的 `skills/<分类>/<技能>`。
+    只看「长得像 skills/a/b」不够——用户自己的 `skills/` 里完全可能有 `…/skills/ui/button`
+    这种链接，认错了就会把墨子的链接写进用户的源码目录，还会顺手清掉那里的失效链接。
+
+    反方向（链接全失效）：checkout 被删或搬走后，`-t .agents` 上的链接全是 dangling，
+    解析不出任何东西；这时用「目录名是 .agents/.claude 且下面有内容」认它，否则
+    `publish -t .agents` 会在 `.agents/` 里再套一层 `.agents/skills`。
     """
     skills = directory / "skills"
     if not skills.is_dir():
         return False
     for rel in linked_entries(skills):
         dest = skills / rel
-        if dest.is_symlink() and dest.exists() and LEGACY_SKILL.search(str(dest.resolve())):
+        if not (dest.is_symlink() and dest.exists()):
+            continue
+        resolved = dest.resolve()
+        if not LEGACY_SKILL.search(str(resolved)):
+            continue
+        # v1 的落点是 <checkout>/skills/<分类>/<技能>：checkout 根必然有 manifest.json
+        if (resolved.parents[2] / "manifest.json").is_file():
             return True
+    if directory.name in HARNESS_DIRS and any(skills.iterdir()):
+        return True
     return False
 
 
@@ -821,12 +834,17 @@ def report(
     replaced: int = 0,
     stale: int = 0,
     hint: str = "",
+    failed: int = 0,
 ) -> int:
     if conflicts:
         for conflict in conflicts:
             print(f"error: 目标已存在且与源不一致：{conflict}", file=sys.stderr)
         advice = f"加 {hint} 覆盖" if hint else "确认丢弃目标本地内容后加 --managed=overwrite 或 --seeded=overwrite"
         print(f"error: {advice}（会丢掉目标本地的改动）", file=sys.stderr)
+        return 1
+    if failed:
+        # 写不进去也是失败：退出 0 会让调用方（含 CI）把「打了一堆 error」当成发布成功
+        print(f"error: {failed} 项写入失败", file=sys.stderr)
         return 1
     prefix = "would " if dry_run else ""
     tail = f"，清理失效链接 {cleaned} 项" if cleaned else ""
@@ -1075,6 +1093,15 @@ def cmd_publish(args: argparse.Namespace) -> int:
         skills = profile_skills(manifest, profile)
     except ValueError as exc:
         return fail(str(exc))
+    if stamp_rejected and not args.dry_run and not getattr(args, "no_stamp", False):
+        # 戳不认就等于「这次发布的落点与历史记录对不上」：再往下走会先按推定布局写一堆
+        # 东西，最后才在写戳处失败，留下半发布与一个没人要的目录。先停，让人处置戳。
+        print(f"error: 目标已有版本戳但本版不认：{stamp_rejected}", file=sys.stderr)
+        print(
+            "error: 未做任何写入。删掉那份戳或加 --harness 显式指定技能根后再发布",
+            file=sys.stderr,
+        )
+        return 1
     print(f"roots:   project={roots.project} harness={roots.harness}（{roots.origin}）")
     print(f"profile: {profile}")
     worktree = in_linked_worktree()
@@ -1191,12 +1218,14 @@ def sync_links(
         if state == "broken":
             # 失效链接已经由 clean_broken_links 处理；dry-run 时这里只报告重建
             if not dry_run and not remove_entry(dest):
+                failed += 1
                 continue
             state = "missing"
         if state in ("foreign", "checkout-mismatch") and not force:
             conflicts.append(str(dest))
             continue
         if state in ("foreign", "checkout-mismatch") and not dry_run and not remove_entry(dest):
+            failed += 1
             continue
         print(f"{'would link' if dry_run else 'link'}: {dest} -> {source}")
         if not dry_run:
@@ -1250,6 +1279,7 @@ def cmd_link(args: argparse.Namespace) -> int:
         args.dry_run,
         result["cleaned"],
         pruned=result["pruned"],
+        failed=result["failed"],
     )
 
 
@@ -1408,8 +1438,12 @@ def sync_knowledge(
             verb = "would overwrite" if dry_run else "overwrite"
             print(f"{verb}: {dest}（非目录占位，按 --managed=overwrite 清掉重建）")
             if not dry_run and not remove_entry(dest):
+                failed += 1
                 continue
-        created += ensure_directory(dest, dry_run)
+        if ensure_directory(dest, dry_run):
+            created += 1
+        else:
+            failed += 1
     for rel in managed_files:
         source, dest = ROOT / rel, project / rel
         state = file_state(source, dest)
@@ -1503,6 +1537,7 @@ def cmd_copy(args: argparse.Namespace) -> int:
         replaced=result["replaced"],
         stale=result["stale"],
         hint=hint,
+        failed=result["failed"],
     )
 
 
