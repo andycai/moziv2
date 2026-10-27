@@ -15,11 +15,13 @@
 - c4：六条独有知识各有落点：`handoff.md` 同时含「父提交」、「交接 SHA」、「git bundle create」、「`handoff/` 分支名或 `handoff/<主题>`」、「`.mozi/handoff/`」、「缺口」，且 `session-pickup.md` 含「基线」；逐条删掉任一断言时测试失败（`handoff_cross_executor_problems`）
 - c5：`handoff.md` 与 `session-pickup.md` 均 ≤ `PLAYBOOK_MAX_LINES`（40 行）
 - c6：`python3 mozi.py status -t .` 的输出与 HEAD 逐行等价（本仓库根不是 link 目标，HEAD 自身即 rc=1 `missing 12`，故判等价不判 0；原写「退出 0」是不可达判据）
-- c7：删除量：`tests/test_release_surface.py` 中不再出现 `relay`、`RELAY`、`step_crosses`、`crossing_word`；该文件行数净减 ≥ 250 行
+- c7：旧的转场护栏机制已删：`tests/test_release_surface.py` 中不再出现 `relay_contract_problems`、`relay_doc`、`relay_template_blocks`、`relay_minimum_problems`、`RELAY_CROSSING_`、`step_crosses`、`crossing_word`；在 30daead 处该文件对 8f34a1f 净减 ≥ 250 行（实测 2089→1779，净减 310）。【原判据写「不再出现 relay/RELAY」并只要求净减——该措辞与 c12 的反回退护栏互斥，该护栏必须写出 `RELAY.md` 路径才守得住。改判据的原因记在这里，不是事后放宽：旧机制的字面量仍然是零命中，净减数字仍然按同一个基准核。】
 - c8：路由不变量不变：`tests/routing_cases.tsv` 的 handoff / session-pickup 两条原样保留（含「换另一个 harness」那条落到 session-pickup）
 - c9：发布面：`copy -t <T>`、再 `link -t <T> --profile engineering`（`copy` 不接受 `--profile`）后 `status` 为 `missing 0、differs 0、broken 0` 且退出 0；发布出的 `skills/mozi-mode/` 无 `RELAY.md`
 - c10：`docs/USAGE.md` 的「按需规程」小节与技能清单不再列 `RELAY.md`，`tests/test_usage_guide.py` 与 `tests/usage_drill.py` 通过
 - c11：本次决策落成一份 Agent Note，并在旧 Note 中标注被取代
+- c12：转场规程不得退回成独立文件：`skills/mozi/mozi-mode/RELAY.md` 一旦重新出现在技能目录，`handoff_cross_executor_problems` 报违规；把基线那份 101 行原文放回树里时测试变红（`test_resurrected_relay_doc_fails`）。此条由验收方 B 的边界检查发现——原护栏随文件删除一起消失，复活 RELAY.md 没有任何用例会红。
+- c13：`handoff.md` 文件头要求的三行里，第三行 `复验命令 <命令>` 必须存在且被断言：只写「复验命令」四个字会被 `session-pickup.md` 里的同名短语满足（实测删掉 handoff 文件头那条仍全绿），故字面量带占位符。
 
 ## 这次不做
 
