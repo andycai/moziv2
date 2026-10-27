@@ -101,6 +101,15 @@ class GateCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def carrier_with(self, count: int) -> list[dict[str, str]]:
+        """把 N 条判据写进载体并重造候选：判据上限靠载体与 receipt 同时体现。"""
+        body = "\n".join(f"- c{i}：判据 {i}" for i in range(1, count + 1))
+        (self.repo / JUDGEMENT).write_text(f"# 判据\n\n{body}\n", encoding="utf-8")
+        git(self.repo, "add", JUDGEMENT)
+        git(self.repo, "commit", "--amend", "-qm", "feat: value")
+        self.candidate = git(self.repo, "rev-parse", "HEAD")
+        return [{"id": f"c{i}", "text": f"判据 {i}"} for i in range(1, count + 1)]
+
     def docs_only_candidate(self) -> None:
         """把候选换成一个只改 `.md` 的提交：默认档靠交付范围判，得让范围真的只含文档。"""
         self.base = self.candidate  # 基线推到 src 提交，候选范围才只剩文档
@@ -386,6 +395,42 @@ class PassTest(GateCase):
         )
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 0, parsed)
+
+
+class CriteriaCapTest(GateCase):
+    """判据是验收面，不是改动清单：上限 7 条，超出用 `criteria-too-many` 拒绝。"""
+
+    def wide_receipt(self, count: int) -> dict[str, Any]:
+        criteria = self.carrier_with(count)
+        scope = ["src", JUDGEMENT]
+        records = {
+            "A": self.record(AUTHOR, "final"),
+            "B": self.record(VERIFIER, "acceptance"),
+            "C": self.review(),
+        }
+        for record in records.values():
+            record["candidate"] = self.candidate
+        results = [self.result(f"c{i}") for i in range(1, count + 1)]
+        for record in records.values():
+            record["results"] = [dict(item) for item in results]
+        records["C"].pop("results", None)  # C 是评审记录，只有 coverage
+        return self.receipt(
+            base={"sha": self.base},
+            candidate={"sha": self.candidate, "scope": scope},
+            criteria=criteria,
+            records=records,
+        )
+
+    def test_seven_criteria_pass(self) -> None:
+        code, parsed = self.run_gate(self.wide_receipt(7))
+        self.assertEqual(code, 0, parsed)
+        self.assertEqual(parsed["verdict"], "PASS")
+
+    def test_eight_criteria_are_refused(self) -> None:
+        self.assert_reason(self.wide_receipt(8), "criteria-too-many")
+
+    def test_cap_is_published_in_schema(self) -> None:
+        self.assertEqual(gate_cli.MAX_CRITERIA, 7)
 
 
 class ReceiptShapeTest(GateCase):

@@ -63,6 +63,9 @@ HOLLOW_EVIDENCE = {
     "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
 }
 MIN_EVIDENCE_CHARS = 12
+# 判据是验收面，不是改动清单：超过这个数就该合并成一条可判定的命令。
+# `clarify.md` 写「3-5 条可判定条件」，实际产物曾出现 29 条——删一个文件要 11 条。
+MAX_CRITERIA = 7
 # 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
 EXPECTS = ("success", "failure")
 
@@ -97,6 +100,7 @@ REASONS = (
     "missing-field",
     "bad-grade",
     "bad-criteria",
+    "criteria-too-many",
     "dirty-criteria",
     "bad-base",
     "bad-candidate",
@@ -435,6 +439,12 @@ def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> li
     criteria = receipt["criteria"]
     if not isinstance(criteria, list) or not criteria:
         raise Refused("bad-criteria", "criteria 必须是非空数组")
+    if len(criteria) > MAX_CRITERIA:
+        raise Refused(
+            "criteria-too-many",
+            f"判据 {len(criteria)} 条，超过上限 {MAX_CRITERIA}：判据是验收面，"
+            "把同类的并成一条可判定的命令，细节写进简报的切片与排除项",
+        )
     ids: list[str] = []
     for index, item in enumerate(criteria):
         if not isinstance(item, dict):
@@ -952,6 +962,7 @@ def schema_payload() -> dict[str, Any]:
             "stage": [*RECORD_STAGES.values(), SOURCE_STAGE],
         },
         "evidence": {"min_chars": MIN_EVIDENCE_CHARS, "hollow": sorted(HOLLOW_EVIDENCE)},
+        "limits": {"criteria": MAX_CRITERIA},
         "conditional": {
             "result.method=command": ["command", "exit_code"],
             "result.method=operation": ["observation"],
