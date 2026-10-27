@@ -1,0 +1,45 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: 版本
+        run: |
+          python3 --version
+          grep -m1 '"version"' manifest.json
+
+      - name: 语法
+        run: python3 -m py_compile mozi.py
+
+      - name: 发布链端到端
+        run: |
+          set -e
+          T=$(mktemp -d)
+          python3 mozi.py link   -t "$T" --profile core
+          python3 mozi.py copy   -t "$T"
+          python3 mozi.py status -t "$T"
+          python3 mozi.py unlink -t "$T"
+          echo "发布链四条命令全部退出 0"
+
+      - name: 死引用
+        run: |
+          set -e
+          pat='check\.py|gate\.py'
+          ok='已删|没有 |不再有|删掉|删除|不做'
+          hits=$(grep -rnE "$pat" skills docs/mozi --include=*.md || true)
+          alive=$(printf '%s\n' "$hits" | grep -vE "$ok" || true)
+          if [ -n "$alive" ]; then
+            echo "$alive" >&2
+            echo "发现指向已删机制的活引用" >&2
+            exit 1
+          fi
