@@ -791,7 +791,8 @@ class RepoManifestTest(unittest.TestCase):
             self.assertIn("mozi-mode", manifest.profiles[profile])
         # 工具类 profile 只带自己的技能：接入 PhotoCraft 的仓库不该被迫收下 Unity 与 office。
         self.assertEqual(manifest.profiles["photocraft"], ["mozi-mode", "photocraft"])
-        # Unity 项目默认也拿代码库改进技能（见 2026-10-25 的 profile 记录）；skynet 暂不扩散。
+        # Unity 项目默认也拿代码库改进技能（见 2026-10-25 的 profile 记录），以及从 PSD 出 UI 的
+        # photocraft；skynet 暂不扩散。
         self.assertEqual(manifest.profiles["unity"], [
             "mozi-mode",
             "mozi-improve",
@@ -803,6 +804,7 @@ class RepoManifestTest(unittest.TestCase):
             "docx",
             "xlsx",
             "pptx",
+            "photocraft",
         ])
         self.assertNotIn("mozi-improve", manifest.profiles["skynet"])
         self.assertEqual(set(manifest.profiles["all"]), set(sources))
