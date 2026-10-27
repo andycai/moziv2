@@ -32,11 +32,11 @@
 - **技能分类布局：** 技能一律放在一层分类目录下（`skills/<分类>/<技能>/SKILL.md`）；`link` 在目标 `skills/` 下建立平铺链接（`skills/<技能>` → 具体技能目录，不镜像分类层级，harness 的技能发现只扫目标 skills/ 顶层）；同分类跨技能引用 `../<技能>/playbooks/…` 经平铺链接在源树与目标树解析到同一路径。
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 平铺链接解析，单独 link 模式技能时其触发表全是死链。
 - **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本（来源见 Agent Note），不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这两个分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。
-- **行数预算：** `SKILL.md` 与 playbook 的行数、`description` 的字符阈值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
+- **行数预算：** `SKILL.md`、playbook 与技能根目录按需规程（如 `GATES.md` ≤45 行）的行数、`description` 的字符阈值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`，那里是唯一权威——技能随链接发布，目标项目看不到仓库侧的测试，只写「见常量」在那里等于没给数值。仓库侧测试反过来核对那份文档的数值与常量一致，一边改了另一边没跟上就失败。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。
 - **诊断入口：** `mozi.py doctor` 是发布状态唯一的只读诊断入口：清单、源技能树、目标链接与 sibling 死链、知识层漂移、目标上的 `check.py` 五组检查在同一个命令里聚合；`check.py` 仍是知识层形态的唯一权威，doctor 只调用它、不复制规则。退出码 0 通过 / 1 违规 / 2 用法错误。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status`、`doctor` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用——模式技能没有自己的 playbook，缺了 `mozi-mode` 就是死链；「边界」一节的互相说明不算依赖。
 - **升级默认值：** `copy` 的策略按归属分两个开关（`--managed`、`--seeded`），默认值就是归属本身：managed 归上游，默认 `overwrite`；seeded 归目标，默认 `preserve-local`（存在即跳过）。覆盖不静默：managed 覆盖逐条打印 `overwrite:`，seeded 模板已变时打印 `stale:`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的别名。
-- **交付门禁边界：** `skills/mozi/mozi-mode/scripts/gate.py` 只判交付 receipt 的字段、候选与判据一致性、finding 处置与预算；发布状态归 `mozi.py status/doctor`，知识形态归 `docs/mozi/scripts/check.py`，三者互不接管。它不执行 receipt 里的字符串，独立性固定输出为「声明级」——字段只能证明记录一致，不能证明执行真实。
+- **交付门禁边界：** `skills/mozi/mozi-mode/scripts/gate.py` 只判交付 receipt 的字段、候选与判据文本一致性、角色分离与 finding 处置；发布状态归 `mozi.py status/doctor`，知识形态归 `docs/mozi/scripts/check.py`，三者互不接管。receipt 的字段表、取值闭集与拒绝原因由 `gate.py schema` 打印，是唯一事实源——`GATES.md`（45 行预算）与 `USAGE.md` 只引用它，不抄副本。它不执行 receipt 里的字符串，独立性固定输出为「声明级」——字段只能证明记录一致，不能证明执行真实。判断证据内容真伪不属于它的职责：那是 C 的审查与人工复核。
 - **版本元数据：** 清单的 `schema`、`version`、`min_compatible` 是目标项目判断当前接入版本与迁移门槛的唯一来源，不另建台账；`migrate` 只读预览，必须带 `--dry-run`。
 <!-- /seed:cut -->

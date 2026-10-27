@@ -744,7 +744,7 @@ check: 2 项违规（通过 … 项）
 
 ### 6.4 三份按需规程
 
-- `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、receipt、预算）。交付行为或结构变更时**必须**读。
+- `skills/mozi/mozi-mode/GATES.md`：交付证据合同（四段、分级、判据载体、门禁出口，共 45 行）。交付行为或结构变更时**必须**读；receipt 字段归 `gate.py schema`。
 - `skills/mozi/mozi-mode/PARALLEL.md`：并行切片的七项 brief、两道准入、隔离与清理。
 - `skills/mozi/mozi-mode/RELAY.md`：跨执行者转场（换 harness、换机器、换人）的七块转场包与双向门。交出方与接收方不是同一个执行者时读。
 
@@ -752,91 +752,87 @@ check: 2 项违规（通过 … 项）
 
 ## 7 交付证据门禁
 
-### 7.1 四段合同
+合同全文 45 行，见 `skills/mozi/mozi-mode/GATES.md`；本节只给命令与一个能跑通的例子。
 
-| 段 | 谁做 | 交付物 |
+### 7.1 四段与分级
+
+| 段 | 谁做 | 带回什么 |
 | --- | --- | --- |
-| A 自测 | 作者 | 先红后绿的同一命令复验、逐条判据结果、基线与交回 SHA、变更范围 |
+| A 自测 | 作者 | 先红后绿的同一命令、逐条判据结果、基线与交回 SHA |
 | B 验收 | 父级派发的非作者 agent | 每条判据 `PASS/FAIL/BLOCKED` + 命令与输出，另加一项边界或反向检查 |
-| C 审查 | 另一个非作者 agent，不看 B 的结论 | finding 带位置、根因、影响、严重度、建议、处置 |
-| D 门禁 | `gate.py`，只读 | `PASS` 或失败原因；`grade != full` 时输出「已按豁免交付」 |
+| C 审查 | 另一个非作者 agent，不看 B 的结论 | `coverage`、`residual_risk` 与 finding 处置 |
+| D 门禁 | `gate.py`，只读 | `PASS` 或一个原因码 |
 
-### 7.2 分级
-
-| `grade` | 需要的记录 | 何时用 |
+| `grade` | 需要 | 何时用 |
 | --- | --- | --- |
 | `full` | A+B+C+D | 高风险、安全、协议、数据、持久化、并发，或用户要求完整闭环 |
 | `acceptance` | A+B+D | 普通行为修改 |
 | `review` | A+C+D | 结构复杂、行为面窄 |
 | `minimal` | A+D | 低风险、无行为变化 |
 
-`grade != full` 必须同时写 `downgrade_by` 与 `exemption{authorized_by, reason, gaps}`，授权人一致。`skip: <理由>` 不等于门禁通过。
+`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过；没有持久载体时只能记 `skip: 无持久载体，未过 D`，报告写「已实现，未过 D」。
 
-### 7.3 receipt 形态
+### 7.2 receipt 形态
 
-`gate.py check --repo <仓库> --receipt <路径或 ->` 读一个 JSON 对象，顶层字段：
+字段表、取值闭集与拒绝原因由 `gate.py schema` 打印，是唯一事实源；本文不再抄一份。
 
-```text
-schema(1) task parent_session grade grade_reason downgrade_by exemption
-judgement{path,hash} base{sha} candidate{sha,scope} criteria[{id,text}]
-records{A,B,C} sources[] dispatch{B,C} findings[] budget
+```bash
+python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | head -40
 ```
 
-最小骨架（只列结构，值需按实际填）：
+`gate.py check --repo <仓库> --receipt <路径或 ->` 读一个 JSON 对象。最小骨架（`schema: 2`，值按实际填）：
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "task": "给 USAGE.md 补完整接口示例",
   "parent_session": "<父级会话 id>",
   "grade": "acceptance",
   "grade_reason": "文档交付，无行为变化",
   "downgrade_by": "<授权人>",
-  "exemption": {"authorized_by": "<同一授权人>", "reason": "…", "gaps": ["…"]},
-  "judgement": {"path": "docs/req.md", "hash": "<候选里该文件的 SHA256>"},
+  "judgement": ".mozi/artifacts/<主题>/brief.md",
   "base": {"sha": "<40 位>"},
-  "candidate": {"sha": "<40 位>", "scope": ["USAGE.md"]},
-  "criteria": [{"id": "c1", "text": "…"}],
-  "records": {"A": {"stage": "final", "actor": "…", "base": "…", "candidate": "…",
-                     "judgement": "…", "method": "…", "environment": "…",
+  "candidate": {"sha": "<40 位>", "scope": ["docs/USAGE.md"]},
+  "criteria": [{"id": "c1", "text": "与 brief 的判据小节逐字一致"}],
+  "records": {"A": {"stage": "final", "actor": "author", "base": "<40 位>", "candidate": "<40 位>",
+                     "method": "…", "environment": "…",
                      "results": [{"id": "c1", "result": "PASS", "method": "command",
                                    "command": "python3 -m unittest discover -s tests",
-                                   "exit_code": 0, "evidence": "…"}],
+                                   "exit_code": 0, "evidence": "Ran 361 tests ... OK"}],
                      "gaps": []},
               "B": {"stage": "acceptance", "…": "…"},
-              "C": {"stage": "review", "coverage": ["USAGE.md"], "residual_risk": "…", "…": "…"}},
+              "C": {"stage": "review", "coverage": ["docs/USAGE.md"], "residual_risk": "…", "…": "…"}},
   "sources": [],
-  "dispatch": {"B": {"run_id": "…", "worktree": "/abs/path", "dispatched_at": "2026-10-24T10:00:00Z"},
-               "C": {"run_id": "…", "worktree": "/abs/path", "dispatched_at": "2026-10-24T10:00:01Z"}},
-  "findings": [],
-  "budget": {"fix_rounds": 0, "redispatch": {"B": 0, "C": 0}, "env_retries": 0}
+  "dispatch": {"B": {"run_id": "…", "worktree": "/abs/path/b", "dispatched_at": "2026-10-24T10:00:00Z"},
+               "C": {"run_id": "…", "worktree": "/abs/path/c", "dispatched_at": "2026-10-24T10:00:01Z"}},
+  "findings": []
 }
 ```
 
-关键判定点（细节见 `GATES.md`）：
+关键判定点：
 
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 必须覆盖 `base..candidate` 的全部改动，范围内不能有未提交改动。
-- `judgement.hash` 是**候选提交里**判据载体的 SHA256：`git cat-file blob <SHA>:<路径> | shasum -a 256`。
+- `judgement` 是仓库内相对路径，判据取**候选提交里**那份内容并与 `criteria` 逐条比对；改写、放宽或删项即新判据，旧证据不授权新版本。
 - 证据至少 12 个字符，不能是 `PASS`/`OK`/`通过` 这类填充词，也不能与 `command` 相同。
 - 否定式检查（确认缺陷不再出现）用 `expect: "failure"` 表达「正常应以失败结束」，不必写 `false`。
 - `P0/P1` 必须带 `reproduction`（`reproduced: true` 表示已复现并修好；`舍弃` 要 `false` 且附 `reason`/`evidence`）。
 
-### 7.4 跑门禁
+### 7.3 跑门禁
 
 ```bash
 python3 <技能目录>/scripts/gate.py check --repo . --receipt path/to/receipt.json
 python3 <技能目录>/scripts/gate.py check --repo . --receipt -    # 从 stdin
 ```
 
-stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。
+stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）、`checks`；失败时 `ok: false` 加 `reason`、`message`。退出码 `0` 通过、`1` 证据不成立或仓库不可用、`2` 用法错误。
 
 ```text
-$ echo '{"schema":1,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
-{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、judgement、base、candidate、criteria、records、findings、budget"}
+$ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
+{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、judgement、base、candidate、criteria、records、findings"}
 # 退出码 1
 ```
 
-拒绝原因分八组（共 31 个，闭集在 `gate.py` 的 `REASONS`）：仓库与用法、形态与分级、判据载体、候选与范围、证据、记录与角色、finding 处置、预算，另有 `changed-during-check`。
+门禁判的是声明与记录的一致性：不执行 receipt 里的命令，也不证明记录未被伪造，独立性固定为「声明级」。
 
 ### 7.5 `worktree.py` — 并行切片的隔离
 
@@ -915,7 +911,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `doctor` 报 `check.py 退出 1：…` | 目标知识层形态坏了 | 按 `docs/mozi/scripts/check.py` 的 `FAIL` 行修，或 `copy` 覆盖 managed 部分 |
 | `status` 报 `profile: custom` | 目标链接集合与任何 profile 都不一致 | 用 `link --profile <想要的那个>` 对齐；`status` 的 `next:` 行已给出命令 |
 | `gate.py` 返回 `stale-candidate` | 旧 receipt 对新候选 | 旧证据只是历史，重跑 A/B/C/D |
-| `gate.py` 返回 `bad-criteria` / `criteria-hash-mismatch` | 判据被改写或 hash 不是候选里的内容哈希 | 用 `git cat-file blob <SHA>:<路径> \| shasum -a 256` 重取 |
+| `gate.py` 返回 `bad-criteria` | 判据被改写、放宽或删项，与载体对不上 | 把 brief 的判据小节与 `criteria` 改成同一份文本；改判据即新版本，旧证据作废 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
 | `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |
 | `worktree.py` 返回 `location-not-ignored` | 树内 worktree 目录没被忽略 | 把 `.worktrees/` 加进 `.gitignore`，或改用默认的树外位置 |
@@ -956,6 +952,7 @@ python3 mozi.py doctor -t .agents
 python3 mozi.py migrate -t .agents --from 4.2.0 --to 5.0.0 --dry-run   # --to 必须是 manifest.json 的 version
 python3 mozi.py unlink -t .agents
 python3 docs/mozi/scripts/check.py [lessons|links|notes|knowledge|notes-candidates]
+python3 skills/mozi/mozi-mode/scripts/gate.py schema
 python3 skills/mozi/mozi-mode/scripts/gate.py check --repo . --receipt -
 python3 skills/mozi/mozi-mode/scripts/worktree.py check --repo .
 ```

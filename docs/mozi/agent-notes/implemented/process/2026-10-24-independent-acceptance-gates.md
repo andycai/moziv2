@@ -6,6 +6,7 @@ Status: implemented
 > 取代：[让独立切片走并行实现，而不是在一条队列里排队](./2026-10-23-parallel-slice-dispatch.md) — 部分取代：并行切片的验收与 `worktree.py remove --verified` 从父级自述改为派发加证据门禁；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
 > 被取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：「判据载体必须另建仓库侧目录」被取消，载体回到任务简报或 Agent Note；四段合同、分级、receipt 字段与预算仍然有效
 > 被取代：[判据并入任务简报，不另存文件](./2026-10-26-criteria-live-in-the-brief.md) — 部分取代：判据不再允许独立文件（含 `criteria.md`）；载体是 `brief.md` 的 `## 判据` 一节或 Agent Note，四段合同与分级不变
+> 被取代：[门禁只判结构，形态归 schema 自述](../simplification/2026-10-27-gate-structure-only.md) — 部分取代：四段角色、分级、候选 SHA 绑定与「声明级」独立性不变；判据哈希、`exemption` 对象、预算计数器与命令空转启发式被删除，receipt 字段表与拒绝原因改由 `gate.py schema` 自述
 
 ## 问题
 
@@ -29,17 +30,17 @@ Status: implemented
 
 ### 证据与失效
 
-证据绑定任务、判据版本、基线、候选、阶段、执行者声明、方法、环境、结果与缺口，另加交付路径清单与修复/重派预算计数。**判据版本**是判据载体的仓库相对路径加其内容 SHA256，取的是候选提交里的内容而不是工作区（工作区与候选不一致时以 `dirty-criteria` 拒绝），不是自由文本或口头版本号。载体必须一行写一条 `- <id>：<描述>`，与 receipt 的 `criteria` 一一对应；声明一套而载体里没有，属于可被绕过的门，直接拒绝。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+证据绑定任务、判据、基线、候选、阶段、执行者声明、方法、环境、结果与缺口，另加交付路径清单。**判据版本**由两件事共同确定：载体取的是候选提交里的那份内容，且 `criteria` 与它逐条逐字比对。载体必须一行写一条 `- <id>：<描述>`，与 receipt 的 `criteria` 一一对应；声明一套而载体里没有，属于可被绕过的门，直接拒绝。判据被改写、放宽或删项即新版本，旧证据不得授权新判据。工作区改写判据不影响判定——判定读的本来就是候选里的内容。
 
 固定顺序是：worker 停止写入 → 父级核对范围与提交 → 串行集成 → 最终组合复验 → 冻结候选 SHA → B/C → D → 可交付。B/C 针对明确提交检出，验证开始前确认 SHA、工作区状态与必要配置；构建、测试会写缓存、日志与数据库，必须分配独立输出或串行资源。代码、测试、依赖、配置、生成物、判据或候选基线改变，旧证据保留为历史但默认重跑 A/B/C/D；新增提交或交付范围内的未提交改动使旧结果失效。第一版不做基于 `git patch-id` 或构建等价性的跨 SHA 复用，rebase、冲突处理与 `amend` 一律按新候选全量复验；只修正证据排版且未改变候选与受检内容时才只重跑 D。
 
 ### 分级与豁免
 
-验证深度按风险与规模缩放：低风险无行为修改用 A+D，普通行为修改按风险缺口选 B 或 C，高风险、安全、协议、数据、持久化、并发强制 A+B+C+D。分级不是父级自判：receipt 必须写 `grade`、`grade_reason` 与 `downgrade_by`；`grade != full` 时还必须带 `exemption`（授权人、理由、缺口清单），D 输出固定写「已按豁免交付」而不是完整 `PASS`。本机制实施与后续明确要求完整闭环的任务以 A+B+C+D 为准，父级不能套用分级表静默省掉 B 或 C。没有槽位、不能派生或不能实跑时标出能力缺口，不退回父级自测冒充独立通过。
+验证深度按风险与规模缩放：低风险无行为修改用 A+D，普通行为修改按风险缺口选 B 或 C，高风险、安全、协议、数据、持久化、并发强制 A+B+C+D。分级不是父级自判：receipt 必须写 `grade`、`grade_reason` 与 `downgrade_by`（`grade != full` 时授权人必填）。D 只输出 `PASS` 与这一档 `grade`，不另设「已按豁免交付」的第二出口——授权省略 D 时把授权人与原话写进报告，那是唯一的可核落点。本机制实施与后续明确要求完整闭环的任务以 A+B+C+D 为准，父级不能套用分级表静默省掉 B 或 C。没有槽位、不能派生或不能实跑时标出能力缺口，不退回父级自测冒充独立通过。
 
 ### 预算与停止
 
-修复、agent 重派与环境重试分别计数，但受同一任务总预算约束；换 agent、换阶段或换 SHA 不重置。
+预算不再进 receipt（`budget` 字段已删，见[门禁只判结构](../simplification/2026-10-27-gate-structure-only.md)）：它当年只由自我申报把守，如实记 6 轮即失败、虚报 2 轮当场通过。以下额度现在是执行纪律，由报告与复审核对，不由脚本核对；换 agent、换阶段或换 SHA 都不重置。
 
 | 情况 | 额度 | 达到后 |
 | --- | --- | --- |
@@ -56,25 +57,23 @@ Status: implemented
 
 ### 辅助命令契约
 
-`skills/mozi/mozi-mode/scripts/gate.py` 是 D 的唯一实现，只判字段齐全、候选与判据一致性、新鲜度、finding 处置、缺口与预算；它不派生 agent、不改源码、不合并、不清理现场，也不执行 receipt 里的任何命令字符串。receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
+`skills/mozi/mozi-mode/scripts/gate.py` 是 D 的唯一实现，只判字段齐全、候选与判据文本一致性、角色分离、finding 处置与新鲜度；它不派生 agent、不改源码、不合并、不清理现场，也不执行 receipt 里的任何命令字符串。receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `check` | 是 | 唯一 verb |
-| `--repo` | 是 | 候选所在的 Git 仓库（主工作树或检出） |
+| `check` / `schema` | 是 | `check` 判一份 receipt；`schema` 打印字段模板、取值闭集与拒绝原因 |
+| `--repo` | `check` 必填 | 候选所在的 Git 仓库（主工作树或检出） |
 | `--receipt` | 否 | receipt 路径；`-` 表示标准输入（默认） |
 
-stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；成功时 `verdict`（`PASS` 或 `已按豁免交付`）、`grade`、`base`、`candidate`、`independence`（固定 `声明级`）与 `checks`；失败时 `reason`（闭集里的一个代码）与 `message`。退出码：`0` 通过；`1` 证据不成立或格式错误；`2` 用法错误（`bad-argument`）。
+stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；成功时 `verdict`（`PASS`）、`grade`、`base`、`candidate`、`judgement`、`independence`（固定 `声明级`）与 `checks`；失败时 `reason`（闭集里的一个代码）与 `message`。退出码：`0` 通过；`1` 证据不成立或仓库不可用；`2` 用法错误（`bad-argument`）。
 
-receipt 顶层字段：`schema`（当前为 `1`）、`task`、`parent_session`、`grade`、`grade_reason`、`downgrade_by`、`exemption`、`judgement{path,hash}`、`base{sha}`、`candidate{sha,scope}`、`criteria[{id,text}]`、`records{A[,B][,C]}`、`sources[]`、`dispatch{B,C}`、`findings[]`、`budget{fix_rounds,redispatch{B,C},env_retries}`。A/B 记录含 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；C 记录把 `results` 换成 `coverage[]` 与 `residual_risk`。结果项含 `id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` 与整数 `exit_code` 及可选 `expect`（`success` 默认 / `failure`，否定式检查用后者），或用 `observation`；再加 `evidence`（至少 12 个字符，不能是结果字面量或填充词，不能与命令相同）。裸常量的单条命令（`true`、`false`、`:`、`env true`、`/usr/bin/env true`、`sh -c true`、`python3 -c pass`、`test ""`）会被拒绝；带算符的复合命令、`test -f <路径>`、真的做事的内联脚本、`sudo -n pytest` 这类带开关的命令**都不判**——推断它们的退出状态需要执行上下文，门禁没有，所以宁可不判也不误杀。名单是列举：换个写法（`sh -c 'exit 0'`、`node -e 'process.exit(0)'`）或加一层掩蔽（`pytest || true`）就能通过，这一点如实写在 GATES.md 里。这是信息量门槛，不是真实性证明：门禁不执行命令，拦得住明显没内容的写法，拦不住编造。`sources[]` 保存各切片的 A，`stage` 固定 `slice`，候选可以不同，判据版本必须与顶层一致。
+字段定义不在本文复述：`gate.py schema` 是唯一事实源，它同时输出 receipt / record / review / result / dispatch / finding 的键名、四种分级、取值闭集、证据阈值与拒绝原因。`GATES.md`（45 行预算）与 `USAGE.md` 只指向它——本文早先那版把同一张表抄在这里，正是「三到四份副本互相钉死」的来源之一。
 
-finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）、`suggestion`、`disposition`（`改`/`讨论`/`仅记录`/`舍弃`）、`resolved`；`舍弃` 另需 `false_positive: true`、`reason` 与 `evidence`，`讨论`/`仅记录` 另需 `reason`。`P0/P1` 另需 `reproduction`：与结果项同形，但不写 `result`，改用 `reproduced` 布尔值——`舍弃` 要求 `false`（缺陷没能重现），`改` 要求 `true`（复现后已修好）。独立字段的存在是因为借用 `result` 会让「正常通过的测试、确认缺陷未出现」被判成自相矛盾。复现记录只校验形态：`reproduced` 不参与 `exit_code`/`expect` 的一致性判断，出现 `result` 也不报错（它在那里没有意义）——要门禁核对退出码，就写结果项，不要把结论藏在复现记录里。
+门禁的判定边界：`grade` 必须是字符串（对象或数组以 `bad-grade` 拒绝，不抛 traceback）；`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选与基线必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 只允许「改 + 已解决 + 复现记录」或「舍弃 + 核实误报 + 反证记录」，「讨论」「仅记录」与阻塞严重度互斥。校验一开始就取快照、结束前再取一次，且两次都要求 `HEAD` 仍等于候选：检查期间出现新提交或范围脏改动，以 `changed-during-check` 拒绝。`git diff --name-only --no-renames` 取变更路径，避免 rename 检测只报新路径而藏起范围外的删除。
 
-门禁的判定边界：`grade` 必须是字符串（对象或数组以 `bad-grade` 拒绝，不抛 traceback）；`grade=full` 必须有 A/B/C，`acceptance` 有 A+B，`review` 有 A+C，`minimal` 有 A；`candidate.sha` 必须等于当前 `HEAD`；`base` 必须是候选祖先；`scope` 必须覆盖 `base..candidate` 的全部改动且范围内无未提交改动；所有记录的候选、基线与判据版本必须与顶层一致；B/C 与作者彼此不同、均非父级会话；`dispatch` 三字段必填、互不相同、均非父级会话；`P0/P1` 只允许「改 + 已解决 + 可核对证据」或「舍弃 + 核实误报 + 复现记录」，「讨论」「仅记录」与阻塞严重度互斥；预算超限直接拒绝。校验一开始就取快照、结束前再取一次，且两次都要求 `HEAD` 仍等于候选：检查期间出现新提交或范围脏改动，以 `changed-during-check` 拒绝。实测的突变结论是：删掉末尾 `before != after` 比较时测试仍全绿，删掉 `snapshot_state` 里的 HEAD 复核时有 1 条用例变红，删掉候选段的早期 `stale-candidate` 检查时有 3 条变红，两处同删 2 条变红。也就是说这三道检查并非对称冗余，回归用例只保护行为不被放过，不保护某一行守卫是否还在。`git diff --name-only --no-renames` 取变更路径，避免 rename 检测只报新路径而藏起范围外的删除。
+证据门槛只剩信息量：非填充词、至少 `MIN_EVIDENCE_CHARS` 个字符、不与命令相同。命令空转启发式（`split_commands` / `bare_constant` / `trivial_command`，212 行）已删除：它自己声明「包装命令、编造输出都能通过」，却要求读者理解一份 shell 语义列举。判断证据是否可信归 C 的审查与人工复核。
 
-拒绝原因闭集：`bad-argument`、`not-a-git-repository`、`no-head`、`bad-receipt`、`schema-unsupported`、`missing-field`、`bad-grade`、`bad-exemption`、`missing-exemption`、`bad-criteria`、`criteria-hash-mismatch`、`dirty-criteria`、`bad-base`、`bad-candidate`、`bad-source`、`stale-candidate`、`bad-scope`、`dirty-scope`、`scope-mismatch`、`bad-record`、`missing-evidence`、`bad-result`、`criterion-missing`、`criterion-failed`、`criterion-blocked`、`role-conflict`、`dispatch-conflict`、`finding-undisposed`、`finding-blocking`、`budget-exceeded`、`changed-during-check`。`bad-criteria` 覆盖「载体没有条目 / id 重复 / 与 receipt 不对应 / 文本不一致」。
-
-门禁能检查声明与记录的一致性，不能证明记录未伪造或 agent 思考独立。宿主 trace 可作为附加证据；没有时明确「独立性为声明」，不伪装成可信执行证明。没有宿主强制集成时，它是可执行的本地交付检查，不宣称能阻止绕过脚本的操作。
+门禁能检查声明与记录的一致性，不能证明记录未伪造或 agent 思考独立。宿主 trace 可作为附加证据；没有时明确「独立性为声明」，不伪装成可信执行证明。
 
 ## 曾考虑的替代方案
 
@@ -100,9 +99,9 @@ finding 含 `id`、`location`、`cause`、`impact`、`severity`（`P0`–`P3`）
 
 ## 验证
 
-- `tests/test_gate.py` 覆盖正向（完整门禁、stdin、sources、四种分级、误报核实、P2 仅记录）与反向（缺字段、非法分级、豁免缺失或授权人不一致、旧候选、脏交付范围、范围外改动、判据哈希变化、工作区判据放宽、记录判据版本不一致、载体与 receipt 不对应、绝对 scope、无证据 PASS、证据等于结果字面量、非零退出码、缺判据结果、FAIL、完整门禁下的 BLOCKED、角色合并与尾随空格、派发三字段重复或等于父级会话、相对 worktree、非法时间、未解决 P0/P1、P0 误报缺复现、无处置、无理由记录、预算超限、非法 JSON、非仓库、载体不可读仍出 JSON），并钉住只读、不执行 receipt 命令字符串，以及试跑装置本身被执行。
+- `tests/test_gate.py` 覆盖正向（完整门禁、stdin、sources、四种分级、误报核实、P2 仅记录、schema 模板自洽）与反向（缺字段、非法分级、`full` 带降级人、非 `full` 缺授权人、旧候选、脏交付范围、范围外改动、载体与 receipt 不对应或文本不一致、绝对 scope、无证据 PASS、证据等于结果字面量、非零退出码、缺判据结果、FAIL、完整门禁下的 BLOCKED、角色合并与尾随空格、派发三字段重复或等于父级会话、相对 worktree、非法时间、未解决 P0/P1、P0 误报缺复现、无处置、无理由记录、非法 JSON、非仓库、载体不在候选树仍出 JSON），并钉住只读、不执行 receipt 命令字符串，以及试跑装置本身被执行。
 - 正向与反向用例先于实现变红（2026-10-24 会话内演示：`gate.py` 不存在时 54 个用例全部因找不到脚本失败），实现后全部通过。
-- `GATES.md` 的合同文本由 `tests/test_release_surface.py` 钉住关键字段与输出措辞；行数预算与其他技能根规程一致。
+- `GATES.md` 由 `tests/test_release_surface.py` 判四件事：四段/分级/判据/门禁四个小节在场、`gate.py schema` 指针在场、45 行预算、抄录的原因码不超过 3 个。旧版是「文档必须包含 31 个原因码与阈值数值」，只允许变长。
 
 ## 延后事项
 
