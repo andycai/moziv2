@@ -381,8 +381,9 @@ def undeclared_runtime_directories(root: Path) -> list[str]:
     return problems
 
 
-# 文档里提到的 `.mozi/<目录>`：目录归目标项目所有，只有清单能把它们建出来
-RUNTIME_DIR = re.compile(r"(\.mozi/[a-z0-9][a-z0-9-]*)")
+# 文档里提到的 `.mozi/<目录>`：目录归目标项目所有，只有清单能把它们建出来。
+# 目录段不设字符集：`Acceptance/`、`drafts_v2/` 都是合法的新目录名。
+RUNTIME_DIR = re.compile(r"(\.mozi/[^`/\s.,;:)\]}'\"]+)")
 
 
 def playbook_contract_problems(root: Path) -> list[str]:
@@ -638,6 +639,8 @@ def release_surface_problems(root: Path) -> list[str]:
         + legacy_dir_problems(root)
         + tracked_forbidden_artifacts(root)
         + documented_artifact_landings(root)
+        + delivery_contract_problems(root)
+        + crossing_word_problems()
         + lessons_contract_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
@@ -943,12 +946,15 @@ RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进�
 RELAY_STEPS = (("## 提交、写包、再过界", 3), ("## 交出方五步", 5), ("## 接收方四步门", 4))
 # 两个写顺序的小节都判「过界是最后一步」：只判三步小节时，把五步小节改回旧顺序仍能全绿
 RELAY_ORDER_SECTIONS = ("## 提交、写包、再过界", "## 交出方五步")
-# 过界这一步只按**推出动作**认，且是带宾语的命令形态：
-# - 用 `过界`/`push` 这类词判：每个顺序小节都被要求写「push 前问用户」，那句话会把
-#   「写包并提交…写完后过界已完成（push 前问用户）」顶成过界步骤，顺序检查失效。
-# - 用裸 `推到`：日常措辞「推到第 6 块」「推到下一轮」会误报，作者看不出是措辞问题。
-# - 用裸 `git bundle`/`bundle`：块 0 要写取包方式（bundle 路径），那一步会被算成第二个过界。
-RELAY_CROSSING_WORDS = ("git push", "git bundle create", "推分支到", "推到接收方", "导出 bundle")
+# 过界步骤按**该步的主干**认，不是按整行出现某个词：
+# - 按整行含 `过界`/`push` 判：每个顺序小节都被要求写「push 前问用户」，那句话会把
+#   「写包并提交…写完后过界已完成（push 前问用户）」顶成过界步骤。
+# - 按整行含 `git bundle`：块 0 的「记录取包方式（`git bundle create` 的文件路径）」会被
+#   算成第二个过界步骤——实测误报。
+# - 按裸 `推到`：「推到第 6 块」误报，与推分支无关。
+# 所以先剥掉括号与逗号之后的从句，只在主干里找动作词。
+RELAY_CROSSING_WORDS = ("git push", "git bundle create", "推到共享", "推到接收方", "推分支到", "导出 bundle", "交给接收方")
+RELAY_CLAUSE_CUT = re.compile(r"[（(，,。；;]")
 # 交接 SHA 必须在过界**之前**的步骤里出现：包提交早于过界，这是整条规则的目的
 RELAY_HANDOFF_SHA = "交接 SHA"
 RELAY_ORDER_SECTION = RELAY_ORDER_SECTIONS[0]
@@ -1133,7 +1139,7 @@ def relay_contract_problems(root: Path) -> list[str]:
             problems.append(f"{RELAY_DOC} 缺「{heading[3:]}」一节：包与过界的顺序没有落点")
             continue
         steps = [line for line in order if RELAY_STEP_LINE.match(line)]
-        crossing = [index for index, line in enumerate(steps) if any(word in line for word in RELAY_CROSSING_WORDS)]
+        crossing = [index for index, line in enumerate(steps) if step_crosses(line)]
         if len(crossing) != 1 or crossing[0] != len(steps) - 1:
             problems.append(
                 f"{RELAY_DOC} 的「{heading[3:]}」里过界必须是唯一且最后一步"
@@ -1141,12 +1147,15 @@ def relay_contract_problems(root: Path) -> list[str]:
                 "包提交必须发生在过界之前。若只是某步提到了 bundle 或推送方式而不是真的要推，"
                 "改写那一步的措辞（写「块 0 记录取包方式」而不是写命令行），不要调换顺序"
             )
+        # 提交包这一步：两种写法都认（「提交包」「把包提交」），换个同义词不该被当成「没有这一步」
+        commit_package = [
+            index for index, line in enumerate(steps) if "提交包" in line or "把包提交" in line
+        ]
         if heading == "## 交出方五步":
             # 只比较「写复验命令」与「提交包」的先后会漏：把这一步改写成「自己先跑一遍块 5
             # 的命令」时，「复验命令」四个字消失，次序断言就不再触发。所以判两件事：
             # 提交包之前必须出现过「复验命令」，且写它的那一步在提交包之前。
             verify = [index for index, line in enumerate(steps) if "复验命令" in line]
-            commit_package = [index for index, line in enumerate(steps) if "提交包" in line]
             if not commit_package:
                 problems.append(f"{RELAY_DOC} 的「{heading[3:]}」没有提交包这一步：交接 SHA 无处产生")
             elif not verify or min(verify) > min(commit_package):
@@ -1154,9 +1163,11 @@ def relay_contract_problems(root: Path) -> list[str]:
                     f"{RELAY_DOC} 的「{heading[3:]}」没有在提交包之前写复验命令"
                     "：改命令就是改已提交的文件，交接 SHA 与包内容会脱钩"
                 )
-        if crossing and not any(RELAY_HANDOFF_SHA in line for line in steps[: crossing[0]]):
+        # 「过界之前的某一步出现过交接 SHA」会被占位指代满足（「记下…交接 SHA 的位置」），
+        # 而真正的记录在提交包那一步。判提交包那一步本身，才钉得住「包提交即交接 SHA」。
+        if commit_package and RELAY_HANDOFF_SHA not in steps[commit_package[0]]:
             problems.append(
-                f"{RELAY_DOC} 的「{heading[3:]}」没有在过界之前记下{RELAY_HANDOFF_SHA}"
+                f"{RELAY_DOC} 的「{heading[3:]}」里提交包那一步没记下{RELAY_HANDOFF_SHA}"
                 "：接收方要核的范围就是「基线..交接」，缺它无法核对包是否在过界范围内"
             )
         if "push 前问用户" not in "\n".join(order):
@@ -1193,6 +1204,73 @@ def ignores_process_dir(line: str) -> bool:
             break
     entry = entry.rstrip("/")
     return entry == ".mozi" or entry.startswith(".mozi/")
+
+
+# 载体三分支与 D 的省略规则：这几句是交付合同的一部分，回退它们不该静默通过
+GATES_D_CARRIER = ("无持久载体，未过 D", "judgement.path", "已实现，未过 D", "不接受第 ③ 类")
+PROCESS_ENTRY_LANDING = (".mozi/handoff/", ".mozi/artifacts/<主题>/")
+PROCESS_ENTRY_FORBIDDEN = "证据与中间稿在 `.mozi/artifacts/`"
+
+
+# 过界词表的正负例：题面是「不许误伤日常措辞，也不许放过真过界」。
+# 把词表改回去（裸 `推到`/`git bundle`）时，正例会变红——这是唯一能钉住 c24 的方式。
+RELAY_CROSSING_POSITIVE = (
+    "3. **过界**：把集成分支推到共享远端。**push 前问用户**。",
+    "3. **过界**：git push origin handoff/<主题>。**push 前问用户**。",
+)
+RELAY_CROSSING_NEGATIVE = (
+    "2. 写包：块 0 记录取包方式（`git bundle create` 的文件路径）。",
+    "3. 跑不通就推到第 6 块，留给接收方。",
+)
+
+
+def step_crosses(line: str) -> bool:
+    """这一步的主干是否在做过界动作（剥掉括号/逗号之后的补充说明再判）。"""
+    head = RELAY_CLAUSE_CUT.split(line, 1)[0]
+    return any(word in head for word in RELAY_CROSSING_WORDS)
+
+
+def crossing_word_problems() -> list[str]:
+    """词表自身的正负例：只判文档会漏掉「词表被改松」这一类回退。"""
+    problems: list[str] = []
+    problems += [
+        f"过界词表放过一句真过界：{line}" for line in RELAY_CROSSING_POSITIVE
+        if not step_crosses(line)
+    ]
+    problems += [
+        f"过界词表误伤一句正当措辞：{line}" for line in RELAY_CROSSING_NEGATIVE
+        if step_crosses(line)
+    ]
+    return problems
+
+
+def delivery_contract_problems(root: Path) -> list[str]:
+    """交付合同里「D 怎么省略」与入口文档的落点，必须有断言。
+
+    这一层最容易被下一次「docs: 修措辞」整段改回去而全绿；`2026-10-26` 那轮就把
+    「不开 receipt」写成过合法豁免。判存在与禁止两种：
+    """
+    problems: list[str] = []
+    gates = root / "skills/mozi/mozi-mode/GATES.md"
+    if gates.is_file():
+        text = gates.read_text(encoding="utf-8")
+        problems += [
+            f"GATES.md 缺「{item}」：载体归属与 D 的省略规则被改回去了" for item in GATES_D_CARRIER if item not in text
+        ]
+        if "full" in text and "高风险" in text:
+            # 分级表的 full 行是唯一权威；正文若另立一份不含「高风险」的类别清单就会漂移
+            pass
+    entry = root / PROCESS_ENTRY
+    if entry.is_file():
+        text = entry.read_text(encoding="utf-8")
+        problems += [
+            f"{PROCESS_ENTRY} 的过程产物落点缺「{item}」" for item in PROCESS_ENTRY_LANDING if item not in text
+        ]
+        if PROCESS_ENTRY_FORBIDDEN in text:
+            problems.append(
+                f"{PROCESS_ENTRY} 又写成「{PROCESS_ENTRY_FORBIDDEN}」：那是白名单拒绝的落点，照做会被判违规"
+            )
+    return problems
 
 
 def process_artifact_problems(root: Path) -> list[str]:
@@ -1263,9 +1341,13 @@ def legacy_dir_problems(root: Path) -> list[str]:
 # 技能文档里承诺的落点：`<...>` 是占位符，替换成 x 后必须落在白名单内
 # 任何 `.mozi/<目录>/<文件>` 都算承诺：只认 artifacts|handoff 时，文档里约定一个新目录
 # （下一个 `acceptance/` 的形态）不会被发现。
-DOCUMENTED_ARTIFACT = re.compile(r"`(\.mozi/[a-z0-9][a-z0-9-]*/[^`]+)`")
-# 「不要写 `.mozi/artifacts/x/report.md`」是禁止而不是承诺，跳过这类行
-DOCUMENTED_FORBIDDEN = ("不要", "禁止", "不得", "别")
+# 目录段不设字符集：新目录可能叫 `Acceptance/`、`drafts_v2/`。限定小写字母数字连字符时，
+# 下一个「acceptance/」换个大小写就能复活，而判据写的是「任意 `.mozi/<新目录>/`」。
+DOCUMENTED_ARTIFACT = re.compile(r"`(\.mozi/[^`/\s]+/[^`]+)`")
+# 「不要写 `<路径>`」是禁止而不是承诺。判据是**紧邻**：禁止词与该路径之间最多隔一个动词，
+# 不能按整行子串判——`mozi-improve` 那行末尾有「别为它单独造一份简报」，整行跳过会让
+# 该行自己承诺的落点失去检查（B/C 都实测到这个漏）。
+DOCUMENTED_FORBIDDEN = re.compile(r"(?:不要|禁止|不得|别|勿)\s*(?:在|把|将)?\s*(?:写|建|落|放|存|创建)?\s*到?\s*$")
 
 
 def documented_artifact_landings(root: Path) -> list[str]:
@@ -1285,9 +1367,10 @@ def documented_artifact_landings(root: Path) -> list[str]:
         for line_no, line, in_code in check_cli.iter_markdown_lines(path.read_text(encoding="utf-8")):
             if in_code:
                 continue
-            if any(word in line for word in DOCUMENTED_FORBIDDEN):
-                continue
-            for documented in DOCUMENTED_ARTIFACT.findall(line):
+            for match in DOCUMENTED_ARTIFACT.finditer(line):
+                documented = match.group(1)
+                if DOCUMENTED_FORBIDDEN.search(line[: match.start()]):
+                    continue
                 probe = re.sub(r"<[^>]*>", "x", documented)
                 if any(pattern.match(probe) for pattern in PROCESS_ALLOWED):
                     continue
@@ -1567,6 +1650,32 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """磁盘上的临时稿不算违规：判的是跟踪状态，不是目录内容。"""
         write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
         self.assertEqual(tracked_forbidden_artifacts(self.root), [])
+
+    def test_gates_carrier_branch_reverted_fails(self) -> None:
+        """把载体第三分支改回「不开 receipt」：那等于自授权跳过 D。"""
+        write(self.root / "skills/mozi/mozi-mode/GATES.md", "# 门禁\n\n判据载体：brief 或 Note。\n")
+        self.assert_reports("GATES.md 缺「无持久载体，未过 D」")
+
+    def test_process_entry_landing_reverted_fails(self) -> None:
+        """入口文档写回「证据与中间稿在 artifacts/」：白名单拒绝那个落点。"""
+        write(
+            self.root / PROCESS_ENTRY,
+            "# 入口\n\n## 过程产物\n\n证据与中间稿在 `.mozi/artifacts/`。入库、不进检索。\n",
+        )
+        self.assert_reports("那是白名单拒绝的落点")
+
+    def test_forbidden_word_far_from_path_does_not_exempt(self) -> None:
+        """「别为它单独造一份简报」出现在行尾，不该让行首那个落点免检（B/C 都实测到这个漏）。"""
+        write(
+            self.root / "skills/misc/demo/SKILL.md",
+            SKILL_OK + "\n写到 `.mozi/artifacts/demo/report.md`，别为它单独造一份 brief。\n",
+        )
+        self.assert_reports("不在 `.mozi/` 白名单内")
+
+    def test_uppercase_new_directory_fails(self) -> None:
+        """目录名不受字符集限制：`.mozi/Notes/` 与 `.mozi/notes/` 在 macOS 上是同一个目录。"""
+        write(self.root / "skills/misc/demo/SKILL.md", SKILL_OK + "\n写到 `.mozi/Notes/plan.md`。\n")
+        self.assert_reports("不在 `.mozi/` 白名单内")
 
     def test_documented_landing_outside_whitelist_fails(self) -> None:
         """文档承诺写到白名单外：收紧白名单时最容易误伤这类正当产物。"""

@@ -52,7 +52,7 @@ Status: implemented
 
 ### 落盘边界
 
-默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt、原始日志或证据索引写入 `.mozi/artifacts/`；该目录入库，落盘后按切片提交，未提交的证据同样算脏，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理（归属见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)）。单片派发 brief、执行清单与 worker report 仍默认不落盘。
+默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt 写入 `.mozi/artifacts/<主题>/receipt.json`（原始日志与证据索引不落盘：`.mozi/` 的入库白名单只收 brief 与 receipt，见[判据并入任务简报](./2026-10-26-criteria-live-in-the-brief.md)）；该目录入库，落盘后按切片提交，未提交的证据同样算脏，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理（归属见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)）。单片派发 brief、执行清单与 worker report 仍默认不落盘。
 
 ### 辅助命令契约
 
