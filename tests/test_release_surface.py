@@ -455,7 +455,7 @@ def undeclared_runtime_directories(root: Path) -> list[str]:
 
 # 文档里提到的 `.mozi/<目录>`：目录归目标项目所有，只有清单能把它们建出来。
 # 目录段不设字符集：`Acceptance/`、`drafts_v2/` 都是合法的新目录名。
-# 排除全角标点：`写到 .mozi/artifacts，只收 brief` 里的 `，只收` 不是目录名
+# 排除全角标点：`写到 .mozi/artifacts，只收 receipt` 里的 `，只收` 不是目录名
 RUNTIME_DIR = re.compile(r"(\.mozi/[^`/\s.,;:)\]}'\"，。（）；：、]+)")
 
 
@@ -727,7 +727,7 @@ GATES_SECTIONS = ("## 四段", "## 分级", "## 判据", "## 门禁")
 GATES_MUST_SAY = (
     "gate.py schema",
     "声明级",
-    "无持久载体，未过 D",
+    "只在会话内",
 )
 # 原因码出现在文档里是引用、不是清单：超过这个数就说明有人在文档里维护一份副本。
 GATES_REASON_HITS = 3
@@ -849,7 +849,7 @@ def lessons_contract_problems(root: Path) -> list[str]:
 
 CLARIFY_PLAYBOOK = "skills/mozi/mozi-mode/playbooks/clarify.md"
 
-# clarify 的主任务简报是需求合同：目标、完成判据、这次不做、切片清单，四样外加三条件落盘。
+# clarify 的主任务简报是需求合同：目标、完成判据、这次不做、切片清单。
 # 并行执行信息（worktree、基线、单片 brief）属于执行阶段，挤进这份简报就变成第二份权威。
 BRIEF_FIELDS = (
     "目标（一句话）",
@@ -857,18 +857,23 @@ BRIEF_FIELDS = (
     "这次不做（exclude）",
     "切片清单（每片一句话 + 判据）",
 )
-BRIEF_BRIEF_PATH = "`.mozi/artifacts/<主题>/brief.md`"
-BRIEF_THRESHOLD = "预计超过 3 个切片 / 会跨会话 / 需求里有互相冲突的约束"
+# 简报只在会话内：写进待办清单，不产生任何文件；跨会话靠交接包。
+BRIEF_SESSION_ONLY = "只在会话内"
+BRIEF_NO_LANDING = "不做任何落盘"
+# 旧落盘形态的名字与目录：它们回来就是第二份真相
+BRIEF_LEGACY_NAME = "brief.md"
+BRIEF_FORBIDDEN_LANDING = ".mozi/artifacts"
 # 单片派发 brief 的字段：写在技能根目录的并行规程里，不进 clarify 的简报合同
 DISPATCH_FIELDS = ("SCOPE：", "FORBIDDEN：", "REPORT：")
 
 
 def brief_contract_problems(root: Path) -> list[str]:
-    """clarify 的主任务简报合同不得随并行派发扩张。
+    """clarify 的主任务简报只在会话内，且不得随并行派发扩张。
 
-    派发需要 worktree 路径、基线 SHA 与禁令，都是执行阶段才确定的事实；把它们写进需求
-    合同，主简报就同时承担「要什么」和「此刻在哪做」，与「不产出重链」直接冲突。
-    这里钉住四样字段、三条件落盘与「不写设计/计划」，并禁止派发字段渗入。
+    简报曾经按三条件落盘，于是执行阶段要读文件、门禁要比对文件内容；现在判据只在 receipt
+    里，再落一份就是第二份真相。这里钉住四件事：四样字段仍在（否则执行阶段没有可对勾的
+    需求合同）、「只在会话内」与「不做任何落盘」在场、旧落点与旧文件名不得回来、派发字段
+    不得渗入。
     """
     doc = root / CLARIFY_PLAYBOOK
     if not doc.is_file():
@@ -876,12 +881,20 @@ def brief_contract_problems(root: Path) -> list[str]:
     text = doc.read_text(encoding="utf-8")
     problems = [f"{CLARIFY_PLAYBOOK} 缺主简报字段「{field}」" for field in BRIEF_FIELDS if field not in text]
     for literal, meaning in (
-        (BRIEF_THRESHOLD, "三条件落盘阈值"),
-        (BRIEF_BRIEF_PATH, "任务简报落盘路径"),
+        (BRIEF_SESSION_ONLY, "会话内定位"),
+        (BRIEF_NO_LANDING, "不落盘约束"),
         ("不写 FRD/设计/计划", "一页纸上限"),
     ):
         if literal not in text:
             problems.append(f"{CLARIFY_PLAYBOOK} 缺{meaning}「{literal}」")
+    for literal, meaning in (
+        (BRIEF_LEGACY_NAME, "落盘文件名"),
+        (BRIEF_FORBIDDEN_LANDING, "过程产物落点"),
+    ):
+        if literal in text:
+            problems.append(
+                f"{CLARIFY_PLAYBOOK} 又把简报写回{meaning} {literal}：落盘的那份与会话内的合同不可能是同一份"
+            )
     problems += [
         f"{CLARIFY_PLAYBOOK} 出现单片派发字段 {field}：执行信息归并行规程，主简报保持需求合同"
         for field in DISPATCH_FIELDS
@@ -985,7 +998,12 @@ def ignores_process_dir(line: str) -> bool:
 
 
 # 判据载体与 D 的省略规则：这几句是交付合同的一部分，回退它们不该静默通过
-GATES_D_CARRIER = ("无持久载体，未过 D", "brief.md", "已实现，未过 D", "不接受这条路径")
+GATES_CARRIER_RULES = (
+    "只在会话内",
+    "候选提交树里",
+    "省略 `judgement` 或写 `null`",
+    "改判据即新候选",
+)
 # 收窄的高风险枚举：`full` 行的情形被抄成一个子集就会漏项（安全/协议/…「五类」）
 GATES_NARROWING = re.compile(r"(?:安全|协议|数据|持久化|并发)[^。\n]{0,20}(?:这)?五类")
 PROCESS_ENTRY_LANDING = (".mozi/handoff/", ".mozi/artifacts/<主题>/")
@@ -1008,7 +1026,7 @@ def delivery_contract_problems(root: Path) -> list[str]:
     if gates.is_file():
         text = gates.read_text(encoding="utf-8")
         problems += [
-            f"GATES.md 缺「{item}」：载体归属与 D 的省略规则被改回去了" for item in GATES_D_CARRIER if item not in text
+            f"GATES.md 缺「{item}」：载体归属与 D 的省略规则被改回去了" for item in GATES_CARRIER_RULES if item not in text
         ]
         # 分级表的 full 行是唯一权威。首版在正文另抄了一份「五类」清单，漏掉「高风险」与
         # 「用户明确要求完整闭环」——那正是 F1。所以判两件：正文引用分级表，且不得另立枚举。
@@ -1063,21 +1081,17 @@ def process_artifact_problems(root: Path) -> list[str]:
     return problems
 
 # 曾经的专装判据的野目录：不在清单里、不归任何检查管、每交付一次多一份。
-# 判据载体是任务简报或 Agent Note，所以这个目录不该存在。
-# `.mozi/` 入库，但只收三类文件：交接包、任务简报、用户要求留的证据。
+# 判据载体是会话内的 receipt 或已入库的 Agent Note，所以这个目录不该存在。
+# `.mozi/` 入库，但只收两类文件：交接包、用户要求留的证据。
 # 白名单而不是黑名单：黑名单是按「被删文件的确切命名」写的，改名、换大小写、加后缀都能绕过；
 # 而 report / plan / delivery-receipt 那些命名本来没有任何文档规定。
-# 白名单按「文档承诺 agent 会写的落点」写，不按「此刻仓库里恰好存在的文件」写：
-# 按现存文件反推时，clarify 与 mozi-improve 明写的两条交付路径都会让真仓库测试变红，
-# 而另一条护栏又禁止把 clarify 改成白名单要的名字——两条护栏互斥。
+# 白名单按「文档承诺 agent 会写的落点」写，不按「此刻仓库里恰好存在的文件」写。
 PROCESS_ALLOWED = (
     re.compile(r"^\.mozi/handoff/[^/]+\.md$"),
-    # 任务简报：判据就在里面的 ``## 完成判据`` 一节，`gate.py` 直接读它
-    re.compile(r"^\.mozi/artifacts/[^/]+/brief\.md$"),
     # 交付证据：默认会话内，用户要求留证时才写
     re.compile(r"^\.mozi/artifacts/[^/]+/receipt\.json$"),
 )
-PROCESS_ALLOWED_HINT = "`.mozi/handoff/<名>.md`、`.mozi/artifacts/<主题>/brief.md`、`.mozi/artifacts/<主题>/receipt.json`"
+PROCESS_ALLOWED_HINT = "`.mozi/handoff/<名>.md`、`.mozi/artifacts/<主题>/receipt.json`"
 # 任意层级名为 acceptance 的目录都是同一个旁路台账，不管它出现在根还是 .mozi 下
 LEGACY_DIR_NAME = "acceptance"
 
@@ -1186,7 +1200,7 @@ GATES_OK = (
     "字段与原因码归 `gate.py schema`。\n\n"
     "## 四段\n\nA → 冻结候选 → B → C → D。\n\n"
     "## 分级\n\n分级表是唯一权威；`downgrade_by` 写授权人。\n\n"
-    "## 判据\n\n`judgement` 指向 brief；没有载体时记 `skip: 无持久载体，未过 D`。\n\n"
+    "## 判据\n\n判据只在会话内；`judgement` 省略或写 `null` 就绑定不到任何文件。有持久载体时它必须在候选提交树里，改判据即新候选。\n\n"
     "## 门禁\n\n`gate.py` 退出码 `0` 通过、`1` 拒绝、`2` 用法错误；独立性固定为「声明级」。\n"
 )
 
@@ -1378,10 +1392,9 @@ class ReleaseSurfaceTest(unittest.TestCase):
                 self.assert_reports("不在 `.mozi/` 白名单内")
 
     def test_allowed_process_files_pass(self) -> None:
-        """三类白名单文件是正常交付产物，不该被拦。"""
+        """两类白名单文件是正常交付产物，不该被拦。"""
         for rel in (
             ".mozi/handoff/2026-10-26-topic.md",
-            ".mozi/artifacts/topic/brief.md",
             ".mozi/artifacts/topic/receipt.json",
         ):
             with self.subTest(path=rel):
@@ -1398,10 +1411,16 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
         self.assertEqual(tracked_forbidden_artifacts(self.root), [])
 
+    def test_tracked_task_brief_is_rejected(self) -> None:
+        """任务简报不再落盘：被跟踪的旧路径不得继续被白名单放行。"""
+        write(self.root / ".mozi/artifacts/topic/brief.md", "# 任务简报\n")
+        self.git_track(".mozi/artifacts/topic/brief.md")
+        self.assertIn("不在 `.mozi/` 白名单内", "\n".join(tracked_forbidden_artifacts(self.root)))
+
     def test_gates_carrier_branch_reverted_fails(self) -> None:
-        """把载体第三分支改回「不开 receipt」：那等于自授权跳过 D。"""
-        write(self.root / "skills/mozi/mozi-mode/GATES.md", "# 门禁\n\n判据载体：brief 或 Note。\n")
-        self.assert_reports("GATES.md 缺「无持久载体，未过 D」")
+        """把载体写回「必须落一份简报」：那等于把会话内判据又拆成两份。"""
+        write(self.root / "skills/mozi/mozi-mode/GATES.md", "# 门禁\n\n判据载体：任务简报或 Note。\n")
+        self.assert_reports("GATES.md 缺「只在会话内」")
 
     def test_process_entry_landing_reverted_fails(self) -> None:
         """入口文档写回「证据与中间稿在 artifacts/」：白名单拒绝那个落点。"""
@@ -1452,9 +1471,17 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_documented_landing_inside_whitelist_passes(self) -> None:
         write(
             self.root / "skills/misc/demo/SKILL.md",
-            SKILL_OK + "\n简报写到 `.mozi/artifacts/<主题>/brief.md`，证据写到 `.mozi/handoff/<名>.md`。\n",
+            SKILL_OK + "\n证据写到 `.mozi/artifacts/<主题>/receipt.json`，交接写到 `.mozi/handoff/<名>.md`。\n",
         )
         self.assertEqual(documented_artifact_landings(self.root), [])
+
+    def test_documented_task_brief_landing_fails(self) -> None:
+        """文档又承诺写一份任务简报：那个落点已不在白名单，照做会被判违规。"""
+        write(
+            self.root / "skills/misc/demo/SKILL.md",
+            SKILL_OK + "\n简报写到 `.mozi/artifacts/demo/brief.md`。\n",
+        )
+        self.assert_reports("不在 `.mozi/` 白名单内")
 
     def test_nested_acceptance_dir_fails(self) -> None:
         """`.mozi/acceptance/` 换个位置就复活同一个旁路台账。"""
@@ -1622,17 +1649,32 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_clarify_brief_missing_field_fails(self) -> None:
         """主简报少一样字段：执行阶段就没有可逐条对勾的需求合同。"""
-        write(self.root / CLARIFY_PLAYBOOK, "# 澄清\n\n落盘到 `.mozi/artifacts/<主题>/brief.md`。\n")
+        write(
+            self.root / CLARIFY_PLAYBOOK,
+            "# 澄清\n\n简报只在会话内，不做任何落盘；不写 FRD/设计/计划。\n",
+        )
         problems = brief_contract_problems(self.root)
         self.assertIn(f"{CLARIFY_PLAYBOOK} 缺主简报字段「目标（一句话）」", problems)
-        self.assertIn(f"{CLARIFY_PLAYBOOK} 缺三条件落盘阈值「{BRIEF_THRESHOLD}」", problems)
+
+    def test_clarify_brief_landing_restored_fails(self) -> None:
+        """把简报写回文件：落盘的那份与会话内的合同不可能是同一份。"""
+        body = (
+            "# 澄清\n\n"
+            + "\n".join(f"- {field}" for field in BRIEF_FIELDS)
+            + "\n\n简报只在会话内，不做任何落盘；不写 FRD/设计/计划。\n\n"
+            + "落盘到 `.mozi/artifacts/<主题>/brief.md`。\n"
+        )
+        write(self.root / CLARIFY_PLAYBOOK, body)
+        problems = "\n".join(brief_contract_problems(self.root))
+        self.assertIn("又把简报写回落盘文件名", problems)
+        self.assertIn("又把简报写回过程产物落点", problems)
 
     def test_clarify_brief_gains_dispatch_fields_fails(self) -> None:
         """派发字段渗进 clarify：需求合同变成第二份执行清单。"""
         body = (
             "# 澄清\n\n"
             + "\n".join(f"- {field}" for field in BRIEF_FIELDS)
-            + f"\n\n{BRIEF_THRESHOLD}\n\n{BRIEF_BRIEF_PATH}\n\n一页纸，不写 FRD/设计/计划。\n\n"
+            + "\n\n简报只在会话内，不做任何落盘；一页纸，不写 FRD/设计/计划。\n\n"
             + "派发时补 SCOPE：worktree 路径。\n"
         )
         write(self.root / CLARIFY_PLAYBOOK, body)

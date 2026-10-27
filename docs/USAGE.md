@@ -769,7 +769,7 @@ check: 2 项违规（通过 … 项）
 | `review` | A+C+D | 结构复杂、行为面窄 |
 | `minimal` | A+D | 低风险、无行为变化 |
 
-`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过；没有持久载体时只能记 `skip: 无持久载体，未过 D`，报告写「已实现，未过 D」。
+`grade != full` 必须写 `downgrade_by`（授权人）。`skip: <理由>` 不等于门禁通过。判据默认只在会话内（receipt 的 `criteria`）；仓库里已有持久判据载体时用 `judgement` 绑定它。
 
 ### 7.2 receipt 形态
 
@@ -779,20 +779,20 @@ check: 2 项违规（通过 … 项）
 python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | head -40
 ```
 
-`gate.py check --repo <仓库> --receipt <路径或 ->` 读一个 JSON 对象。最小骨架（`schema: 2`，值按实际填）：
+`gate.py check --repo <仓库> --receipt <路径或 ->` 读一个 JSON 对象。最小骨架（`schema: 3`，值按实际填）：
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "task": "给 USAGE.md 补完整接口示例",
   "parent_session": "<父级会话 id>",
   "grade": "acceptance",
   "grade_reason": "文档交付，无行为变化",
   "downgrade_by": "<授权人>",
-  "judgement": ".mozi/artifacts/<主题>/brief.md",
+  "judgement": null,
   "base": {"sha": "<40 位>"},
   "candidate": {"sha": "<40 位>", "scope": ["docs/USAGE.md"]},
-  "criteria": [{"id": "c1", "text": "与 brief 的判据小节逐字一致"}],
+  "criteria": [{"id": "c1", "text": "会话内确认的判据原文"}],
   "records": {"A": {"stage": "final", "actor": "author", "base": "<40 位>", "candidate": "<40 位>",
                      "method": "…", "environment": "…",
                      "results": [{"id": "c1", "result": "PASS", "method": "command",
@@ -811,7 +811,7 @@ python3 skills/mozi/mozi-mode/scripts/gate.py schema | python3 -m json.tool | he
 关键判定点：
 
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 必须覆盖 `base..candidate` 的全部改动，范围内不能有未提交改动。
-- `judgement` 是仓库内相对路径，判据取**候选提交里**那份内容并与 `criteria` 逐条比对；改写、放宽或删项即新判据，旧证据不授权新版本。
+- `judgement` 可选：省略或写 `null` 表示判据只在会话内，receipt 的 `criteria` 就是判据清单；写了就必须是仓库内相对路径，判据取**候选提交里**那份内容并与 `criteria` 逐条比对，改写、放宽或删项即新判据。
 - 证据至少 12 个字符，不能是 `PASS`/`OK`/`通过` 这类填充词，也不能与 `command` 相同。
 - 否定式检查（确认缺陷不再出现）用 `expect: "failure"` 表达「正常应以失败结束」，不必写 `false`。
 - `P0/P1` 必须带 `reproduction`（`reproduced: true` 表示已复现并修好；`舍弃` 要 `false` 且附 `reason`/`evidence`）。
@@ -827,7 +827,7 @@ stdout 恒为一个 JSON 对象：通过时含 `ok`、`verb`、`verdict`、`grad
 
 ```text
 $ echo '{"schema":2,"task":"demo"}' | python3 skills/mozi/mozi-mode/scripts/gate.py check --repo .
-{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、judgement、base、candidate、criteria、records、dispatch、findings"}
+{"ok": false, "verb": "check", "reason": "missing-field", "message": "receipt 缺必填字段：parent_session、grade、grade_reason、downgrade_by、base、candidate、criteria、records、dispatch、findings"}
 # 退出码 1
 ```
 
@@ -910,7 +910,7 @@ python3 ~/tools/mozi/mozi.py doctor -t .agents
 | `doctor` 报 `check.py 退出 1：…` | 目标知识层形态坏了 | 按 `docs/mozi/scripts/check.py` 的 `FAIL` 行修，或 `copy` 覆盖 managed 部分 |
 | `status` 报 `profile: custom` | 目标链接集合与任何 profile 都不一致 | 用 `link --profile <想要的那个>` 对齐；`status` 的 `next:` 行已给出命令 |
 | `gate.py` 返回 `stale-candidate` | 旧 receipt 对新候选 | 旧证据只是历史，重跑 A/B/C/D |
-| `gate.py` 返回 `bad-criteria` | 判据被改写、放宽或删项，与载体对不上；或载体不在候选提交树里 | 把 brief 的判据小节与 `criteria` 改成同一份文本，并让 brief 随候选提交；改判据即新版本，旧证据作废 |
+| `gate.py` 返回 `bad-criteria` | `criteria` 与判据载体对不上（改写、放宽、删项），或载体不在候选提交树里 | 把载体的判据小节与 `criteria` 改成同一份文本，并让载体随候选提交；改判据即新版本，旧证据作废 |
 | `gate.py` 返回 `dirty-criteria` | 判据载体在工作区有未提交改动 | 先提交或还原载体：作者取证读的是工作区那份，它与候选不一致时两条记录说的不是同一版判据 |
 | `gate.py` 返回 `dispatch-conflict` | B/C 用了同一 worktree/run_id/时间 | 两次不同派发，`run_id`、`worktree`、`dispatched_at` 三者互不相同 |
 | `worktree.py` 返回 `dirty-worktree` | 主工作树或切片有未提交改动 | 先提交或回收成果；`.mozi/` 入库，未提交的交接包与证据也算脏 |

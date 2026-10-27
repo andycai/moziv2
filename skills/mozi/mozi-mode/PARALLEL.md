@@ -17,7 +17,7 @@
 | 验证方式 | 命令或操作、通过条件、环境与资源 |
 | 集成检查 | 合入后要补跑的跨切片验证 |
 
-worktree 路径、分支、基线 SHA、交回提交与状态只在派发时记录在会话里。**执行清单、单片 brief、单片 report 一律不落盘**：主简报已是需求合同，第二份清单每次派发就过期；report 落盘还会让后来者把文件里的 PASS 当成已验收，`worktree.py remove` 还会把落进切片目录的 report 当成「待归档的被忽略文件」再搬回主树。report、brief、执行清单一律只在会话内传递，交接靠下面的命令重建，不靠文件。跨会话恢复靠命令重建清单：
+worktree 路径、分支、基线 SHA、交回提交与状态只在派发时记录在会话里。**执行清单、单片 brief、单片 report 一律不落盘**：会话内的需求合同（clarify 的简报）已是判据清单，第二份清单每次派发就过期；report 落盘还会让后来者把文件里的 PASS 当成已验收，`worktree.py remove` 还会把落进切片目录的 report 当成「待归档的被忽略文件」再搬回主树。report、brief、执行清单一律只在会话内传递，交接靠下面的命令重建，不靠文件。跨会话恢复靠命令重建清单：
 
 ```bash
 git worktree list --porcelain
@@ -116,7 +116,7 @@ python3 "$SKILL/scripts/worktree.py" status --repo <仓库> --path <worktree> --
 python3 "$SKILL/scripts/worktree.py" remove --repo <仓库> --path <worktree> --verified [--delete-branch] [--allow-ignored]
 ```
 
-1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [`handoff`](./playbooks/handoff.md) 第 6 条），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的任务简报与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
+1. **前置检查。** 用 Git 实际能力判断仓库，不只看 `.git` 目录；`check` 会拒绝无 HEAD、主工作目录有未提交改动、或 `--repo` 指向链接 worktree（它只认主工作树）的仓库。过程产物目录 `.mozi/` 入库（交接包与证据跟着仓库走，见 [`handoff`](./playbooks/handoff.md) 第 6 条），所以它未提交时同样算脏：先提交或清理，不要加进 `.gitignore`。`clarify` 的交接包与 receipt 落盘后先提交，再取基线建切片——`.mozi/` 入库后它们就是未跟踪脏改动。相关脏改动不能静默遗漏：不自动 stash、不替用户提交、不带无关改动；建不了可靠基线就暂不派发。
 2. **分配。** 父 agent 串行建唯一 worktree 与分支，基线用确定 SHA。默认落在树内容器 `<仓库根>/.worktrees/<切片ID>`：容器不存在就建，仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略自己，不替用户改入库的 `.gitignore`，容器里已有用户的忽略文件一律不覆写。切片有没有被忽略，工具只报告、不裁决：建完用 `git check-ignore -v` 看来源，判得出来给 `ignored_by`（`repository`/`container`），判不出来报 `none` 并在 `warnings` 里写清后果与补法。警告不是失败——切片照建、`ok` 仍为 `true`。失败按 `unlock → remove --force → prune → branch -D` 回滚，回收不掉时把残留列进 message——不假装已回收。`create` 返回的 `ignored_by` 说明忽略来自 `repository` 还是 `container`。容器必须是仓库里的普通目录（符号链接、同名文件都拒绝）；树外同级 `<仓库名>.worktrees/<切片ID>` 用 `--location outside` 选，同样按真实落点校验（指向仓库本身时拒绝）。两者都不覆盖既有目录，切片 ID 只用小写字母、数字与连字符。
 3. **环境准备。** 未跟踪、被忽略的必要配置不会随 worktree 出现（依赖目录、密钥文件）。只按明确清单准备；需要网络安装、或单次准备预计超过 5 分钟时该片不并行——改串行，或先做一次共享准备。
 4. **实现。** worker 只在自己的 worktree 内读写与执行检查，按对应 playbook 保留 TDD 或可见的 skip；精确暂存、逐片本地提交，回报基线与提交 SHA。

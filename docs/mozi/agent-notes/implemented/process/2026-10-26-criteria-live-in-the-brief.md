@@ -2,7 +2,8 @@
 
 Status: implemented
 
-> 取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：删掉 `acceptance/` 的决定不变，但「判据搬到 `.mozi/artifacts/<主题>/criteria.md`」这一步被取消，判据并回 `brief.md`
+> 取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：删掉 `acceptance/` 的决定不变，但「判据搬到 `.mozi/artifacts/<主题>/criteria.md`」这一步被取消，判据并入任务简报
+> 被取代：[任务简报只在会话内，判据由 receipt 承载](./2026-10-27-brief-stays-in-session.md) — 部分取代：任务简报不再落盘，载体改为 receipt 的 `criteria`；「不另存判据文件」与白名单按文档承诺对账仍然有效
 
 ## 问题
 

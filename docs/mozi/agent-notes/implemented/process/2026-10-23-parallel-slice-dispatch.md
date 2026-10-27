@@ -23,7 +23,7 @@ mozi-mode 在「子 agent」一节允许把独立切片委托出去，但没有�
 
 ### 需求与执行信息分层
 
-主任务简报（clarify 产出：目标、完成判据、这次不做、切片清单）保持原样，不扩成派发模板；`tests/test_release_surface.py` 逐字钉住四个字段、三条件落盘阈值与「不写 FRD/设计/计划」，并禁止 `SCOPE：`/`FORBIDDEN：`/`REPORT：` 渗入。
+主任务简报（clarify 产出：目标、完成判据、这次不做、切片清单）保持原样，不扩成派发模板也不落盘；`tests/test_release_surface.py` 逐字钉住四个字段、会话内定位与「不落盘」，并禁止 `SCOPE：`/`FORBIDDEN：`/`REPORT：` 渗入。
 
 进入执行阶段后由父 agent 补齐执行信息：切片 ID 与目标、前置依赖、写入范围（含测试、配置、锁文件与生成文件）、接口约定、验证方式、集成检查。
 
@@ -112,7 +112,7 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 - f2：`audit` 对脏目录、未合入提交、非法基线给出可判定结果；`removable` 只表示机械条件，不等于验收。
 - f3：`PARALLEL.md` 的 worktree 生命周期包含 `audit` → 逐片 `remove --verified --delete-branch` → `git worktree prune`；`SKILL.md` 收尾、feature/bug-fix/refactor 与 `GATES.md` 都链接到这一步。
 - f4：`remove` 仍拒绝脏目录、未验收、未合入分支；`--verified` 的依据是证据门禁，不是 `audit` 的 `removable` 或 worker 的 PASS。
-- f5：本仓库交付后 `git worktree list` 只剩主工作树，`git branch --list 'mozi-*'` 为空。worker report 不落盘，因此没有报告需要归档；跨会话要留的东西是交接包与任务简报，规程在 mozi-mode 技能的 `handoff` playbook「接收方不是同一个执行者时」一节。
+- f5：本仓库交付后 `git worktree list` 只剩主工作树，`git branch --list 'mozi-*'` 为空。worker report 不落盘，因此没有报告需要归档；跨会话要留的东西是交接包，规程在 mozi-mode 技能的 `handoff` playbook「接收方不是同一个执行者时」一节。
 - f6：`test_worktree.py`、`test_usage_guide.py`、`check.py`、`unittest`、`usage_drill.py`、`parallel_drill.py` 全部通过。
 
 ## 验证

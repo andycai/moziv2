@@ -18,7 +18,7 @@ Status: implemented
 
 ## 决策
 
-- 删除 `acceptance/` 整个目录。判据载体是任务简报（`.mozi/artifacts/<主题>/`）或该交付的 Agent Note。
+- 删除 `acceptance/` 整个目录。判据载体是 receipt 的 `criteria`，或该交付的 Agent Note。
 - 不为「装判据」新建任何目录。`GATES.md` 写明这条，并给出落点。
 - 根目录出现 `acceptance/` 即失败：`tests/test_release_surface.py` 的 `legacy_dir_problems`。
 - 同时收掉配套的两类执行态文件：worker report、临时 receipt、plan 文档被 Git 跟踪即失败（`tracked_forbidden_artifacts`）。它们此前的落盘路径是派发时自创的，先于任何文档提到该路径。
@@ -31,7 +31,7 @@ Status: implemented
 
 **保留为历史证据，只加「已取代」标记。** 落选：三份判据记录的是当次判据版本，与当次 receipt 一一对应；没有 receipt 保留时，它们的复核价值为零。真正需要留的是决策，那在 Agent Note 里。
 
-**用 `.mozi/artifacts/<主题>/criteria.md` 标准化，但保留 `acceptance/` 作为兼容。** 落选：两套落点就是两份真相；旧目录没有任何仍被依赖的读者。**同一份记录里的第一步就犯了同一个错**：先把判据搬进 `criteria.md`，等于换个名字重建了它。后续把判据并入 `brief.md` 的 `## 判据` 一节，见[判据并入任务简报](./2026-10-26-criteria-live-in-the-brief.md)。
+**用 `.mozi/artifacts/<主题>/criteria.md` 标准化，但保留 `acceptance/` 作为兼容。** 落选：两套落点就是两份真相；旧目录没有任何仍被依赖的读者。**同一份记录里的第一步就犯了同一个错**：先把判据搬进 `criteria.md`，等于换个名字重建了它。后续判据一度并入任务简报，现在只在会话内，见[任务简报只在会话内](./2026-10-27-brief-stays-in-session.md)。
 
 **加宽检查到「`.mozi` 下不许有任何 md」。** 落选：任务简报、交接包、判据都必须落盘，按文件名判比按目录判准确。
 

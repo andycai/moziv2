@@ -8,9 +8,11 @@
 receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
 独立性只有声明级证据——门禁只判 B/C 的派发记录彼此一致，不证明记录未伪造。
 
-判据只有一份载体（任务简报的判据小节）。门禁把 receipt 的 `criteria` 与**候选提交**里的
-那份内容逐条比对：改写、放宽或删项即新判据，旧证据不再授权新版本。不再另存判据哈希——
-候选 SHA 加逐条文本比对已经绑定版本，多一层哈希只是同一件事的第二个事实源。
+判据由 receipt 的 `criteria` 承载，默认只存在于会话内：任务简报不落盘。仓库里已有持久
+判据载体时（Agent Note 的决策小节、需求文档）才写 `judgement`，门禁把 `criteria` 与
+**候选提交**里的那份内容逐条比对：改写、放宽或删项即新判据，旧证据不再授权新版本。
+没有载体时只核 id 与记录的一致性。不再另存判据哈希——候选 SHA 加逐条文本比对已经绑定
+版本，多一层哈希只是同一件事的第二个事实源。
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 2
+SCHEMA = 3
 
 # 分级决定需要哪几段记录；分级之外的取值一律拒绝，不给「漏写 grade」的默许空间。
 GRADES: dict[str, tuple[str, ...]] = {
@@ -79,8 +81,9 @@ FINDING_KEYS = (
 )
 REPRODUCTION_KEYS = ("reproduced", "method", "command", "exit_code", "observation", "evidence")
 
-# `sources` 是可选的（单切片交付没有分片证据），其余顶层字段必填。
-REQUIRED = tuple(key for key in RECEIPT_KEYS if key != "sources")
+# `sources` 是可选的（单切片交付没有分片证据）；`judgement` 也是可选的（会话内判据没有载体），
+# 其余顶层字段必填。
+REQUIRED = tuple(key for key in RECEIPT_KEYS if key not in ("sources", "judgement"))
 
 # 拒绝原因闭集：`schema` 动词原样输出，测试核对两者一致。
 REASONS = (
@@ -311,13 +314,16 @@ def doc_criteria(content: bytes, relative: str, declared: list[str]) -> dict[str
     return entries
 
 
-def validate_judgement(repo: Path, receipt: dict[str, Any], candidate: str) -> tuple[str, dict[str, str]]:
-    """判据载体取候选提交里的那份内容，且工作区不允许有未提交改动。
+def validate_judgement(repo: Path, receipt: dict[str, Any], candidate: str) -> tuple[str | None, dict[str, str]]:
+    """判据载体是可选的：省略或写 `null` 表示判据只在会话内，不做文本比对。
 
-    版本绑定由两件事共同完成：载体内容来自候选 blob，且每一条文本与 receipt 逐字比对。
-    另判工作区脏不脏，因为载体常先提交在基线里、不进 `scope`——`dirty-scope` 兜不住它，
-    而作者取证时读的正是工作区那份：改宽了就出现「证据对着新判据、判定对着旧判据」。
+    给了载体就必须能在候选提交里读到那份内容，且每一条文本与 receipt 逐字比对：版本绑定
+    靠这两件事完成。另判工作区脏不脏，因为载体常先提交在基线里、不进 `scope`——
+    `dirty-scope` 兜不住它，而作者取证时读的正是工作区那份：改宽了就出现「证据对着新判据、
+    判定对着旧判据」。
     """
+    if receipt.get("judgement") is None:
+        return None, {}
     relative = text_field(receipt, "judgement", "receipt", "bad-criteria")
     normalized = check_relative(repo, relative, "判据载体", "bad-criteria")
     committed = candidate_bytes(repo, candidate, normalized, "判据载体", "bad-criteria")
@@ -420,6 +426,8 @@ def validate_criteria(receipt: dict[str, Any], documented: dict[str, str]) -> li
         if cid in ids:
             raise Refused("bad-criteria", f"判据 id 重复：{cid}")
         ids.append(cid)
+        if not documented:
+            continue
         if cid not in documented:
             raise Refused(
                 "bad-criteria",
@@ -756,7 +764,7 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
     grade = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
     judgement, documented = validate_judgement(repo, receipt, candidate)
-    if judgement_dirty(repo, judgement):
+    if judgement is not None and judgement_dirty(repo, judgement):
         raise Refused(
             "dirty-criteria",
             f"判据载体 {judgement} 在工作区有未提交改动：作者取证时读的正是这份内容，"
@@ -888,10 +896,10 @@ TEMPLATE: dict[str, Any] = {
     "grade": "full",
     "grade_reason": "为什么是这个级别：改了什么、风险在哪",
     "downgrade_by": None,
-    "judgement": ".mozi/artifacts/<主题>/brief.md",
+    "judgement": None,
     "base": {"sha": "<40 位提交 SHA>"},
     "candidate": {"sha": "<40 位提交 SHA>", "scope": ["<交付路径>"]},
-    "criteria": [{"id": "c1", "text": "与载体的判据小节逐字一致"}],
+    "criteria": [{"id": "c1", "text": "写在会话里的可判定条件"}],
     "records": {"A": _record("final", "author"), "B": _record("acceptance", "verifier"), "C": _review()},
     "sources": [],
     "dispatch": {

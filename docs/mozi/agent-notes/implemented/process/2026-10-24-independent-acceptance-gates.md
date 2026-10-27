@@ -5,7 +5,7 @@ Status: implemented
 > 取代：[开发任务采用先红、复验与独立审查闭环](./2026-10-21-development-closure.md) — 部分取代：独立审查从「父级自己执行一次 review」改为「父级派发两个非作者 agent 分别做验收 B 与审查 C，再由只读脚本判证据一致性 D」；先红、同命令复验、P0/P1 必修与 `skip` 显式降级仍然有效
 > 取代：[让独立切片走并行实现，而不是在一条队列里排队](./2026-10-23-parallel-slice-dispatch.md) — 部分取代：并行切片的验收与 `worktree.py remove --verified` 从父级自述改为派发加证据门禁；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
 > 被取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：「判据载体必须另建仓库侧目录」被取消，载体回到任务简报或 Agent Note；四段合同、分级与 receipt 字段仍然有效
-> 被取代：[判据并入任务简报，不另存文件](./2026-10-26-criteria-live-in-the-brief.md) — 部分取代：判据不再允许独立文件（含 `criteria.md`）；载体是 `brief.md` 的 `## 判据` 一节或 Agent Note，四段合同与分级不变
+> 被取代：[任务简报只在会话内，判据由 receipt 承载](./2026-10-27-brief-stays-in-session.md) — 部分取代：判据不再有文件载体，由 receipt 的 `criteria` 承载；四段合同、分级与 `judgement` 的逐字比对（有载体时）不变
 > 被取代：[门禁只判结构，形态归 schema 自述](../simplification/2026-10-27-gate-structure-only.md) — 部分取代：四段角色、分级、候选 SHA 绑定与「声明级」独立性不变；判据哈希、`exemption` 对象、预算计数器与命令空转启发式被删除，receipt 字段表与拒绝原因改由 `gate.py schema` 自述
 
 ## 问题
@@ -53,7 +53,7 @@ Status: implemented
 
 ### 落盘边界
 
-默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt 写入 `.mozi/artifacts/<主题>/receipt.json`（原始日志与证据索引不落盘：`.mozi/artifacts/` 只收 `brief.md` 与 `receipt.json`（交接包另在 `.mozi/handoff/`），见[判据并入任务简报](./2026-10-26-criteria-live-in-the-brief.md)）；该目录入库，落盘后按切片提交，未提交的证据同样算脏，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理（归属见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)）。单片派发 brief、执行清单与 worker report 仍默认不落盘。
+默认 receipt 通过会话内结构化内容、stdout 或标准输入传递；父级可以组装门禁输入，但不允许修改原始结果来伪造 `PASS`。用户要求跨会话留证时，可把最终 receipt 写入 `.mozi/artifacts/<主题>/receipt.json`（原始日志与证据索引不落盘：`.mozi/artifacts/` 只收 `receipt.json`（交接包另在 `.mozi/handoff/`），见[任务简报只在会话内](./2026-10-27-brief-stays-in-session.md)）；该目录入库，落盘后按切片提交，未提交的证据同样算脏，`worktree.py check` 拒绝基线、`remove --verified` 也拒绝清理（归属见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)）。单片派发 brief、执行清单与 worker report 仍默认不落盘。
 
 ### 辅助命令契约
 

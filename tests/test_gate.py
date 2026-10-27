@@ -154,7 +154,7 @@ class GateCase(unittest.TestCase):
 
     def receipt(self, **overrides: Any) -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "schema": 2,
+            "schema": 3,
             "task": "demo-feature",
             "parent_session": PARENT_SESSION,
             "grade": "full",
@@ -219,7 +219,7 @@ class GateCase(unittest.TestCase):
             raise AssertionError(f"stdout 必须是单个 JSON 对象，实际为 {type(parsed).__name__}")
         return result.returncode, parsed
 
-    def assert_reason(self, payload: dict[str, Any], reason: str) -> None:
+    def assert_reason(self, payload: dict[str, Any] | str, reason: str) -> None:
         code, parsed = self.run_gate(payload)
         self.assertEqual(code, 1, parsed)
         self.assertFalse(parsed["ok"], parsed)
@@ -460,6 +460,29 @@ class CandidateFreshnessTest(GateCase):
         payload = self.receipt()
         payload["criteria"][0]["text"] = "放宽后的判据"
         self.assert_reason(payload, "bad-criteria")
+
+    def test_receipt_without_judgement_passes(self) -> None:
+        """判据只在会话内：没有载体时 receipt 自己就是判据清单，不该被拦。"""
+        payload = self.receipt()
+        del payload["judgement"]
+        code, parsed = self.run_gate(payload)
+        self.assertEqual(code, 0, parsed)
+        self.assertIsNone(parsed["judgement"])
+
+    def test_null_judgement_passes(self) -> None:
+        code, parsed = self.run_gate(self.receipt(judgement=None))
+        self.assertEqual(code, 0, parsed)
+
+    def test_missing_criteria_still_rejected_without_judgement(self) -> None:
+        """没有载体不等于判据可以缺：id 与记录的一一对应照判。"""
+        payload = self.receipt(judgement=None)
+        payload["criteria"] = []
+        self.assert_reason(payload, "bad-criteria")
+
+    def test_record_citing_undeclared_criterion_is_rejected_without_judgement(self) -> None:
+        payload = self.receipt(judgement=None)
+        payload["records"]["A"]["results"][0]["id"] = "c9"
+        self.assert_reason(payload, "bad-result")
 
     def test_absolute_scope_is_rejected(self) -> None:
         payload = self.receipt()
@@ -1347,10 +1370,12 @@ class SchemaTest(GateCase):
         payload = self.run_schema()
         template = payload["receipt"]
         self.assertEqual(list(template), list(payload["keys"]["receipt"]))
+        optional = {"sources", "judgement"}
         self.assertEqual(
-            [key for key in template if key != "sources"],
+            [key for key in template if key not in optional],
             list(gate_cli.REQUIRED),
         )
+        self.assertEqual(set(gate_cli.RECEIPT_KEYS) - set(gate_cli.REQUIRED), optional)
 
     def test_template_records_carry_the_documented_keys(self) -> None:
         payload = self.run_schema()
@@ -1468,6 +1493,25 @@ class SchemaTest(GateCase):
         review["candidate"] = self.candidate
         code, parsed = self.run_gate(template)
         self.assertEqual(code, 0, parsed)
+
+    def test_template_passes_without_carrier(self) -> None:
+        """模板默认就是会话内判据：不填 `judgement` 也必须能过。"""
+        template = self.run_schema()["receipt"]
+        template["parent_session"] = PARENT_SESSION
+        template["base"] = {"sha": self.base}
+        template["candidate"] = {"sha": self.candidate, "scope": ["src"]}
+        template["criteria"] = [{"id": "c1", "text": "行为正确"}, {"id": "c2", "text": "边界安全"}]
+        for role in ("A", "B"):
+            record = template["records"][role]
+            record["base"] = self.base
+            record["candidate"] = self.candidate
+            record["results"] = [self.result("c1"), self.operation("c2")]
+        review = template["records"]["C"]
+        review["base"] = self.base
+        review["candidate"] = self.candidate
+        code, parsed = self.run_gate(template)
+        self.assertEqual(code, 0, parsed)
+        self.assertIsNone(parsed["judgement"])
 
 
 if __name__ == "__main__":
