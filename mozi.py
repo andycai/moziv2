@@ -471,6 +471,31 @@ def write_stamp(roots: Roots, stamp: dict, dry_run: bool) -> int:
     return 0
 
 
+def in_linked_worktree() -> str | None:
+    """当前 checkout 是不是 `git worktree add` 出来的：返回主 checkout 路径，否则 None。
+
+    从 worktree 发布会把目标的技能链接指到这个临时目录；删除 worktree 即全体死链。
+    这不是禁止，但必须让人看见——否则一次「顺手验证」就把所有目标改指向了草稿。
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--git-dir", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            return None
+        lines = result.stdout.split()
+        if len(lines) != 2:
+            return None
+        git_dir = (ROOT / lines[0]).resolve()
+        common = (ROOT / lines[1]).resolve()
+        return str(common.parent) if git_dir != common else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def resolve_roots(args: argparse.Namespace) -> Roots:
     """按显式开关、版本戳、旧布局、默认值的顺序定两个根，并把来源打印出来。"""
     target = Path(args.target).expanduser().resolve()
@@ -800,9 +825,14 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
     skills: list[dict[str, str]] = []
     for name in expected:
         rel = sources[name]
-        state = skill_entry_state(SKILLS_DIR / rel, roots.skills / rel.name)
+        dest = roots.skills / rel.name
+        state = skill_entry_state(SKILLS_DIR / rel, dest)
         bump(state)
-        skills.append({"path": f"skills/{rel.name}", "state": state, "ownership": "linked"})
+        # 指向别的 checkout 时报出落点，否则「指向哪里」要靠人自己去 readlink
+        linked_to = str(dest.resolve()) if dest.is_symlink() and dest.exists() else ""
+        skills.append(
+            {"path": f"skills/{rel.name}", "state": state, "ownership": "linked", "target": linked_to}
+        )
     for rel in broken_links(roots.skills):
         if rel.name in expected:
             continue  # 已在上面按 profile 的技能逐个报过（状态 broken）
@@ -931,8 +961,10 @@ def cmd_status(args: argparse.Namespace) -> int:
             f"（{stamp['published_at']}，profile {stamp['profile']}{moved}{dirty}）"
         )
     for row in payload["skills"] + payload["knowledge"]:
-        if row["state"] != "same":
-            print(f"{row['state']:16} {row['path']}")
+        if row["state"] == "same":
+            continue
+        target = row.get("target") if isinstance(row, dict) else None
+        print(f"{row['state']:16} {row['path']}" + (f" -> {target}" if target else ""))
     for row in payload["directories"]:
         if row["state"] != "present":
             print(f"{row['state']:16} {row['path']}/")
@@ -981,6 +1013,13 @@ def cmd_publish(args: argparse.Namespace) -> int:
         return fail(str(exc))
     print(f"roots:   project={roots.project} harness={roots.harness}（{roots.origin}）")
     print(f"profile: {profile}")
+    worktree = in_linked_worktree()
+    if worktree:
+        print(
+            f"warn: 发布源是 git worktree（主 checkout：{worktree}）；"
+            "目标的技能链接会指向这个 worktree，删掉它即全体死链",
+            file=sys.stderr,
+        )
     only = getattr(args, "only", None)
     conflicts: list[str] = []
     link = {"actioned": 0, "skipped": 0, "cleaned": 0, "pruned": 0}

@@ -94,6 +94,7 @@ rm "$P/.agents/skills/mozi-mode"
 ln -s "$TMP/elsewhere/skills/mozi-mode" "$P/.agents/skills/mozi-mode"
 want 1 "status 报别的 checkout" $MOZI status -t "$P"
 has "报 checkout-mismatch" "checkout-mismatch"
+has "报出链接落点" "elsewhere/skills/mozi-mode"
 want 0 "publish 换回本 checkout" $MOZI publish -t "$P" --profile core --force
 
 echo "== 7. --dry-run 不落盘"
