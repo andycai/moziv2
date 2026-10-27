@@ -11,8 +11,10 @@ description: 用架构与质量两条 lens 提升代码库：按模块、接口�
 
 ## 两条 lens
 
-- **架构 lens**：找深化机会。模块是否太浅、接缝是否漏、依赖是否缠、改动是否牵一发动全身、测试是否只能绕过接口。词汇见 [LANGUAGE.md](./LANGUAGE.md)，依赖与测试策略见 [DEEPENING.md](./DEEPENING.md)，接口方案比较见 [INTERFACE-DESIGN.md](./INTERFACE-DESIGN.md)。
-- **质量/对标 lens**：找缺陷与能力缺失。按 [QUALITY.md](./QUALITY.md) 的质量模型和 [CHECKLIST.md](./CHECKLIST.md) 的 9 组基线逐项取证；需要参照项目时按 [BENCHMARK.md](./BENCHMARK.md) 固定版本、workload 与指标口径。
+- **架构 lens**：找深化机会。模块是否太浅、接缝是否漏、依赖是否缠、改动是否牵一发动全身、测试是否只能绕过接口。词汇见 [LANGUAGE.md](./LANGUAGE.md)，依赖与测试策略见 [DEEPENING.md](./DEEPENING.md)。
+- **质量/对标 lens**：找缺陷与能力缺失。按 [QUALITY.md](./QUALITY.md) 的质量模型和 [CHECKLIST.md](./CHECKLIST.md) 的 9 组基线逐项取证。
+
+**按需再读**（不预读）：要给 2–4 个接口方案做比较时才读 [INTERFACE-DESIGN.md](./INTERFACE-DESIGN.md)；报告里要有外部参照时才读 [BENCHMARK.md](./BENCHMARK.md)——没有参照项目就在报告里写 `不适用` 并用本仓库历史当内部基线，不要为了填表编一个参照。
 - 同一条 finding 可以同时带两条 lens；输出仍是一份清单，每项标 `lens: architecture | quality | both`，不拆成两份报告。
 - 用户只要一条 lens 时，另一条在报告里写“未覆盖”及原因；不要为了填表把 45 条全部标不适用。
 
@@ -67,7 +69,7 @@ description: 用架构与质量两条 lens 提升代码库：按模块、接口�
 
 - 一个 finding 一片；片内保留可回退检查点（提交或等价快照，片末可 squash），片末保持可交付。
 - 零行为变化走 [refactor](../mozi-mode/playbooks/refactor.md)，补能力走 [feature](../mozi-mode/playbooks/feature.md)，修缺陷走 [bug-fix](../mozi-mode/playbooks/bug-fix.md)；按 [GATES.md](../mozi-mode/GATES.md) 交付。
-- 接口有多种合理形态时，先按 [INTERFACE-DESIGN.md](./INTERFACE-DESIGN.md) 并行出 2–4 个方案，比较深度、局部性与接缝位置，再选。
+- 接口有多种合理形态时，先按 [INTERFACE-DESIGN.md](./INTERFACE-DESIGN.md)（按需读）并行出 2–4 个方案，比较深度、局部性与接缝位置，再选。
 - 每片先留失败证据或等价的前后对比，再用同一命令复验；不顺手改未批准的项。执行中发现新候选，停手记进清单，等下一次确认。
 
 ### 8 复验与改进判定
