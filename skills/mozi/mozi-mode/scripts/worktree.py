@@ -174,24 +174,31 @@ def resolve_base(repo: Path, base: str) -> str:
 
 
 def ignore_source(repo: Path, path: Path) -> str:
-    """命中忽略规则的来源文件（仓库相对路径），未命中返回空串。
+    """命中 `path` 的忽略规则来自哪个文件（仓库相对路径），未命中返回空串。
 
-    目录本身可能还不存在：用子路径探测，`.worktrees/` 这类「仅目录」规则才匹配得上。
-    返回来源文件名而不是布尔值，是因为「仓库规则忽略」与「容器自己忽略」是两种事实，
+    探测的是 `path` **本身**，不是它的子路径，也不是容器：Git 只按「目录是否被忽略」决定
+    是否把它报成未跟踪，`!keep*` 这种把目录重新纳入的规则下，目录内容虽然全被忽略，`git status`
+    仍会报 `?? .worktrees/keep1/`；只探测容器更糟——`!.worktrees/<切片>` 会让 `create` 假成功，
+    `git add -A` 还会把在途切片当嵌入式仓库提交成 gitlink。
+    返回来源文件名而不是布尔值：「仓库规则忽略」与「容器自己忽略」是两种事实，
     靠内容猜（写没写某行注释）会把用户手写的容器忽略文件也归错层。
     """
-    relative = path.relative_to(repo).as_posix()
-    ok, out, _ = git_try(repo, "check-ignore", "-v", f"{relative}/__mozi_probe__")
+    ok, out, _ = git_try(repo, "check-ignore", "-v", path.relative_to(repo).as_posix())
     if not ok or not out:
         return ""
-    source, _, _ = out.partition(":")
-    return source
+    # 输出形如 `<来源>:<行号>:<模式>\t<路径>`；`-v` 对**否定**匹配也返回 0 并照实打印，
+    # 所以 `!keep/**` 这种把切片重新纳入的规则必须当「没被忽略」，否则又是一次假成功。
+    pattern = out.split("\t", 1)[0].rsplit(":", 2)
+    if len(pattern) < 3 or pattern[2].startswith("!"):
+        return ""
+    return pattern[0]
 
 
 def lands_inside(repo: Path, path: Path) -> bool:
     """按真实落点判断：`<仓库>.worktrees` 若是指向仓库的符号链接，outside 会落进工作树。
 
-    解析不出真实落点（符号链接成环、权限不足）时按「落在里面」处理：宁可拒绝，不留挂。
+    解析不出真实落点（权限不足、符号链接成环）时按「落在里面」处理：宁可拒绝，不留挂。
+    Python ≥3.13 的 `resolve()` 对成环不再抛异常而是原样返回，所以还要自己看解析结果。
     """
     try:
         resolved = path.parent.resolve() if not path.exists() else path.resolve()
@@ -200,12 +207,13 @@ def lands_inside(repo: Path, path: Path) -> bool:
     return resolved == repo or repo in resolved.parents
 
 
-def prepare_container(repo: Path) -> str:
-    """备好树内容器 `<仓库>/.worktrees/`，返回忽略来自哪一层（`repository` / `container`）。
+def prepare_container(repo: Path, path: Path) -> str:
+    """备好树内容器 `<仓库>/.worktrees/` 并确认**这个切片路径**被忽略，返回忽略来自哪一层。
 
-    容器缺目录就建；仓库没忽略它时由容器自己忽略自己，而不是替用户改入库的 `.gitignore`。
-    容器是符号链接就拒绝：`audit` 的 `managed` 按字面父目录判定，穿链接的容器会让切片
-    永远不可回收；这也顺带堵住写进仓库外目录却自称 inside 的路。
+    判定用切片自己的路径做探针，不用容器：只证明容器里某个哨兵被忽略，`!.worktrees/<切片>`
+    这类否定规则就会让 `create` 假成功——切片落进工作树却没人拦，`git add -A` 还会把它当
+    嵌入式仓库提交成 gitlink。仓库没忽略它时由容器自己忽略自己，不替用户改入库的 `.gitignore`。
+    容器是符号链接就拒绝：`audit` 的 `managed` 按字面父目录判定，穿链接的切片永远不可回收。
     """
     container = repo / WORKTREE_DIR
     if container.is_symlink():
@@ -218,22 +226,21 @@ def prepare_container(repo: Path) -> str:
             "location-not-ignored",
             f"{WORKTREE_DIR} 已被同名文件占用：先挪走它，名称是这个工具与清理判定共用的",
         )
-    container.mkdir(parents=True, exist_ok=True)
-    source = ignore_source(repo, container)
+    try:
+        container.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise Refused("location-not-ignored", f"建不了 {WORKTREE_DIR}/：{exc}") from exc
+    source = ignore_source(repo, path)
     if source:
         return "container" if source == f"{WORKTREE_DIR}/.gitignore" else "repository"
     gitignore = container / ".gitignore"
     if gitignore.exists():
         raise Refused(
             "location-not-ignored",
-            f"{gitignore} 已存在但没忽略整个 {WORKTREE_DIR}/：给它补一条 `*`，或挪走让工具自己写（不覆盖既有文件）",
+            f"{gitignore} 已存在但没忽略切片路径 {path.relative_to(repo).as_posix()}/"
+            f"：给它补一条 `*` 并去掉针对切片的否定规则，或挪走让工具自己写（不覆盖既有文件）",
         )
     gitignore.write_text(CONTAINER_IGNORE, encoding="utf-8")
-    if not ignore_source(repo, container):
-        raise Refused(
-            "location-not-ignored",
-            f"{WORKTREE_DIR}/ 无法被 Git 忽略：检查仓库 .gitignore 里的否定规则",
-        )
     return "container"
 
 
@@ -293,7 +300,7 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
         path = inside_location(repo, slice_id)
         if path.exists():
             raise Refused("path-exists", f"{path} 已存在，不覆盖既有目录")
-        ignored_by = prepare_container(repo)
+        ignored_by = prepare_container(repo, path)
     else:
         path = outside_location(repo, slice_id)
         if path.exists():
@@ -303,7 +310,10 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
                 "location-not-ignored",
                 f"{path} 的真实落点在仓库工作树内（符号链接）：改用树内位置，或修正链接",
             )
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise Refused("location-not-ignored", f"建不了 {path.parent}：{exc}") from exc
     ok, out, err = git_try(repo, "worktree", "add", "-b", branch, str(path), base)
     if not ok:
         raise Refused("worktree-unsupported", f"git worktree add 失败：{err or out}")

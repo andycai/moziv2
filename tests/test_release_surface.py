@@ -272,8 +272,8 @@ PICKUP_BOOK = "skills/mozi/mozi-mode/playbooks/session-pickup.md"
 RESURRECTED_RELAY_DOC = "skills/mozi/mozi-mode/RELAY.md"
 # 换了执行者才需要、而且没法从别处读出来的 git 事实。其余内容（包该写什么、接收方怎么复述）
 # 归 handoff 第 1–7 条与 session-pickup 第 1–4 步，不在这里重复钉一遍。
-# 最后一项要带占位符：只写「复验命令」四个字会被 session-pickup 里同名短语满足，
-# 实测删掉 handoff 文件头那条仍全绿。
+# 最后一项要带占位符：同一个 bullet 的后半句（「复验命令在提交包之前定稿」）也含这四个字，
+# 所以只写裸词的匹配对删除文件头那一行恒绿（实测）。占位符钉的是文件头那一行的形态。
 CROSS_EXECUTOR_FACTS = ("父提交", "交接 SHA", "git bundle create", "handoff/<主题>", ".mozi/handoff/", "缺口", "复验命令 <命令>")
 PICKUP_FACTS = ("基线", "交接 SHA")
 
@@ -289,6 +289,12 @@ def handoff_cross_executor_problems(root: Path) -> list[str]:
     七块模板与交出方步骤的分节形态。它们写在正文里，读一遍就知道；钉措辞只会让改词的人
     绕过（基线那份 RELAY.md 的 336 行护栏就是这么做废的，三轮判法修正后仍自述
     「词表仍为闭集，换同义动作可绕」）。
+
+    另有整条 bullet 完全没有断言：`环境`、`包只读点名的那一份`、`接收方没装技能时`。
+    删掉它们全套测试仍绿——不要以为「没进不钉清单的都有保护」，清单本身就是全部清单。
+
+    形态边界：反回退那一条只认 `RELAY.md` 这个路径。把同样的内容搬到 `TRANSFER.md`
+    同样静默通过；要做到形态级就得在根目录 md 上加白名单，那是另一个任务。
 
     另钉一件事：转场规程不得退回成独立的 `RELAY.md`。删掉它时护栏一并消失，于是把原文
     整份放回树里没有任何用例变红；这条断言让复活也得先改测试。

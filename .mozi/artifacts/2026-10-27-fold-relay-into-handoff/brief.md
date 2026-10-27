@@ -21,7 +21,7 @@
 - c10：`docs/USAGE.md` 的「按需规程」小节与技能清单不再列 `RELAY.md`，`tests/test_usage_guide.py` 与 `tests/usage_drill.py` 通过
 - c11：本次决策落成一份 Agent Note，并在旧 Note 中标注被取代
 - c12：转场规程不得退回成独立文件：`skills/mozi/mozi-mode/RELAY.md` 一旦重新出现在技能目录，`handoff_cross_executor_problems` 报违规；把基线那份 101 行原文放回树里时测试变红（`test_resurrected_relay_doc_fails`）。此条由验收方 B 的边界检查发现——原护栏随文件删除一起消失，复活 RELAY.md 没有任何用例会红。
-- c13：`handoff.md` 文件头要求的三行里，第三行 `复验命令 <命令>` 必须存在且被断言：只写「复验命令」四个字会被 `session-pickup.md` 里的同名短语满足（实测删掉 handoff 文件头那条仍全绿），故字面量带占位符。
+- c13：`handoff.md` 文件头要求的三行里，第三行 `复验命令 <命令>` 必须存在且被断言：只写裸词「复验命令」时，同一 bullet 后半句「复验命令在提交包之前定稿」也含这四个字，故删掉文件头那一行仍全绿（实测）；占位符钉的是文件头那一行的形态。
 
 ## 这次不做
 

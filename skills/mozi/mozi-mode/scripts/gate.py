@@ -931,10 +931,13 @@ def schema_payload() -> dict[str, Any]:
         "conditional": {
             "result.method=command": ["command", "exit_code"],
             "result.method=operation": ["observation"],
+            "result.expect": "success 表示退出码 0 算通过；failure 表示非零才算通过（否定式检查）",
+            "record.has_blocked_result": ["gaps 非空"],
             "finding.disposition=改": ["evidence"],
-            "finding.disposition=舍弃": ["evidence", "reason", "false_positive", "reproduction"],
+            "finding.disposition=舍弃": ["evidence", "reason", "false_positive"],
+            "finding.severity=P0/P1+舍弃": ["reproduction（reproduced: false）"],
+            "finding.severity=P0/P1+改": ["reproduction（reproduced: true）"],
             "finding.disposition=讨论/仅记录": ["reason"],
-            "finding.severity=P0/P1": ["reproduction"],
         },
         "reasons": list(REASONS),
     }

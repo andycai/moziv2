@@ -105,6 +105,35 @@ class CheckTest(WorktreeCase):
         self.assertEqual(code, 1)
         self.assertEqual(payload["reason"], "no-head")
 
+    def test_no_head_still_reports_dirty_state(self) -> None:
+        """无 HEAD 时也不能对 `dirty` 撒谎：字段比拒绝原因更常被脚本读取。"""
+        empty = self.root / "empty-dirty"
+        empty.mkdir()
+        git(empty, "init", "-q")
+        (empty / "junk.txt").write_text("x\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(empty))
+        self.assertEqual(code, 1)
+        self.assertTrue(payload["dirty"])
+        self.assertEqual(payload["problems"], ["no-head", "dirty-worktree"])
+        self.assertEqual(payload["reason"], "no-head")
+
+    def test_linked_worktree_cannot_be_the_baseline(self) -> None:
+        """从链接 worktree 出发会各长一套树外根，脏主目录也能被绕过。"""
+        linked = self.root / "linked"
+        git(self.repo, "worktree", "add", "-q", str(linked), "-b", "side", "HEAD")
+        (self.repo / "README.md").write_text("# dirty main\n", encoding="utf-8")
+        code, payload = run("check", "--repo", str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "dirty-worktree")
+        code, payload = run("check", "--repo", str(linked))
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        code, payload = run("create", "--repo", str(linked), "--slice", "byp", "--base", self.head)
+        self.assertEqual(code, 1)
+        self.assertEqual(payload["reason"], "not-main-worktree")
+        self.assertFalse((self.root / "linked.worktrees").exists())
+        self.assertFalse((self.repo / ".worktrees").exists(), "拒绝发生在建容器之前")
+
     def test_dirty_worktree_is_refused(self) -> None:
         (self.repo / "README.md").write_text("# changed\n", encoding="utf-8")
         code, payload = run("check", "--repo", str(self.repo))
@@ -201,6 +230,80 @@ class CreateTest(WorktreeCase):
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["ignored_by"], "container")
         self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n", "不覆盖用户写的文件")
+
+    def test_repository_rule_negating_a_slice_path_is_covered_by_the_container(self) -> None:
+        """仓库规则只让容器被忽略、把某切片重新纳入时，容器自己的 `.gitignore` 按 Git 优先级盖住它。
+
+        关键是 `create` 不能因此假成功：建完之后仓库必须仍干净，切片路径真的被忽略。
+        """
+        (self.repo / ".gitignore").write_text(".worktrees/*\n!.worktrees/keep\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "rules")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(git(self.repo, "check-ignore", ".worktrees/keep/x"), ".worktrees/keep/x")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "切片不能进版本控制")
+
+    def test_container_rule_reincluding_a_slice_tree_is_refused(self) -> None:
+        """`!keep` 加 `!keep/**` 把整棵切片树重新纳入：切片内容会进版本控制，必须拒绝。
+
+        `git check-ignore -v` 对否定匹配也返回 0，只按退出码判就会把这条规则读成「已忽略」。
+        """
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*\n!keep\n!keep/**\n", encoding="utf-8")
+        git(self.repo, "add", "-f", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "keep")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n!keep\n!keep/**\n")
+        self.assertFalse((container / "keep").exists())
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-keep"), "")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_container_rule_reincluding_a_slice_directory_is_refused(self) -> None:
+        """`!keep*` 只把目录本身重新纳入、内容仍被忽略，也一样要拒：Git 照样把目录报成未跟踪。"""
+        container = self.repo / ".worktrees"
+        container.mkdir()
+        (container / ".gitignore").write_text("*\n!keep*\n", encoding="utf-8")
+        git(self.repo, "add", "-f", ".worktrees/.gitignore")
+        git(self.repo, "commit", "-qm", "keep")
+        base = git(self.repo, "rev-parse", "HEAD")
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "keep1", "--base", base)
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertFalse((container / "keep1").exists())
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_successful_create_leaves_the_repository_clean(self) -> None:
+        """`ok: true` 与「仓库仍干净」必须同时成立：后者才是下游能否继续派发的依据。"""
+        code, payload = run("create", "--repo", str(self.repo), "--slice", "clean", "--base", self.head)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--ignored"), "!! .worktrees/")
+
+    def test_symlink_loop_at_the_outside_parent_is_refused_not_crashed(self) -> None:
+        """outside 的父目录成环或被同名文件占着：仍是 JSON 拒绝，不是未捕获异常。"""
+        loop = self.root / "proj.worktrees"
+        loop.symlink_to(loop)
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "loop", "--base", self.head, "--location", "outside"
+        )
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-loop"), "")
+
+    def test_occupied_outside_parent_is_refused_not_crashed(self) -> None:
+        (self.root / "proj.worktrees").write_text("occupied\n", encoding="utf-8")
+        code, payload = run(
+            "create", "--repo", str(self.repo), "--slice", "occ", "--base", self.head, "--location", "outside"
+        )
+        self.assertEqual(code, 1, payload)
+        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(git(self.repo, "branch", "--list", "mozi-occ"), "")
 
     def test_inside_location_uses_the_repository_ignore_rule(self) -> None:
         """仓库已有忽略规则时不再多写容器忽略文件。"""
@@ -442,34 +545,6 @@ class RemoveTest(WorktreeCase):
         code, payload = run("create", "--repo", str(self.repo), "--slice", "r1", "--base", self.head)
         self.assertEqual(code, 0, payload)
         self.path = Path(payload["path"])
-
-    def test_no_head_still_reports_dirty_state(self) -> None:
-        """无 HEAD 时也不能对 `dirty` 撒谎：字段比拒绝原因更常被脚本读取。"""
-        empty = self.root / "empty-dirty"
-        empty.mkdir()
-        git(empty, "init", "-q")
-        (empty / "junk.txt").write_text("x\n", encoding="utf-8")
-        code, payload = run("check", "--repo", str(empty))
-        self.assertEqual(code, 1)
-        self.assertTrue(payload["dirty"])
-        self.assertEqual(payload["problems"], ["no-head", "dirty-worktree"])
-        self.assertEqual(payload["reason"], "no-head")
-
-    def test_linked_worktree_cannot_be_the_baseline(self) -> None:
-        """从链接 worktree 出发会各长一套树外根，脏主目录也能被绕过。"""
-        linked = self.root / "linked"
-        git(self.repo, "worktree", "add", "-q", str(linked), "-b", "side", "HEAD")
-        (self.repo / "README.md").write_text("# dirty main\n", encoding="utf-8")
-        code, payload = run("check", "--repo", str(self.repo))
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "dirty-worktree")
-        code, payload = run("check", "--repo", str(linked))
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "not-main-worktree")
-        code, payload = run("create", "--repo", str(linked), "--slice", "byp", "--base", self.head)
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "not-main-worktree")
-        self.assertFalse((self.root / "linked.worktrees").exists())
 
     def test_dirty_worktree_is_refused(self) -> None:
         (self.path / "scratch.txt").write_text("x\n", encoding="utf-8")

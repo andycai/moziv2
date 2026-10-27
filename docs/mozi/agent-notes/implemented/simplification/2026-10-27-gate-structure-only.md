@@ -19,14 +19,14 @@ Status: implemented
 
 - **`gate.py schema` 是 receipt 形态的唯一事实源。** 新动词打印字段模板、取值闭集、分级表、证据阈值与拒绝原因。`GATES.md` 与 `USAGE.md` 只指向它，不抄副本；发布面测试改为断言「模板键与 `REQUIRED` 一致」「模板填上真实 SHA 后能过门禁」「文档抄了超过 3 个原因码就失败」。
 - **`GATES.md` 只写合同，45 行预算。** 四段角色、分级表、判据载体、门禁命令、失效与声明级边界。预算由 `tests/test_release_surface.py` 的 `GATES_LINE_BUDGET` 执行，并写进 `authoring-a-skill.md`（技能随链接发布，目标项目看不到仓库侧测试）。
-- **删掉判据哈希（`judgement{path,hash}` → `judgement: <path>`）。** 两重绑定是同一件事的第二个事实源：候选 SHA 已经绑定版本，`validate_judgement` 又从候选 blob 取内容、`validate_criteria` 再逐条比对文本。删掉后，工作区改写判据不再触发 `dirty-criteria`——判定读的本来就是候选里的那份内容，工作区与它无关。
+- **删掉判据哈希（`judgement{path,hash}` → `judgement: <path>`）。** 两重绑定是同一件事的第二个事实源：候选 SHA 已经绑定版本，`validate_judgement` 又从候选 blob 取内容、`validate_criteria` 再逐条比对文本。`dirty-criteria` 保留但换了语义：不再比对哈希，而是「载体在工作区有未提交改动即拒」——载体常先提交在基线里、不进 `scope`，`dirty-scope` 兜不住它，而作者取证读的正是工作区那份。
 - **删掉 `exemption{authorized_by,reason,gaps}`。** 保留 `downgrade_by`（谁授权的）与 `grade_reason`（为什么）。`verdict` 恒为 `PASS`，输出里的 `grade` 说明这是哪一档；不再有「已按豁免交付」这个第二出口。
 - **删掉 `budget{fix_rounds,redispatch,env_retries}`。** 它只由自我申报把守（`local/LESSONS.md` 有实测：如实记 6 轮失败、虚报 2 轮通过），把守不了任何事。修复轮次回到 `GATES.md` 的散文：两次修复仍阻塞就停下报告。
 - **删掉命令空转启发式**（`split_commands` / `bare_constant` / `trivial_command` 与相关常量）。证据门槛只剩信息量：非填充词、至少 12 字符、不与命令相同。判断证据是否可信由 C 的审查与人工复核承担，不由脚本假装能做。
 - **保留的判定**：候选与基线、`scope` 覆盖与干净、判据文本逐条一致、A/B/C 角色与 B/C 派发三字段互不相同、每档所需记录、`P0/P1` 只允许「修好+复现记录」或「误报+反证」、证据形态（`expect` 与退出码一致）、`changed-during-check`。
 - **schema 升到 2。** 旧 receipt 明确以 `schema-unsupported` 拒绝，不静默兼容；仓库内唯一一份历史 receipt（`2026-10-27-photocraft-skill`）保留为历史证据，不迁移。
 
-原因码从 31 个降到 26 个：删除 `bad-exemption`、`missing-exemption`、`criteria-hash-mismatch`、`dirty-criteria`、`budget-exceeded`。
+原因码从 31 个降到 27 个：删除 `bad-exemption`、`missing-exemption`、`criteria-hash-mismatch`、`budget-exceeded`；`dirty-criteria` 一度随之删除，第一轮审查证明它挡的是另一件事，已加回并改为按 `git status` 判。
 
 ## 曾考虑的替代方案
 
