@@ -47,7 +47,10 @@ records{A,B,C} sources[] dispatch{B,C} findings[] budget
 ```bash
 git cat-file blob <候选SHA>:<判决载体路径> | shasum -a 256   # macOS
 ```
-- 判据载体是需求文档本身：任务简报 `.mozi/artifacts/<主题>/brief.md`（判据是其中的 `## 判据` 一节）或该交付的 Agent Note。**一个任务只有一份 brief**，判据不另存文件——另存一份就是两份事实源，改需求必然漂移。也不新建「装判据」的目录：那样的目录不在清单里、不归任何检查管、每交付一次多一份。门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
+- 判据载体是需求文档本身：任务简报 `.mozi/artifacts/<主题>/brief.md`（判据是其中的判据小节）或该交付的 Agent Note。**一个任务只有一份 brief**，判据不另存文件——另存一份就是两份事实源，改需求必然漂移。也不新建「装判据」的目录：那样的目录不在清单里、不归任何检查管、每交付一次多一份。
+- 判据小节用 `## 完成判据`（等价写法 `## 判据` / `## 验收判据` / `## 验收标准`）。**一个载体里只写一个**：门禁只读命中的第一个，补一个空的 `## 判据` 会让它读空。
+- 三种交付各有载体，按这个顺序选，不要为一个凑数：① 有 brief → `judgement.path` 指向 brief；② 没有 brief 但有该交付的 Agent Note（长期约束、真实取舍）→ 指向那份 Note；③ 两者都没有 → **不开 receipt**，走会话内 A/B/C。三条件不落盘的普通交付属于第 ③ 类，不要为了过门禁造一份 brief。
+- 门禁只把两类行当作判据：id 已在 receipt 里声明的，或 id 形如 `c1`/`C-1` 的编号；`- 日期：…` 这类元信息不算。支持 `-`/`*`/`1.` 三种列表与缩进续行；载体里有 `## 判据`、`## 验收判据`、`## 完成判据` 或 `## 验收标准` 小节时只读那一节。声明的判据在载体里找不到、或文本不一致，以 `bad-criteria` 拒绝；判据被改写、放宽或删项即新版本，旧证据不得授权新判据。
 - `candidate.sha` 必须等于当前 `HEAD`；`scope` 是交付路径清单，必须覆盖 `base..candidate` 的全部改动，且范围内没有未提交改动。
 - `records.A/B` 有 `stage`（`final` / `acceptance`）、`actor`、`base`、`candidate`、`judgement`、`method`、`environment`、`results[]`、`gaps[]`；`C` 用 `coverage[]` 与 `residual_risk` 代替 `results`。
 - 结果项：`id`、`result`（`PASS`/`FAIL`/`BLOCKED`）、`method`（`command`/`operation`）、`command` + 整数 `exit_code` + 可选 `expect`（`success` 默认 / `failure`），或用 `observation`；再加 `evidence`。

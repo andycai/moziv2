@@ -146,27 +146,40 @@ class UsageGuideTest(unittest.TestCase):
         """
         manifest = json.loads((REPO / "manifest.json").read_text(encoding="utf-8"))
         section = self.guide.split("### 6.1", 1)[-1].split("###", 1)[0]
-        rows = re.findall(r"^\| `([^`]+)` (?:/ `[^`]+` )*\|[^|]*\| ([^|]+) \|$", section, re.M)
-        self.assertGreater(len(rows), 6, f"只解析到 {len(rows)} 行技能表：表格格式变了")
         known = {path.parent.name for path in (REPO / "skills").glob("*/*/SKILL.md")}
-        for cell_names, cell_profiles in rows:
-            documented = {
-                name.strip("` ") for name in re.split(r"[、,]", cell_profiles) if name.strip("` ")
+        # 一行可以列多个技能（`pdf` / `docx` / …），每个都要判；只取行首那个时，
+        # office 三个与「整行被删」都不会红——那正是这条护栏声称要拦的场景。
+        documented: dict[str, set[str]] = {}
+        for line in section.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) != 3 or not line.strip().startswith("|"):
+                continue
+            names = set(re.findall(r"`([^`]+)`", cells[0]))
+            if not names:
+                continue
+            profiles = {
+                name.strip("` ") for name in re.split(r"[、,]", cells[2]) if name.strip("` ")
             } - {"all"}
-            if "全部" in documented:
-                documented = set(manifest["profiles"]) - {"all"}
-            for name in re.findall(r"`([^`]+)`", f"`{cell_names}`"):
-                if name not in known:
-                    continue
-                expected = {
-                    profile for profile, members in manifest["profiles"].items() if name in members
-                } - {"all"}
-                with self.subTest(skill=name):
-                    self.assertEqual(
-                        documented,
-                        expected,
-                        f"§6.1 技能表的 `{name}` 行写的 profile 与 manifest.json 不一致",
-                    )
+            if "全部" in profiles:
+                profiles = set(manifest["profiles"]) - {"all"}
+            for name in names:
+                documented[name] = profiles
+        self.assertGreater(len(documented), 6, f"只解析到 {len(documented)} 个技能：表格格式变了")
+        # 表格里的每一项都判；缺行同样失败（manifest 里有、表里没有 = 文档漏写）
+        for name in sorted(documented):
+            if name not in known:
+                continue
+            expected = {
+                profile for profile, members in manifest["profiles"].items() if name in members
+            } - {"all"}
+            with self.subTest(skill=name):
+                self.assertEqual(
+                    documented[name],
+                    expected,
+                    f"§6.1 技能表的 `{name}` 行写的 profile 与 manifest.json 不一致",
+                )
+        missing = sorted(known - set(documented))
+        self.assertEqual(missing, [], f"§6.1 技能表里没有这些技能：{'、'.join(missing)}")
 
     def test_every_command_block_defines_the_variables_it_uses(self) -> None:
         """每个命令块都能单独复制执行：用了 `$M` 就必须在同块里赋值。

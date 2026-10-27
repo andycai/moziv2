@@ -638,6 +638,7 @@ def release_surface_problems(root: Path) -> list[str]:
         + process_artifact_problems(root)
         + legacy_dir_problems(root)
         + tracked_forbidden_artifacts(root)
+        + documented_artifact_landings(root)
         + lessons_contract_problems(root)
         + record_link_problems(root)
         + [f"断链 {item}" for item in links]
@@ -818,7 +819,7 @@ BRIEF_FIELDS = (
     "这次不做（exclude）",
     "切片清单（每片一句话 + 判据）",
 )
-BRIEF_BRIEF_PATH = "`.mozi/artifacts/<主题>/<yyyy-mm-dd>-<主题>-<子主题>-brief.md`"
+BRIEF_BRIEF_PATH = "`.mozi/artifacts/<主题>/brief.md`"
 BRIEF_THRESHOLD = "预计超过 3 个切片 / 会跨会话 / 需求里有互相冲突的约束"
 # 单片派发 brief 的字段：写在技能根目录的并行规程里，不进 clarify 的简报合同
 DISPATCH_FIELDS = ("SCOPE：", "FORBIDDEN：", "REPORT：")
@@ -943,8 +944,12 @@ RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进�
 RELAY_STEPS = (("## 提交、写包、再过界", 3), ("## 交出方五步", 5), ("## 接收方四步门", 4))
 # 两个写顺序的小节都判「过界是最后一步」：只判三步小节时，把五步小节改回旧顺序仍能全绿
 RELAY_ORDER_SECTIONS = ("## 提交、写包、再过界", "## 交出方五步")
-# 过界这一步的判定词：只要含其中之一，它就是过界步骤
-RELAY_CROSSING_WORDS = ("过界", "push", "bundle", "导出")
+# 过界这一步只按**动作**认：`过界`/`push` 这类词也会出现在「push 前问用户」的告警里，
+# 而每个顺序小节都被要求写那句话——用它们判定时，把「写包并提交…写完后过界已完成
+# （push 前问用户）」放在末位就能蒙过顺序检查。
+RELAY_CROSSING_WORDS = ("git push", "git bundle", "推分支", "推到", "导出 bundle")
+# 交接 SHA 必须在过界**之前**的步骤里出现：包提交早于过界，这是整条规则的目的
+RELAY_HANDOFF_SHA = "交接 SHA"
 RELAY_ORDER_SECTION = RELAY_ORDER_SECTIONS[0]
 RELAY_STEP_LINE = re.compile(r"^(\d)\. ", re.MULTILINE)
 # 无技能时可复制的五行纪律：接收方拿不到本技能，这五行就是它全部的纪律。
@@ -1131,8 +1136,20 @@ def relay_contract_problems(root: Path) -> list[str]:
         if len(crossing) != 1 or crossing[0] != len(steps) - 1:
             problems.append(
                 f"{RELAY_DOC} 的「{heading[3:]}」里过界必须是唯一且最后一步"
-                f"（含 push/bundle 的步骤在第 {[i + 1 for i in crossing] or '无'} 步，共 {len(steps)} 步）"
+                f"（推分支/导出 bundle 的步骤在第 {[i + 1 for i in crossing] or '无'} 步，共 {len(steps)} 步）"
                 "：包提交必须发生在过界之前"
+            )
+        verify = [index for index, line in enumerate(steps) if "复验命令" in line and "写" in line]
+        commit_package = [index for index, line in enumerate(steps) if "提交包" in line]
+        if heading == "## 交出方五步" and verify and commit_package and min(verify) > min(commit_package):
+            problems.append(
+                f"{RELAY_DOC} 的「{heading[3:]}」把写复验命令排在提交包之后"
+                "：改命令就是改已提交的文件，交接 SHA 与包内容会脱钩"
+            )
+        if crossing and not any(RELAY_HANDOFF_SHA in line for line in steps[: crossing[0]]):
+            problems.append(
+                f"{RELAY_DOC} 的「{heading[3:]}」没有在过界之前记下{RELAY_HANDOFF_SHA}"
+                "：接收方要核的范围就是「基线..交接」，缺它无法核对包是否在过界范围内"
             )
         if "push 前问用户" not in "\n".join(order):
             problems.append(f"{RELAY_DOC} 的「{heading[3:]}」过界步骤没写「push 前问用户」：push 是不可逆操作")
@@ -1202,16 +1219,20 @@ def process_artifact_problems(root: Path) -> list[str]:
 
 # 曾经的专装判据的野目录：不在清单里、不归任何检查管、每交付一次多一份。
 # 判据载体是任务简报或 Agent Note，所以这个目录不该存在。
-LEGACY_DIRS = ("acceptance",)
 # `.mozi/` 入库，但只收三类文件：交接包、任务简报、用户要求留的证据。
 # 白名单而不是黑名单：黑名单是按「被删文件的确切命名」写的，改名、换大小写、加后缀都能绕过；
 # 而 report / plan / delivery-receipt 那些命名本来没有任何文档规定。
+# 白名单按「文档承诺 agent 会写的落点」写，不按「此刻仓库里恰好存在的文件」写：
+# 按现存文件反推时，clarify 与 mozi-improve 明写的两条交付路径都会让真仓库测试变红，
+# 而另一条护栏又禁止把 clarify 改成白名单要的名字——两条护栏互斥。
 PROCESS_ALLOWED = (
     re.compile(r"^\.mozi/handoff/[^/]+\.md$"),
+    # 任务简报：判据就在里面的 ``## 完成判据`` 一节，`gate.py` 直接读它
     re.compile(r"^\.mozi/artifacts/[^/]+/brief\.md$"),
+    # 交付证据：默认会话内，用户要求留证时才写
     re.compile(r"^\.mozi/artifacts/[^/]+/receipt\.json$"),
 )
-PROCESS_ALLOWED_HINT = ".mozi/handoff/<名>.md、.mozi/artifacts/<主题>/brief.md、.mozi/artifacts/<主题>/receipt.json"
+PROCESS_ALLOWED_HINT = "`.mozi/handoff/<名>.md`、`.mozi/artifacts/<主题>/brief.md`、`.mozi/artifacts/<主题>/receipt.json`"
 # 任意层级名为 acceptance 的目录都是同一个旁路台账，不管它出现在根还是 .mozi 下
 LEGACY_DIR_NAME = "acceptance"
 
@@ -1228,6 +1249,38 @@ def legacy_dir_problems(root: Path) -> list[str]:
         problems.append(
             f"{relative(path, root)}/ 仍然存在：判据载体是任务简报或 Agent Note，这个目录不归任何检查管"
         )
+    return problems
+
+
+# 技能文档里承诺的落点：`<...>` 是占位符，替换成 x 后必须落在白名单内
+DOCUMENTED_ARTIFACT = re.compile(r"`(\.mozi/(?:artifacts|handoff)/[^`]+)`")
+
+
+def documented_artifact_landings(root: Path) -> list[str]:
+    """文档承诺写入 `.mozi/` 的路径，必须真的被白名单接受。
+
+    白名单收紧时最容易发生的事：护栏挡住了执行态文件，顺带把文档承诺的正当产物也挡了。
+    `clarify` 的简报、`mozi-improve` 的候选清单都是这种情况——文档说「写到这里」，
+    而写入会被仓库侧检查判违规。这里把两边对账。
+    """
+    skills = root / "skills"
+    if not skills.is_dir():
+        return []
+    problems: list[str] = []
+    for path in sorted(skills.rglob("*.md")):
+        if SKIP_DIRS.intersection(path.parts):
+            continue
+        for line_no, line, in_code in check_cli.iter_markdown_lines(path.read_text(encoding="utf-8")):
+            if in_code:
+                continue
+            for documented in DOCUMENTED_ARTIFACT.findall(line):
+                probe = re.sub(r"<[^>]*>", "x", documented)
+                if any(pattern.match(probe) for pattern in PROCESS_ALLOWED):
+                    continue
+                problems.append(
+                    f"{relative(path, root)}:{line_no} 承诺写到 {documented}，但它不在 `.mozi/` 白名单内"
+                    f"（只收 {PROCESS_ALLOWED_HINT}）：照文档写会被本检查判违规"
+                )
     return problems
 
 
@@ -1501,6 +1554,21 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
         self.assertEqual(tracked_forbidden_artifacts(self.root), [])
 
+    def test_documented_landing_outside_whitelist_fails(self) -> None:
+        """文档承诺写到白名单外：收紧白名单时最容易误伤这类正当产物。"""
+        write(
+            self.root / "skills/misc/demo/SKILL.md",
+            SKILL_OK + "\n报告写到 `.mozi/artifacts/demo/<yyyy-mm-dd>-report.md`。\n",
+        )
+        self.assert_reports("不在 `.mozi/` 白名单内")
+
+    def test_documented_landing_inside_whitelist_passes(self) -> None:
+        write(
+            self.root / "skills/misc/demo/SKILL.md",
+            SKILL_OK + "\n简报写到 `.mozi/artifacts/<主题>/brief.md`，证据写到 `.mozi/handoff/<名>.md`。\n",
+        )
+        self.assertEqual(documented_artifact_landings(self.root), [])
+
     def test_nested_acceptance_dir_fails(self) -> None:
         """`.mozi/acceptance/` 换个位置就复活同一个旁路台账。"""
         write(self.root / ".mozi/acceptance/x.md", "# 判据\n")
@@ -1674,7 +1742,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
 
     def test_clarify_brief_missing_field_fails(self) -> None:
         """主简报少一样字段：执行阶段就没有可逐条对勾的需求合同。"""
-        write(self.root / CLARIFY_PLAYBOOK, "# 澄清\n\n落盘到 `.mozi/artifacts/<主题>/<yyyy-mm-dd>-<主题>-<子主题>-brief.md`。\n")
+        write(self.root / CLARIFY_PLAYBOOK, "# 澄清\n\n落盘到 `.mozi/artifacts/<主题>/brief.md`。\n")
         problems = brief_contract_problems(self.root)
         self.assertIn(f"{CLARIFY_PLAYBOOK} 缺主简报字段「目标（一句话）」", problems)
         self.assertIn(f"{CLARIFY_PLAYBOOK} 缺三条件落盘阈值「{BRIEF_THRESHOLD}」", problems)
