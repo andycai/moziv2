@@ -937,14 +937,20 @@ RELAY_BLOCKS = {
 # 只在「## 转场包七块」的 ```text 围栏里认模板行，且编号必须与块名成对：内联五行纪律也是
 # 1–5 编号，整文件扫 `^[0-6] ` 时它会顶替模板，删掉模板 1–5 仍然全绿。
 RELAY_TEMPLATE_SECTION = "## 转场包七块"
-RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进行中|环境|下一步|缺口)\s")
+# 块名后面可以是空白或行尾：极简模板（「6 缺口」单起一行）也是合法写法
+RELAY_BLOCK_LINE = re.compile(r"^([0-6]) (三十秒|需求合同|已落地|进行中|环境|下一步|缺口)(?:\s|$)")
 # 步骤数按小节逐个判：整文件子串匹配时，删掉步骤 4 只要标题里还有那个词就通过。
-# 顺序小节也在这里：「提交 → 写包 → 过界」一旦被写成「先过界再写包」，包就不在过界范围内。
 RELAY_STEPS = (("## 提交、写包、再过界", 3), ("## 交出方五步", 5), ("## 接收方四步门", 4))
-RELAY_ORDER_SECTION = "## 提交、写包、再过界"
+# 两个写顺序的小节都判「过界是最后一步」：只判三步小节时，把五步小节改回旧顺序仍能全绿
+RELAY_ORDER_SECTIONS = ("## 提交、写包、再过界", "## 交出方五步")
+# 过界这一步的判定词：只要含其中之一，它就是过界步骤
+RELAY_CROSSING_WORDS = ("过界", "push", "bundle", "导出")
+RELAY_ORDER_SECTION = RELAY_ORDER_SECTIONS[0]
 RELAY_STEP_LINE = re.compile(r"^(\d)\. ", re.MULTILINE)
-# 无技能时可复制的五行纪律：接收方拿不到本技能，这五行就是它全部的纪律
+# 无技能时可复制的五行纪律：接收方拿不到本技能，这五行就是它全部的纪律。
+# 它必须在一个 ```text 围栏里且五条编号齐，否则「整块可复制」这个用途就没有了。
 RELAY_MINIMUM = ("判据必须可判定", "关键论断标", "先跑复验命令", "跑不了的验证", "push 到共享分支前先问")
+RELAY_MINIMUM_SECTION = "## 接收方没有这套技能时"
 # 收发两侧的门：包的落点与两端的门各钉一个词，其余靠小节结构判
 RELAY_GATES = ("交接 SHA", "复述", "声明缺口")
 RELAY_POINTERS = (
@@ -961,6 +967,8 @@ def relay_doc(
     drop_step: tuple[str, int] | None = None,
     drop_section: str | None = None,
     swap_order: bool = False,
+    unfence_minimum: bool = False,
+    giver_order: str = "new",
 ) -> str:
     """一份合法的转场包规程；参数用来造单一变异，避免每个用例各写一份近似文档。"""
     dropped = set(drop_blocks or ())
@@ -973,20 +981,30 @@ def relay_doc(
         if rename_block and rename_block[0] == number:
             name = rename_block[1]
         blocks.append(f"{number} {name}")
-    order = ["1. 提交切片，记下基线 SHA。", "2. 写包并提交，记下交接 SHA。", "3. 过界：推分支或导出 bundle；push 前问用户。"]
+    order = ["1. 提交切片，记下基线。", "2. 写包并提交，记下交接 SHA。", "3. 过界：推分支或导出 bundle；push 前问用户。"]
     if swap_order:
         order = ["1. 提交切片。", "2. 过界：推分支，push 前问用户。", "3. 写包并提交。"]
+    giver = ["1. 提交切片。", "2. 写包。", "3. 写复验命令并自己跑一遍。", "4. 提交包。", "5. 过界并回复四样，push 前问用户。"]
+    if giver_order == "old":
+        giver = ["1. 提交切片。", "2. 过界：推分支或导出 bundle；push 前问用户。", "3. 写包。", "4. 写复验命令。", "5. 提交包并回复四样。"]
     steps = {
         "## 提交、写包、再过界": order,
-        "## 交出方五步": ["1. 提交。", "2. 写包。", "3. 提交包。", "4. 写复验命令。", "5. 过界并回复四样。"],
+        "## 交出方五步": giver,
         "## 接收方四步门": ["1. 复述。", "2. 重建。", "3. 声明缺口。", "4. 续作。"],
     }
     if drop_step:
         heading, index = drop_step
         steps[heading] = [line for position, line in enumerate(steps[heading], 1) if position != index]
+    minimum = [
+        "1 判据必须可判定；没有判据先问，不猜。",
+        "2 关键论断标 实测 / 推断 / 猜测。",
+        "3 先跑复验命令再动手；已完成项不重做。",
+        "4 跑不了的验证说出来，不要用 PASS 掩盖。",
+        "5 本地提交可以，push 到共享分支前先问。",
+    ]
     parts = [
         "# 转场\n",
-        "`## 提交、写包、再过界`：落成 `.mozi/handoff/<文件>.md`，交接 SHA 指含包的那次提交。\n",
+        "落成 `.mozi/handoff/<文件>.md`，交接 SHA 指含包的那次提交。\n",
         "## 转场包七块\n",
         "```text",
         *blocks,
@@ -997,17 +1015,26 @@ def relay_doc(
         if drop_section == heading:
             continue
         parts += [f"{heading}\n", *lines, ""]
-    parts += [
-        "## 接收方没有这套技能时\n",
-        "```text",
-        "1 判据必须可判定；没有判据先问，不猜。",
-        "2 关键论断标 实测 / 推断 / 猜测。",
-        "3 先跑复验命令再动手；已完成项不重做。",
-        "4 跑不了的验证说出来，不要用 PASS 掩盖。",
-        "5 本地提交可以，push 到共享分支前先问。",
-        "```\n",
-    ]
+    if drop_section != RELAY_MINIMUM_SECTION:
+        parts.append(f"{RELAY_MINIMUM_SECTION}\n")
+        if unfence_minimum:
+            parts += [*minimum, ""]
+        else:
+            parts += ["```text", *minimum, "```\n"]
     return "\n".join(parts)
+
+
+def fenced_lines(section: list[str]) -> list[str]:
+    """一节里所有 ``` 围栏内的行（围栏标记本身不算）。"""
+    lines: list[str] = []
+    inside = False
+    for line in section:
+        if line.strip().startswith("```"):
+            inside = not inside
+            continue
+        if inside:
+            lines.append(line)
+    return lines
 
 
 def relay_template_blocks(text: str) -> dict[str, str] | None:
@@ -1015,15 +1042,7 @@ def relay_template_blocks(text: str) -> dict[str, str] | None:
     section = markdown_section(text, RELAY_TEMPLATE_SECTION)
     if section is None:
         return None
-    lines: list[str] = []
-    inside = False
-    for line in section:
-        if line.strip().startswith("```"):
-            inside = not inside
-            if inside:
-                continue
-        if inside:
-            lines.append(line)
+    lines = fenced_lines(section)
     if not lines:
         return None
     found: dict[str, str] = {}
@@ -1039,6 +1058,31 @@ def relay_template_blocks(text: str) -> dict[str, str] | None:
     for number in duplicates:
         found[number] = f"{found[number]}（重复）"
     return found
+
+
+def relay_minimum_problems(text: str) -> list[str]:
+    """五行内联纪律必须是围栏内、编号 1–5 齐的一块。
+
+    只判整文件子串时，把它拆成普通段落、或去掉围栏，检查照样通过——而它的用途正是
+    「接收方没有这套技能时整块复制」。
+    """
+    section = markdown_section(text, RELAY_MINIMUM_SECTION)
+    if section is None:
+        return [f"{RELAY_DOC} 缺「{RELAY_MINIMUM_SECTION[3:]}」一节：接收方没有本技能时无处可抄"]
+    numbered = {
+        match.group(1): match.group(2).strip()
+        for line in fenced_lines(section)
+        if (match := re.match(r"^([1-5]) (.+)$", line))
+    }
+    problems: list[str] = []
+    if len(numbered) != 5:
+        problems.append(f"{RELAY_DOC} 的五行纪律不在 ```text 围栏里，或编号不齐（找到 {len(numbered)} 条）")
+    problems += [
+        f"{RELAY_DOC} 缺内联纪律「{item}」：接收方没有本技能时，这五行就是它全部的纪律"
+        for item in RELAY_MINIMUM
+        if not any(item in line for line in numbered.values())
+    ]
+    return problems
 
 
 def relay_contract_problems(root: Path) -> list[str]:
@@ -1075,19 +1119,23 @@ def relay_contract_problems(root: Path) -> list[str]:
         steps = len(RELAY_STEP_LINE.findall("\n".join(section)))
         if steps != expected:
             problems.append(f"{RELAY_DOC} 的「{heading[3:]}」有 {steps} 步，应为 {expected}")
-    problems += [
-        f"{RELAY_DOC} 缺内联纪律「{item}」：接收方没有本技能时，这五行就是它全部的纪律"
-        for item in RELAY_MINIMUM
-        if item not in text
-    ]
+    problems += relay_minimum_problems(text)
     problems += [f"{RELAY_DOC} 缺「{item}」：转场门少一侧，缺的活会静默落到接收方猜" for item in RELAY_GATES if item not in text]
-    order = markdown_section(text, RELAY_ORDER_SECTION)
-    if order is not None:
+    for heading in RELAY_ORDER_SECTIONS:
+        order = markdown_section(text, heading)
+        if order is None:
+            problems.append(f"{RELAY_DOC} 缺「{heading[3:]}」一节：包与过界的顺序没有落点")
+            continue
         steps = [line for line in order if RELAY_STEP_LINE.match(line)]
-        if steps and "过界" not in steps[-1]:
-            problems.append(f"{RELAY_DOC} 的最后一步不是过界：包提交必须发生在 push/bundle 之前")
+        crossing = [index for index, line in enumerate(steps) if any(word in line for word in RELAY_CROSSING_WORDS)]
+        if len(crossing) != 1 or crossing[0] != len(steps) - 1:
+            problems.append(
+                f"{RELAY_DOC} 的「{heading[3:]}」里过界必须是唯一且最后一步"
+                f"（含 push/bundle 的步骤在第 {[i + 1 for i in crossing] or '无'} 步，共 {len(steps)} 步）"
+                "：包提交必须发生在过界之前"
+            )
         if "push 前问用户" not in "\n".join(order):
-            problems.append(f"{RELAY_DOC} 的过界步骤没写「push 前问用户」：push 是不可逆操作")
+            problems.append(f"{RELAY_DOC} 的「{heading[3:]}」过界步骤没写「push 前问用户」：push 是不可逆操作")
     if ".mozi/handoff/" not in text:
         problems.append(f"{RELAY_DOC} 没写落点 `.mozi/handoff/`：交接包会留在聊天记录里")
     if skill.is_file() and "RELAY.md" not in skill.read_text(encoding="utf-8"):
@@ -1155,27 +1203,40 @@ def process_artifact_problems(root: Path) -> list[str]:
 # 曾经的专装判据的野目录：不在清单里、不归任何检查管、每交付一次多一份。
 # 判据载体是任务简报或 Agent Note，所以这个目录不该存在。
 LEGACY_DIRS = ("acceptance",)
-# `.mozi/` 里不该出现的执行态文件：worker report（`PARALLEL.md` 一律不落盘）、
-# 临时 receipt（跨会话留证才写，且落点是 `.mozi/artifacts/<主题>/receipt.json`）。
-# 它们落盘后会被后来者当成已验收的证据，所以连跟踪都不许。
-FORBIDDEN_ARTIFACT_PATTERNS = (r"-report\.md$", r"^delivery-receipt.*\.json$", r"-plan\.md$")
+# `.mozi/` 入库，但只收三类文件：交接包、任务简报、用户要求留的证据。
+# 白名单而不是黑名单：黑名单是按「被删文件的确切命名」写的，改名、换大小写、加后缀都能绕过；
+# 而 report / plan / delivery-receipt 那些命名本来没有任何文档规定。
+PROCESS_ALLOWED = (
+    re.compile(r"^\.mozi/handoff/[^/]+\.md$"),
+    re.compile(r"^\.mozi/artifacts/[^/]+/brief\.md$"),
+    re.compile(r"^\.mozi/artifacts/[^/]+/receipt\.json$"),
+)
+PROCESS_ALLOWED_HINT = ".mozi/handoff/<名>.md、.mozi/artifacts/<主题>/brief.md、.mozi/artifacts/<主题>/receipt.json"
+# 任意层级名为 acceptance 的目录都是同一个旁路台账，不管它出现在根还是 .mozi 下
+LEGACY_DIR_NAME = "acceptance"
 
 
 def legacy_dir_problems(root: Path) -> list[str]:
-    """根目录不得出现 `acceptance/`：它的存在前提已经消失（判据载体可以是任务简报）。"""
-    return [
-        f"{name}/ 仍然存在：判据载体是任务简报或 Agent Note，这个目录不在清单里也不归任何检查管"
-        for name in LEGACY_DIRS
-        if (root / name).exists()
-    ]
+    """任意层级都不得出现 `acceptance/`：它的存在前提已经消失（判据载体是任务简报）。
+
+    只判根目录时，`.mozi/acceptance/` 换个位置就能复活同一个东西。
+    """
+    problems: list[str] = []
+    for path in sorted(root.rglob(LEGACY_DIR_NAME)):
+        if not path.is_dir() or SKIP_DIRS.intersection(path.parts):
+            continue
+        problems.append(
+            f"{relative(path, root)}/ 仍然存在：判据载体是任务简报或 Agent Note，这个目录不归任何检查管"
+        )
+    return problems
 
 
 def tracked_forbidden_artifacts(root: Path) -> list[str]:
-    """`.mozi/artifacts/` 里被 Git 跟踪的 report / 临时 receipt / plan 文件。
+    """`.mozi/` 下被 Git 跟踪的文件必须在白名单内。
 
     `PARALLEL.md` 写「report 一律不落盘」，`clarify` 写「不写 FRD/设计/计划」，GATES 写
-    receipt 只在用户要求留证时写。落盘一旦进了提交，读者会把文件里的 PASS 当验收，
-    所以用 Git 的跟踪状态判，而不是扫描整个目录（磁盘上的临时稿不算违规）。
+    receipt 只在用户要求留证时写。落盘一旦进了提交，读者会把文件里的 PASS 当验收；
+    所以这里判 Git 的跟踪状态（磁盘上的临时稿不算违规），且只放行三类有归属的文件。
     """
     if not (root / ".git").exists():
         return []  # 临时夹具树没有 Git：这里判不了，不猜
@@ -1187,11 +1248,10 @@ def tracked_forbidden_artifacts(root: Path) -> list[str]:
     )
     if result.returncode != 0:
         return [f"git ls-files .mozi 失败：{result.stderr.strip()[:80]}"]
-    patterns = [re.compile(pattern) for pattern in FORBIDDEN_ARTIFACT_PATTERNS]
     return [
-        f"{relative(root / path, root)} 被 Git 跟踪：执行态文件不落盘（report / 临时 receipt / plan）"
+        f"{path} 被 Git 跟踪但不在 `.mozi/` 白名单内（只收 {PROCESS_ALLOWED_HINT}）"
         for path in result.stdout.split("\0")
-        if path and any(pattern.search(path) for pattern in patterns)
+        if path and not any(pattern.match(path) for pattern in PROCESS_ALLOWED)
     ]
 
 
@@ -1350,7 +1410,17 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_relay_order_inverted_fails(self) -> None:
         """把过界写在最后一步之前，包就不在 push/bundle 的范围里。"""
         write(self.root / RELAY_DOC, relay_doc(swap_order=True))
-        self.assert_reports("最后一步不是过界")
+        self.assert_reports("过界必须是唯一且最后一步")
+
+    def test_relay_giver_order_inverted_fails(self) -> None:
+        """三步小节改对了、五步小节仍是旧顺序时，读者照五步做还是把包留在过界之后。"""
+        write(self.root / RELAY_DOC, relay_doc(giver_order="old"))
+        self.assert_reports("「交出方五步」里过界必须是唯一且最后一步")
+
+    def test_relay_minimum_unfenced_fails(self) -> None:
+        """五行纪律去掉围栏就失去「整块复制」的用途，而子串判定照样通过。"""
+        write(self.root / RELAY_DOC, relay_doc(unfence_minimum=True))
+        self.assert_reports("不在 ```text 围栏里")
 
     def test_relay_order_section_missing_fails(self) -> None:
         """整节删掉时，`先提交` 之类的话还在别处出现，子串匹配发现不了。"""
@@ -1373,23 +1443,68 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / "acceptance/2026-01-01-x.md", "# 判据\n")
         self.assert_reports("acceptance/ 仍然存在")
 
-    def test_tracked_worker_report_fails(self) -> None:
-        """worker report 被 Git 跟踪：后来者会把文件里的 PASS 当成已验收。"""
-        repo = self.root
+    def git_track(self, *paths: str) -> None:
         for command in (
             ("init", "-q"),
             ("add", "."),
             ("-c", "user.email=t@e", "-c", "user.name=t", "commit", "-qm", "base"),
         ):
-            subprocess.run(["git", "-C", str(repo), *command], capture_output=True, check=False)
-        write(repo / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
-        subprocess.run(["git", "-C", str(repo), "add", ".mozi"], capture_output=True, check=False)
-        self.assert_reports("b1-report.md 被 Git 跟踪")
+            subprocess.run(["git", "-C", str(self.root), *command], capture_output=True, check=False)
+        for path in paths:
+            subprocess.run(["git", "-C", str(self.root), "add", "-f", path], capture_output=True, check=False)
+
+    def test_tracked_worker_report_fails(self) -> None:
+        """worker report 被 Git 跟踪：后来者会把文件里的 PASS 当成已验收。"""
+        write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
+        self.git_track(".mozi/artifacts/audit/b1-report.md")
+        self.assert_reports("不在 `.mozi/` 白名单内")
+
+    def test_tracked_names_that_used_to_slip_fail(self) -> None:
+        """白名单拦的是「不在名单里」，不是「像被删掉的那几个名字」。
+
+        上一版按 `^delivery-receipt` 匹配，而路径恒以 `.mozi/` 开头，那条永远不命中；
+        `report.md`、大写后缀同样绕过。这些都必须红。
+        """
+        for rel in (
+            ".mozi/artifacts/delivery-receipt-c0727be.json",
+            ".mozi/artifacts/x/report.md",
+            ".mozi/artifacts/x/B1-REPORT.MD",
+            ".mozi/artifacts/evidence-gates/2026-10-24-plan.md",
+        ):
+            with self.subTest(path=rel):
+                self._tmp.cleanup()
+                self._tmp = tempfile.TemporaryDirectory()
+                self.root = Path(self._tmp.name)
+                build(self.root)
+                write(self.root / rel, "x\n")
+                self.git_track(rel)
+                self.assert_reports("不在 `.mozi/` 白名单内")
+
+    def test_allowed_process_files_pass(self) -> None:
+        """三类白名单文件是正常交付产物，不该被拦。"""
+        for rel in (
+            ".mozi/handoff/2026-10-26-topic.md",
+            ".mozi/artifacts/topic/brief.md",
+            ".mozi/artifacts/topic/receipt.json",
+        ):
+            with self.subTest(path=rel):
+                self._tmp.cleanup()
+                self._tmp = tempfile.TemporaryDirectory()
+                self.root = Path(self._tmp.name)
+                build(self.root)
+                write(self.root / rel, "{}\n")
+                self.git_track(rel)
+                self.assertEqual(tracked_forbidden_artifacts(self.root), [])
 
     def test_untracked_worker_report_passes(self) -> None:
         """磁盘上的临时稿不算违规：判的是跟踪状态，不是目录内容。"""
         write(self.root / ".mozi/artifacts/audit/b1-report.md", "# B\n\nPASS\n")
         self.assertEqual(tracked_forbidden_artifacts(self.root), [])
+
+    def test_nested_acceptance_dir_fails(self) -> None:
+        """`.mozi/acceptance/` 换个位置就复活同一个旁路台账。"""
+        write(self.root / ".mozi/acceptance/x.md", "# 判据\n")
+        self.assert_reports(".mozi/acceptance/ 仍然存在")
 
     def test_process_ignored_subdirectory_fails(self) -> None:
         """只忽略 `.mozi/artifacts/` 同样让证据不跟仓库走：子目录前缀必须判到。

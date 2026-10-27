@@ -6,7 +6,7 @@
   "grade_reason": "技能是发布物，内容是给别的 agent 照着执行的接口事实；事实错误会直接导致下游做错动作，按完整闭环验。",
   "downgrade_by": null,
   "judgement": {
-    "path": ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md",
+    "path": ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md",
     "hash": "000bfae22a37c86213c7aa7b91e1d32db0a33757a2e55a1f865e53374e9d777c"
   },
   "base": {
@@ -23,7 +23,7 @@
       "skills/craft/photocraft/SKILL.md",
       "skills/craft/photocraft/CLI.md",
       "skills/craft/photocraft/CONTROL.md",
-      ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md"
+      ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md"
     ]
   },
   "criteria": [
@@ -67,7 +67,7 @@
       "base": "cc157bfa506596afc777f27495fdcc130925cb5a",
       "candidate": "2510c82696f2ee767048b75833fa1ed78c0fbce9",
       "judgement": {
-        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md",
+        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md",
         "hash": "000bfae22a37c86213c7aa7b91e1d32db0a33757a2e55a1f865e53374e9d777c"
       },
       "method": "每片交付后跑仓库自检与真实工具；事实优先取实跑输出，取不到的对照上游源码",
@@ -146,7 +146,7 @@
       "base": "cc157bfa506596afc777f27495fdcc130925cb5a",
       "candidate": "2510c82696f2ee767048b75833fa1ed78c0fbce9",
       "judgement": {
-        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md",
+        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md",
         "hash": "000bfae22a37c86213c7aa7b91e1d32db0a33757a2e55a1f865e53374e9d777c"
       },
       "method": "独立检出候选、自己起实例与临时发布目标，逐条实跑判据并自选反向检查",
@@ -224,7 +224,7 @@
       "base": "cc157bfa506596afc777f27495fdcc130925cb5a",
       "candidate": "2510c82696f2ee767048b75833fa1ed78c0fbce9",
       "judgement": {
-        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md",
+        "path": ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md",
         "hash": "000bfae22a37c86213c7aa7b91e1d32db0a33757a2e55a1f865e53374e9d777c"
       },
       "method": "逐句把控制通道那段拆成断言，分别对照 0.16.0 的实测结论与 main 源码",
@@ -237,7 +237,7 @@
         "manifest.json",
         "USAGE.md",
         "tests/test_mozi.py",
-        ".mozi/artifacts/2026-10-27-photocraft-skill/criteria.md"
+        ".mozi/artifacts/2026-10-27-photocraft-skill/brief.md"
       ],
       "residual_risk": "0.16.0 上「绑失败仍退 0」未实测，仅有源码推断支撑；未产出字面 diff，靠工作树干净与全仓关键词 grep 间接保证没有别处残留旧断言。",
       "gaps": [

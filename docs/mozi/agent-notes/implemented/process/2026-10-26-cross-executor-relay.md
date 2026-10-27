@@ -14,13 +14,15 @@ Status: implemented
 
 新增按需规程 `RELAY.md`（技能根目录，与 `PARALLEL.md`、`GATES.md` 同层），不进触发表、不加 playbook、不加技能：
 
-- **七块转场包**：0 三十秒 / 1 需求合同 / 2 已落地 / 3 进行中与落选 / 4 环境 / 5 下一步 / 6 缺口。第 6 块由接收方填。
-- **先提交再交接**：未提交的改动不过界；包自己也要入库。
-- **交出方五步、接收方四步门**：复述 → 重建 → 声明缺口 → 续作。
-- **内联五行最小纪律**：接收方 harness 可能没装这套技能。
+- **顺序：提交切片 → 写包并提交 → 过界。** 包本身是一次提交，过界动作必须在它之后，否则接收方拿到的分支或 bundle 里没有包（首版把过界写在写包之前，实测接收方 `git log -- .mozi/handoff` 为空）。这次提交就是**交接 SHA**，与基线 SHA 一起写进块 0。
+- **七块转场包**：0 三十秒 / 1 需求合同 / 2 已落地 / 3 进行中与落选 / 4 环境 / 5 下一步 / 6 缺口。块 1 引用 `brief.md` 而不复述；交出方填 0–5，块 6 留给接收方。
+- **基线取切片提交的父提交**：写成切片提交本身，接收方 `fetch` 会报 `Repository lacks these prerequisite commits`。
+- **两条过界命令**：已有仓库用 `<基线>..<分支名>`（正向端必须是分支名，裸 SHA 报 `Refusing to create empty bundle`）+ `fetch`；新机器用全量 `HEAD` bundle + `clone` 后 `switch -c`（clone 落在游离 HEAD）。推分支用 `handoff/<主题>`，不用 `mozi-` 前缀，免得被收尾核对当成残留切片。
+- **交出方五步、接收方四步门**：复述 → 重建 → 声明缺口 → 续作。复验命令在提交包**之前**定稿并自跑，否则改命令就是改已提交的文件，交接 SHA 与包内容脱钩。
+- **内联五行最小纪律**：接收方 harness 可能没装这套技能；必须是一块可直接复制的围栏。
 - **两条指针**：`handoff` 与 `session-pickup` 各加一行；`session-pickup` 第 1 步把 `.mozi/handoff/` 的包排到最前。
 
-护栏：`tests/test_release_surface.py` 按行首编号判七块、按小节判五步与四步、断言五行内联纪律、要求转场规程在 `handoff`/`session-pickup` 存在时不得缺件，并钉住落点、两条指针与 `.mozi/` 的入库纪律。`tests/routing_cases.tsv` 增两条路由样例——两个 playbook 在基线已各有一条用例，两行不构成新覆盖，只记录用户原话怎么落到这两个入口。
+护栏（`tests/test_release_surface.py`）：模板只认「## 转场包七块」围栏内、编号与块名**成对**的行——首版扫全文件 `^[0-6] `，内联五行的 1–5 顶替了模板，删掉模板 1–5 仍然全绿；五步与四步按小节计数；五行纪律必须在围栏内且编号 1–5 齐；**三个写顺序的小节里，含 push/bundle 的步骤都必须是唯一且最后一步**（首版只判三步小节的「最后一步含过界」，把五步小节改回旧顺序、或把那一步写成「写包并提交…写完后过界已完成」都能通过）；转场规程在 `handoff`/`session-pickup` 存在时不得缺件，指针与文件一起删也报缺件。`tests/routing_cases.tsv` 增两条路由样例——两个 playbook 在基线已各有一条用例，两行不构成新覆盖，只记录用户原话怎么落到这两个入口。
 
 ## 曾考虑的替代方案
 
@@ -43,4 +45,6 @@ Status: implemented
 
 2026-10-26 实测：`python3 docs/mozi/scripts/check.py` 全部通过；`python3 -m unittest discover -s tests` 通过。
 
-反向验证（逐个实测，恢复后全绿）：删掉 `RELAY.md` 的「6 缺口」行、删掉 `handoff.md` 指向 `RELAY.md` 的那句、只把块名写进散文而不写模板行、把交出方五步删成四步、整份 `RELAY.md` 连同指针一起删、把 `/.mozi/` 加回 `.gitignore`——各自让对应用例变红。其中「加回 `.gitignore`」只让仓库级用例变红，夹具用例自己造临时目录，见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)的「验证」。
+反向验证（逐个实测，恢复后全绿）：删掉「6 缺口」模板行、把块名改成「4 依赖」、只把块名写进散文、**删掉模板 1–5 而保留内联五行**、把交出方五步删成四步、把三步小节的过界提到前面、把五步小节改回「先过界后写包」、去掉五行的围栏、整份 `RELAY.md` 连同指针一起删、把 `/.mozi/` 加回 `.gitignore`——各自让对应用例变红。其中「加回 `.gitignore`」只让仓库级用例变红，夹具用例自己造临时目录，见[把 `.mozi/` 过程产物纳入版本库](./2026-10-26-process-artifacts-committed.md)的「验证」。
+
+两条过界命令实跑：接收方重置到基线后 `git fetch range.bundle main:refs/heads/relay` + `switch`，`git log --oneline -1 -- .mozi/handoff` 输出包提交；新机器 `git clone full.bundle` + `switch -c work` 同样可见。基线取切片提交时 `fetch` 复现 `Repository lacks these prerequisite commits`。

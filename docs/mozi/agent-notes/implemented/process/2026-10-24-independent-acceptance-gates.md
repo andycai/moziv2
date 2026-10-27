@@ -5,6 +5,7 @@ Status: implemented
 > 取代：[开发任务采用先红、复验与独立审查闭环](./2026-10-21-development-closure.md) — 部分取代：独立审查从「父级自己执行一次 review」改为「父级派发两个非作者 agent 分别做验收 B 与审查 C，再由只读脚本判证据一致性 D」；先红、同命令复验、P0/P1 必修与 `skip` 显式降级仍然有效
 > 取代：[让独立切片走并行实现，而不是在一条队列里排队](./2026-10-23-parallel-slice-dispatch.md) — 部分取代：并行切片的验收与 `worktree.py remove --verified` 从父级自述改为派发加证据门禁；两道准入、worktree 隔离、串行 `merge --no-ff` 与 report 默认不落盘仍然有效
 > 被取代：[删掉专装判据的 acceptance 目录](./2026-10-26-drop-acceptance-dir.md) — 部分取代：「判据载体必须另建仓库侧目录」被取消，载体回到任务简报或 Agent Note；四段合同、分级、receipt 字段与预算仍然有效
+> 被取代：[判据并入任务简报，不另存文件](./2026-10-26-criteria-live-in-the-brief.md) — 部分取代：判据不再允许独立文件（含 `criteria.md`）；载体是 `brief.md` 的 `## 判据` 一节或 Agent Note，四段合同与分级不变
 
 ## 问题
 
