@@ -268,24 +268,43 @@ def cross_skill_playbook_problems(root: Path) -> list[str]:
 
 HANDOFF_BOOK = "skills/mozi/mozi-mode/playbooks/handoff.md"
 PICKUP_BOOK = "skills/mozi/mozi-mode/playbooks/session-pickup.md"
+# 已经被并回 handoff 的那份独立转场规程：它出现就是回退，不是新增
+RESURRECTED_RELAY_DOC = "skills/mozi/mozi-mode/RELAY.md"
 # 换了执行者才需要、而且没法从别处读出来的 git 事实。其余内容（包该写什么、接收方怎么复述）
 # 归 handoff 第 1–7 条与 session-pickup 第 1–4 步，不在这里重复钉一遍。
-CROSS_EXECUTOR_FACTS = ("父提交", "交接 SHA", "git bundle create", "handoff/<主题>", ".mozi/handoff/", "缺口")
+# 最后一项要带占位符：只写「复验命令」四个字会被 session-pickup 里同名短语满足，
+# 实测删掉 handoff 文件头那条仍全绿。
+CROSS_EXECUTOR_FACTS = ("父提交", "交接 SHA", "git bundle create", "handoff/<主题>", ".mozi/handoff/", "缺口", "复验命令 <命令>")
 PICKUP_FACTS = ("基线", "交接 SHA")
 
 
 def handoff_cross_executor_problems(root: Path) -> list[str]:
-    """交接 playbook 必须留下跨执行者的六条 git 事实。
+    """交接 playbook 必须留下跨执行者的 git 事实，且转场规程不得另立文件。
 
-    它们只有真正搬过一次仓库的人知道：基线取切片提交的父提交、包提交必须在过界之前、
-    bundle 的正向端要用分支名、别用 `mozi-` 前缀、包落 `.mozi/handoff/`、跑不了的验证写
-    进「缺口」。写成散文后删掉一句不会有人当场失败，下一个换机器的人只能重新踩一遍。
+    只钉一件事：这组字面量还在。它们分别是基线取切片提交的父提交、包提交造出 `交接 SHA`、
+    bundle 要用分支名、推 `handoff/<主题>`、包落 `.mozi/handoff/`、文件头第三条是可跑的
+    `复验命令 <命令>`、跑不了的验证写进「缺口」。
+
+    不钉的（写清以免误以为有保护）：顺序、步数、「别用 `mozi-` 前缀」这句告警的措辞、
+    七块模板与交出方步骤的分节形态。它们写在正文里，读一遍就知道；钉措辞只会让改词的人
+    绕过（基线那份 RELAY.md 的 336 行护栏就是这么做废的，三轮判法修正后仍自述
+    「词表仍为闭集，换同义动作可绕」）。
+
+    另钉一件事：转场规程不得退回成独立的 `RELAY.md`。删掉它时护栏一并消失，于是把原文
+    整份放回树里没有任何用例变红；这条断言让复活也得先改测试。
     """
+    problems: list[str] = []
+    resurrected = root / RESURRECTED_RELAY_DOC
+    if resurrected.is_file():
+        problems.append(
+            f"{RESURRECTED_RELAY_DOC} 又出现了：转场规程归 {HANDOFF_BOOK} 与 {PICKUP_BOOK}，"
+            "另立一份只会再长出第二套按措辞维护的护栏"
+        )
     book = root / HANDOFF_BOOK
     if not book.is_file():
-        return []
+        return problems
     text = book.read_text(encoding="utf-8")
-    problems = [
+    problems += [
         f"{HANDOFF_BOOK} 缺「{fact}」：跨执行者转场的事实只剩散文，删掉不会有失败信号"
         for fact in CROSS_EXECUTOR_FACTS
         if fact not in text
@@ -1270,6 +1289,18 @@ class ReleaseSurfaceTest(unittest.TestCase):
         for fact in CROSS_EXECUTOR_FACTS:
             write(self.root / HANDOFF_BOOK, body + facts.replace(fact, "") + "\n")
             self.assert_reports(f"缺「{fact}」")
+
+    def test_resurrected_relay_doc_fails(self) -> None:
+        """把 RELAY.md 整份放回树里时，护栏随删除一起消失，没有任何用例会红。
+
+        实测过：复原 101 行原文后跑全套测试仍然全绿。这条断言让复活也得先改测试。
+        """
+        body = "# 交接\n\n" + "\n".join(CROSS_EXECUTOR_FACTS) + "\n"
+        write(self.root / HANDOFF_BOOK, body)
+        write(self.root / PICKUP_BOOK, "# 续作\n\n先核基线与交接 SHA。\n")
+        self.assertEqual(handoff_cross_executor_problems(self.root), [])
+        write(self.root / RESURRECTED_RELAY_DOC, "# 跨执行者转场\n\n七块。\n")
+        self.assert_reports("又出现了")
 
     def test_pickup_without_baseline_fails(self) -> None:
         """接收方不知道先核基线：带着别人的假设往下做，改错版本也看不出来。"""
