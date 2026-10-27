@@ -31,8 +31,9 @@ checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执
 manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
 目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`copy` 直接
 升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，
-重装必须显式 `--seeded=overwrite`。seeded 条目拷贝时还会剪掉上游专有片段（`<!-- seed:cut -->` 与
-`<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目。旧形态 `files`（或 v1 的
+重装必须显式 `--seeded=overwrite`。两类条目拷贝时都会剪掉上游专有片段（`<!-- seed:cut -->` 与
+`<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目——标记说的是「这段不发给
+目标」，与条目归谁所有无关；剪裁后的文本也是 `status` 的比对基准。旧形态 `files`（或 v1 的
 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。`directories` 是发布后目标上必须
 存在的目录（如 `.mozi/handoff`）：`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失报成
 漂移。目录内容归目标项目所有，发布器只保证存在，不比内容、不清理。
@@ -479,7 +480,7 @@ def build_stamp(
     head, dirty = source_head()
     managed: dict[str, str] = {}
     for rel in expand_all(manifest.managed):
-        digest = file_sha(ROOT / rel)
+        digest = published_sha(ROOT / rel)
         if digest:
             managed[rel.as_posix()] = digest
     seeded: dict[str, str] = {}
@@ -1026,6 +1027,37 @@ def report(
     return 0
 
 
+def published_text(source: Path) -> str:
+    """发布给目标的文本：`managed` 与 `seeded` 一样按 `seed:cut` 剪裁。
+
+    标记的意思就是「这段不发给目标」，与条目归谁所有无关。`docs/mozi/AGENTS.md` 是
+    managed（上游所有、随发布覆盖），但它的「自检」一节带着只在墨子仓库成立的维护命令；
+    不剪，目标项目就会拿到一份教它跑上游命令的文档，而上游删掉那些命令后也没人看得见。
+    """
+    return seed_text(source, source.name)
+
+
+def published_sha(source: Path) -> str | None:
+    """「应发布的文本」的指纹：戳与 `status` 都拿它比，才与磁盘上的真实字节对得上。"""
+    try:
+        return sha256(published_text(source).encode("utf-8"))
+    except OSError:
+        return None
+
+
+def published_state(source: Path, dest: Path) -> str:
+    """目标与「应发布的文本」比对：剪裁之后，源字节不再等于目标字节。"""
+    if not dest.exists():
+        return "missing"
+    if dest.is_symlink() or not dest.is_file():
+        return "foreign"
+    if dest.resolve() == source.resolve():
+        # 把墨子发布给墨子自己：目标就是源，剪裁会删掉源里的 seed:cut 块
+        return "same"
+    want = published_text(source)
+    return "same" if dest.read_text(encoding="utf-8", errors="ignore") == want else "differs"
+
+
 def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
     """managed 条目的三方比对：目标当前内容 / 戳里记的上游内容 / 当前源内容。
 
@@ -1036,8 +1068,10 @@ def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
         return "missing"
     if dest.is_symlink() or not dest.is_file():
         return "foreign"
+    if dest.resolve() == source.resolve():
+        return "same"  # 自发布：目标即源，不能按剪裁后的文本判「上游前进过」
     current = file_sha(dest) or ""
-    upstream = file_sha(source) or ""
+    upstream = published_sha(source) or ""
     if current == upstream:
         return "same"
     if recorded and current == recorded:
@@ -1299,6 +1333,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     # 于是「有 local-modified」这种断言恒真，漂移反而被假绿掩护。
     shown = [state for state, value in counts.items() if value]
     summary = "、".join(f"{state} {counts[state]}" for state in (shown or ["same"]))
+    # 新判定不进 counts（它不在状态机里），摘要行必须自己带上，否则会出现
+    # 「status: same 39」加退出 1 这种自相矛盾的输出
+    if payload["undeclared_target"]:
+        summary += f"、目标侧多余 {len(payload['undeclared_target'])}"
     print(f"status: {summary}")
     seeded = sum(1 for row in payload["knowledge"] if row["ownership"] == "seeded")
     if seeded:
@@ -1701,7 +1739,7 @@ def sync_knowledge(
             failed += 1
     for rel in managed_files:
         source, dest = ROOT / rel, project / rel
-        state = file_state(source, dest)
+        state = published_state(source, dest)
         if state == "same":
             skipped += 1
             continue
@@ -1714,7 +1752,10 @@ def sync_knowledge(
                 print(f"keep: {dest}（目标内容与当前发布不同，按 --managed=preserve-local 保留）")
                 kept_managed += 1
                 continue
-        ok = copy_entry(source, dest, dry_run, replacing=existing)
+        # 有 seed:cut 时只能写剪裁后的文本：直接 copy2 会把块一起发过去
+        wanted = published_text(source)
+        text = None if wanted == source.read_text(encoding="utf-8") else wanted
+        ok = copy_entry(source, dest, dry_run, text=text, replacing=existing)
         actioned += ok
         replaced += 1 if ok and existing else 0
         failed += 0 if ok else 1
