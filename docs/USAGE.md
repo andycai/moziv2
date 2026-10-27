@@ -866,7 +866,7 @@ $ python3 .../worktree.py remove --repo . --path <仓库>/.worktrees/feat-a --ve
 {"ok": true, "verb": "remove", "path": "…/feat-a", "branch": "mozi-feat-a", "branch_deleted": true}
 ```
 
-规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略（`ignored_by` 说明忽略来自 `repository` 还是 `container`：按 `git check-ignore -v` 报的来源文件判，不靠内容猜），不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件却未覆盖整个容器时工具拒绝而不是覆写。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`。
+规矩：`create` 要求主工作树干净、分支不存在、路径不存在；默认落在**树内容器** `<仓库>/.worktrees/<id>`，容器不存在就建（必须是普通目录：符号链接或同名文件一律拒绝），仓库没忽略它时由容器自己写 `.worktrees/.gitignore` 忽略（`ignored_by` 说明忽略来自 `repository` 还是 `container`：按 `git check-ignore -v` 报的来源文件判，不靠内容猜；`repository` 涵盖 `.gitignore`、`.git/info/exclude` 与全局排除文件），不替你改入库的 `.gitignore`；容器里已有你自己的忽略文件却没忽略这个切片（含 `!` 否定规则把切片或整棵树重新纳入）时工具拒绝而不是覆写。判定按**切片路径本身**而不是容器：Git 只看目录是否被忽略，目录被 `!` 重新纳入时内容全被忽略也照样报 `?? .worktrees/<id>/`。`--location outside` 才落在树外同级 `<仓库>.worktrees/<id>`。容器或树外目录的真实落点不在仓库内（符号链接）时拒绝。`audit` 只读列出所有切片 worktree 的 `clean`/`ignored`/`merged`/`managed`/`removable`；`removable` 只是机械条件，不是验收。`remove` 要求工作树干净、显式 `--verified`；含被忽略文件（构建产物、本地缓存）时先归档，再加 `--allow-ignored` 删除；`--delete-branch` 只删本工具建的 `mozi-<id>` 分支，且必须已合入当前 `HEAD`。收尾时对 `removable` 且已验收的逐片清理，最后 `git worktree prune`；切片刻度清完后 `.worktrees/.gitignore` 会留着，容器继续被忽略，主工作树不会变脏。
 
 ## 8 自检与 CI
 
