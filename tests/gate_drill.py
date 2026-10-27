@@ -10,15 +10,14 @@ python3 tests/gate_drill.py --json     # 只输出汇总 JSON
 ```
 
 覆盖：C0 初次通过 → C1 修复后重跑 A/B/C → 旧 receipt 在新候选上被拒 →
-C2 仍阻塞时停止并报告 → 格式错误重派一次（第二次超预算被拒）→ 环境阻塞按豁免交付 →
-无槽位串行派发（同一 worktree 被拒）→ 能力降级（minimal + 豁免）。脚本只报自己看得到
-的事实：是否真的派生了 subagent 由父级回复记录，汇总里一律写 `parent-reported`。
+C2 仍阻塞时停止并报告 → 格式错误被拒后补正 → 能力降级（minimal）→ 无槽位串行派发
+（同一 worktree 被拒）→ 判据被改写。脚本只报自己看得到的事实：是否真的派生了
+subagent 由父级回复记录，汇总里一律写 `parent-reported`。
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -73,10 +72,6 @@ class Drill:
         git(self.repo, "commit", "-qm", message)
         return git(self.repo, "rev-parse", "HEAD")
 
-    def judgement(self) -> dict[str, str]:
-        path = self.repo / "docs/judgement.md"
-        return {"path": "docs/judgement.md", "hash": hashlib.sha256(path.read_bytes()).hexdigest()}
-
     def result(self, cid: str, outcome: str = "PASS", exit_code: int | None = 0) -> dict[str, Any]:
         return {
             "id": cid,
@@ -93,7 +88,6 @@ class Drill:
             "actor": actor,
             "base": self.base,
             "candidate": candidate or self.candidate,
-            "judgement": self.judgement(),
             "method": "自测 / 独立运行",
             "environment": "python3.11，临时仓库",
             "results": [self.result("c1"), self.result("c2")],
@@ -102,14 +96,13 @@ class Drill:
 
     def receipt(self, **overrides: Any) -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "schema": 1,
+            "schema": 2,
             "task": "drill",
             "parent_session": "sess-parent",
             "grade": "full",
             "grade_reason": "行为变更，走完整门禁",
             "downgrade_by": None,
-            "exemption": None,
-            "judgement": self.judgement(),
+            "judgement": "docs/judgement.md",
             "base": {"sha": self.base},
             "candidate": {"sha": self.candidate, "scope": ["src"]},
             "criteria": [{"id": "c1", "text": "行为正确"}, {"id": "c2", "text": "边界安全"}],
@@ -128,7 +121,6 @@ class Drill:
                 "C": {"run_id": "run-c-1", "worktree": "/tmp/drill/c", "dispatched_at": "2026-10-24T10:05:00+08:00"},
             },
             "findings": [],
-            "budget": {"fix_rounds": 0, "redispatch": {"B": 0, "C": 0}, "env_retries": 0},
         }
         payload.update(overrides)
         return payload
@@ -171,49 +163,41 @@ def main(argv: list[str] | None = None) -> int:
     c1 = drill.commit("fix: boundary", "src/app.py", "VALUE = 2\nGUARD = True\n")
     drill.candidate = c1
     drill.run("C1 候选变化拒绝旧证据", drill.receipt(candidate={"sha": candidate_c0, "scope": ["src"]}), "!stale-candidate")
-    drill.run("C1 重跑 A/B/C 后通过", drill.receipt(budget={"fix_rounds": 1, "redispatch": {"B": 0, "C": 0}, "env_retries": 0}), "PASS")
+    drill.run("C1 重跑 A/B/C 后通过", drill.receipt(), "PASS")
 
-    # C2：仍阻塞则停止自动修复，报告恢复点；第三个修复轮由门禁拒绝。
+    # C2：仍阻塞则停止自动修复，报告恢复点。
     c2 = drill.commit("fix: still blocked", "src/app.py", "VALUE = 2\nGUARD = False\n")
     drill.candidate = c2
-    blocked = drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 0, "C": 0}, "env_retries": 0})
+    blocked = drill.receipt()
     blocked["records"]["B"]["results"] = [drill.result("c1"), drill.result("c2", "FAIL", 1)]
     drill.run("C2 仍有阻塞项", blocked, "!criterion-failed")
-    drill.run(
-        "超过 C2 预算",
-        drill.receipt(budget={"fix_rounds": 3, "redispatch": {"B": 0, "C": 0}, "env_retries": 0}),
-        "!budget-exceeded",
-    )
 
-    # 格式错误重派一次：先看到那次被拒的坏 receipt，再由重派后的正确 receipt 通过；第二次重派超预算。
-    malformed = drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 0, "C": 0}, "env_retries": 0})
+    # 格式错误：先看到那次被拒的坏 receipt，补正后通过。
+    malformed = drill.receipt()
     del malformed["records"]["C"]["coverage"]
     drill.run("格式错误被拒", malformed, "!missing-field")
-    redispatch_once = drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 1, "C": 0}, "env_retries": 0})
-    drill.run("格式错误重派一次", redispatch_once, "PASS")
-    drill.run(
-        "同一角色再次重派",
-        drill.receipt(budget={"fix_rounds": 2, "redispatch": {"B": 2, "C": 0}, "env_retries": 0}),
-        "!budget-exceeded",
-    )
+    drill.run("补正后通过", drill.receipt(), "PASS")
 
-    # 环境阻塞与能力降级：都按豁免交付，不打印完整 PASS。
+    # 能力降级：环境不可用时按 minimal 交付，grade 如实写在结果里。
     blocked_env = drill.receipt(
         grade="minimal",
         grade_reason="环境不可用，用户接受只做自测",
         downgrade_by="user",
-        exemption={"authorized_by": "user", "reason": "环境不可用", "gaps": ["c2 未能实跑"]},
-        budget={"fix_rounds": 2, "redispatch": {"B": 1, "C": 0}, "env_retries": 1},
     )
     blocked_env["records"] = {"A": blocked_env["records"]["A"]}
     blocked_env["records"]["A"]["results"] = [drill.result("c1"), drill.result("c2", "BLOCKED", None)]
     blocked_env["dispatch"] = {}
-    drill.run("环境阻塞按豁免交付", blocked_env, "已按豁免交付")
+    drill.run("环境阻塞按 minimal 交付", blocked_env, "PASS")
 
     # 无槽位：B/C 串行派发可以，但两段共用同一 worktree 会被门禁拒绝。
     serial = drill.receipt()
     serial["dispatch"]["C"]["worktree"] = serial["dispatch"]["B"]["worktree"]
     drill.run("无槽位共用 worktree", serial, "!dispatch-conflict")
+
+    # 判据放宽：载体在同一候选里换了说法就不能被旧证据授权。
+    relaxed = drill.receipt()
+    relaxed["criteria"] = [{"id": "c1", "text": "放宽后的判据"}, {"id": "c2", "text": "边界安全"}]
+    drill.run("判据被改写", relaxed, "!bad-criteria")
 
     failures = [entry for entry in drill.log if not entry["ok"]]
     summary = {

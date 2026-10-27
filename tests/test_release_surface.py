@@ -282,6 +282,7 @@ def budget_statement_problems(root: Path) -> list[str]:
         (f"{PLAYBOOK_MAX_LINES} 行", "PLAYBOOK_MAX_LINES"),
         (f"{DESCRIPTION_MAX_CHARS} 字", "DESCRIPTION_MAX_CHARS"),
         (f"{ROOT_DOC_MAX_LINES} 行", "ROOT_DOC_MAX_LINES"),
+        (f"`GATES.md` ≤{GATES_LINE_BUDGET} 行", "GATES_LINE_BUDGET"),
     )
     return [
         f"{BUDGET_DOC} 缺「{literal}」或与常量 {constant} 不一致：技能随 link 发布，目标项目看不到仓库侧测试"
@@ -650,35 +651,18 @@ def release_surface_problems(root: Path) -> list[str]:
 
 GATES_DOC = "skills/mozi/mozi-mode/GATES.md"
 GATE_SCRIPT = "skills/mozi/mozi-mode/scripts/gate.py"
-# 交付合同的最小骨架：四段角色、分级、receipt 绑定字段、预算、门禁出口与独立性措辞。
-# 少一样，读者就会退回「作者自测 + 口头 review」或把声明读成已核实的独立执行。
-GATES_GATES = (
-    "A",
-    "B",
-    "C",
-    "D",
-    "grade",
-    "grade_reason",
-    "downgrade_by",
-    "exemption",
-    "judgement",
-    "candidate",
-    "scope",
-    "dispatch",
-    "run_id",
-    "worktree",
-    "dispatched_at",
-    "fix_rounds",
-    "redispatch",
-    "env_retries",
-    "已按豁免交付",
+# 交付规程只写「什么时候需要什么」。字段表与原因码归 `gate.py schema`：
+# 抄一份进文档就是第二份事实源，2026-10 那轮长到 117 行 / 16KB 全是这么来的。
+GATES_SECTIONS = ("## 四段", "## 分级", "## 判据", "## 门禁")
+GATES_MUST_SAY = (
+    "gate.py schema",
     "声明级",
-    "TIMEBOX",
-    "gate.py",
-    "changed-during-check",
+    "无持久载体，未过 D",
 )
-# 四段必须真的分布在不同小节，而不是挤在一句话里：角色、分级、预算、门禁命令各自可判定
-GATES_SECTIONS = ("## 四段合同", "## 分级与豁免", "## receipt 形态", "## 候选与失效", "## 预算与停止", "## 门禁命令与退出码", "## 交付报告与落盘")
+# 原因码出现在文档里是引用、不是清单：超过这个数就说明有人在文档里维护一份副本。
+GATES_REASON_HITS = 3
+# 交付规程的行数预算：只准变短，想加内容先删旧内容或搬进 `gate.py schema`。
+GATES_LINE_BUDGET = 45
 # 交付类入口必须引用同一份合同，不各写一套：playbook 40 行预算会逼出重复或漏写
 GATES_REFERENCES = (
     "skills/mozi/mozi-mode/playbooks/feature.md",
@@ -693,15 +677,15 @@ GATES_REFERENCES = (
 GATES_LINK = re.compile(r"\]\((?:(\.\./mozi-mode/)|\.\./|\./)?GATES\.md\)")
 
 
-def gate_reasons(root: Path) -> list[str] | None:
-    """从 `gate.py` 读拒绝原因闭集：文档与实现靠同一份取值核对，不靠人抄。"""
+def gate_reasons(root: Path) -> list[str]:
+    """从 `gate.py` 读拒绝原因闭集：判「文档有没有在维护一份副本」，不判逐项对齐。"""
     script = root / GATE_SCRIPT
     if not script.is_file():
-        return None
+        return []
     try:
         tree = ast.parse(script.read_text(encoding="utf-8"))
     except SyntaxError:
-        return None
+        return []
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "REASONS" for target in node.targets
@@ -709,38 +693,21 @@ def gate_reasons(root: Path) -> list[str] | None:
             try:
                 value = ast.literal_eval(node.value)
             except ValueError:
-                return None
+                return []
             if isinstance(value, tuple) and all(isinstance(item, str) for item in value):
                 return list(value)
-    return None
-
-
-def gate_constant(root: Path, name: str) -> Any:
-    """从 gate.py 读一个顶层常量：文档里的数值必须与实现同源，不能各抄一份。"""
-    script = root / GATE_SCRIPT
-    if not script.is_file():
-        return None
-    try:
-        tree = ast.parse(script.read_text(encoding="utf-8"))
-    except SyntaxError:
-        return None
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and any(
-            isinstance(target, ast.Name) and target.id == name for target in node.targets
-        ):
-            try:
-                return ast.literal_eval(node.value)
-            except ValueError:
-                return None
-    return None
+    return []
 
 
 def gates_doc_problems(root: Path) -> list[str]:
-    """交付规程存在时，它必须自足、被入口链接，且与门禁实现逐项一致。
+    """交付规程必须自足、被入口链接、有行数上限，且不在文档里维护字段与原因码的副本。
 
     交付合同是新增的一层：写进四份 playbook 会撞 40 行预算，写进 SKILL 会撞 150 行，
     所以集中在一份按需规程里。代价是没人链接它就是孤儿、脚本丢了规程就全是空话。
-    只查关键词会让一份小抄通过，所以拒绝原因按 `gate.py` 的 `REASONS` 逐项核对。
+
+    旧版这里逐项核对 31 个拒绝原因码与证据阈值，结果是「文档必须包含这些字符串」——
+    只允许变长，一年长到 117 行。现在反过来：字段表归 `gate.py schema`，文档超预算就红，
+    原因码抄多了也红（那是第二份事实源）。
     """
     doc = root / GATES_DOC
     skill = root / WORKFLOW_SKILL
@@ -751,34 +718,25 @@ def gates_doc_problems(root: Path) -> list[str]:
         return []
     text = doc.read_text(encoding="utf-8")
     problems = [
-        f"{GATES_DOC} 缺「{item}」：交付合同必须自带角色、分级、绑定字段、预算与门禁出口"
-        for item in (*GATES_GATES, *GATES_SECTIONS)
+        f"{GATES_DOC} 缺「{item}」：四段、分级、判据载体与门禁出口各自可判定"
+        for item in (*GATES_SECTIONS, *GATES_MUST_SAY)
         if item not in text
     ]
     for literal, meaning in (("`0`", "退出码 0"), ("`1`", "退出码 1"), ("`2`", "退出码 2")):
         if literal not in text:
             problems.append(f"{GATES_DOC} 缺{meaning} 的说明：消费方读不到失败信号")
-    reasons = gate_reasons(root)
-    if reasons is None:
-        # 读不到就必须说出来：静默跳过会让「文档与实现一致」这条守卫悄悄失效。
-        problems.append(f"{GATE_SCRIPT} 里读不到顶层 REASONS 元组：无法核对交付规程的拒绝原因清单")
-    else:
-        problems += [
-            f"{GATES_DOC} 的拒绝原因清单缺 {reason}：与 gate.py 的 REASONS 不一致"
-            for reason in reasons
-            if reason not in text
-        ]
-    threshold = gate_constant(root, "MIN_EVIDENCE_CHARS")
-    if isinstance(threshold, int):
-        if f"至少 {threshold} 个字符" not in text:
-            problems.append(
-                f"{GATES_DOC} 没写证据阈值「至少 {threshold} 个字符」：与 gate.py 的 "
-                "MIN_EVIDENCE_CHARS 不一致（阈值改了文档没跟上，读者会照旧数值写 receipt）"
-            )
-    elif (root / GATE_SCRIPT).is_file():
-        problems.append(f"{GATE_SCRIPT} 里读不到 MIN_EVIDENCE_CHARS：无法核对证据阈值")
-    if "expect" not in text:
-        problems.append(f"{GATES_DOC} 缺 expect 字段说明：否定式检查无法表达，作者只能被迫写 false")
+    lines = len(text.splitlines())
+    if lines > GATES_LINE_BUDGET:
+        problems.append(
+            f"{GATES_DOC} 有 {lines} 行，超过 {GATES_LINE_BUDGET} 行预算："
+            "字段表搬进 `gate.py schema`，只留「什么时候需要什么」"
+        )
+    copied = [reason for reason in gate_reasons(root) if reason in text]
+    if len(copied) > GATES_REASON_HITS:
+        problems.append(
+            f"{GATES_DOC} 抄了 {len(copied)} 个拒绝原因码（上限 {GATES_REASON_HITS}）："
+            "清单归 `gate.py schema`，文档只该指向它"
+        )
     if not (root / GATE_SCRIPT).is_file():
         problems.append(f"{GATE_SCRIPT} 不存在：规程里的门禁命令跑不起来")
     if skill.is_file() and not GATES_LINK.search(skill.read_text(encoding="utf-8")):
@@ -1216,8 +1174,8 @@ def ignores_process_dir(line: str) -> bool:
     return entry == ".mozi" or entry.startswith(".mozi/")
 
 
-# 载体三分支与 D 的省略规则：这几句是交付合同的一部分，回退它们不该静默通过
-GATES_D_CARRIER = ("无持久载体，未过 D", "judgement.path", "已实现，未过 D", "不接受第 ③ 类")
+# 判据载体与 D 的省略规则：这几句是交付合同的一部分，回退它们不该静默通过
+GATES_D_CARRIER = ("无持久载体，未过 D", "brief.md", "已实现，未过 D", "不接受这条路径")
 # 收窄的高风险枚举：`full` 行的情形被抄成一个子集就会漏项（安全/协议/…「五类」）
 GATES_NARROWING = re.compile(r"(?:安全|协议|数据|持久化|并发)[^。\n]{0,20}(?:这)?五类")
 PROCESS_ENTRY_LANDING = (".mozi/handoff/", ".mozi/artifacts/<主题>/")
@@ -1439,22 +1397,22 @@ def tracked_forbidden_artifacts(root: Path) -> list[str]:
 
 
 GATE_MINIMAL = (
-    "MIN_EVIDENCE_CHARS = 12\n"
     "REASONS = (\n"
     "    \"bad-criteria\",\n"
+    "    \"bad-grade\",\n"
+    "    \"bad-record\",\n"
+    "    \"bad-scope\",\n"
     "    \"changed-during-check\",\n"
     ")\n"
 )
 
 GATES_OK = (
-    "# 交付证据门禁\n\n## 四段合同\n\nA B C D。\n\n## 分级与豁免\n\n"
-    "`grade`、`grade_reason`、`downgrade_by`、`exemption`；`grade != full` 写「已按豁免交付」。\n\n"
-    "## receipt 形态\n\n`judgement` `candidate` `scope` `dispatch` `run_id` `worktree` `dispatched_at`；"
-    "`expect`，证据至少 12 个字符。\n\n"
-    "## 候选与失效\n\n`bad-criteria`、`changed-during-check`。\n\n## 预算与停止\n\n"
-    "`fix_rounds` `redispatch` `env_retries`；派发带 `TIMEBOX`。\n\n"
-    "## 门禁命令与退出码\n\n`gate.py`；退出码 `0` 通过、`1` 拒绝、`2` 用法错误。\n\n"
-    "## 交付报告与落盘\n\n独立性标「声明级」，不得写成已核实。\n"
+    "# 交付证据门禁\n\n"
+    "字段与原因码归 `gate.py schema`。\n\n"
+    "## 四段\n\nA → 冻结候选 → B → C → D。\n\n"
+    "## 分级\n\n分级表是唯一权威；`downgrade_by` 写授权人。\n\n"
+    "## 判据\n\n`judgement` 指向 brief；没有载体时记 `skip: 无持久载体，未过 D`。\n\n"
+    "## 门禁\n\n`gate.py` 退出码 `0` 通过、`1` 拒绝、`2` 用法错误；独立性固定为「声明级」。\n"
 )
 
 def write(path: Path, text: str) -> None:
@@ -1807,14 +1765,16 @@ class ReleaseSurfaceTest(unittest.TestCase):
         """阈值改了而文档没跟上：发布给目标项目的数值就是错的。"""
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤41 行、根目录规程 ≤200 行、`description` ≤200 字。\n",
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤41 行、根目录规程 ≤200 行、"
+            "`GATES.md` ≤45 行、`description` ≤200 字。\n",
         )
         self.assert_reports("缺「40 行」或与常量 PLAYBOOK_MAX_LINES 不一致")
 
     def test_budget_statement_present_passes(self) -> None:
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行、`description` ≤200 字。\n",
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行、"
+            "`GATES.md` ≤45 行、`description` ≤200 字。\n",
         )
         self.assertEqual(budget_statement_problems(self.root), [])
 
@@ -2052,15 +2012,13 @@ class ReleaseSurfaceTest(unittest.TestCase):
         )
         self.assertIn("仍写「慎重」", "\n".join(parallel_doc_problems(self.root)))
 
-    def test_gates_doc_missing_budget_fields_fails(self) -> None:
-        """规程里漏掉预算或独立性措辞：读者会把「部分重试」与声明级独立性当成完整证据。"""
-        trimmed = GATES_OK.replace("env_retries", "").replace("声明级", "")
+    def test_gates_doc_missing_independence_wording_fails(self) -> None:
+        """漏掉「声明级」：读者会把字段一致读成已核实的独立执行。"""
+        trimmed = GATES_OK.replace("声明级", "")
         write(self.root / GATES_DOC, trimmed)
         write(self.root / GATE_SCRIPT, "# stub\n")
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
-        problems = "\n".join(gates_doc_problems(self.root))
-        self.assertIn(f"{GATES_DOC} 缺「env_retries」", problems)
-        self.assertIn(f"{GATES_DOC} 缺「声明级」", problems)
+        self.assertIn(f"{GATES_DOC} 缺「声明级」", "\n".join(gates_doc_problems(self.root)))
 
     def test_gates_doc_orphan_fails(self) -> None:
         """规程没人链接：文件在、入口没有，四段合同永远不会被读到。"""
@@ -2086,27 +2044,28 @@ class ReleaseSurfaceTest(unittest.TestCase):
             "\n".join(gates_doc_problems(self.root)),
         )
 
-    def test_gates_keyword_cheatsheet_fails(self) -> None:
-        """关键词小抄：骨架词全在，但拒绝原因与 gate.py 不一致，必须失败。"""
-        cheat = GATES_OK.replace("`changed-during-check`。", "原因若干。")
-        write(self.root / GATES_DOC, cheat)
+    def test_gates_doc_over_line_budget_fails(self) -> None:
+        """预算只管变短：想加内容就先删旧内容，或搬进 `gate.py schema`。"""
+        bloated = GATES_OK + "\n".join(f"第 {i} 行" for i in range(GATES_LINE_BUDGET))
+        write(self.root / GATES_DOC, bloated)
         write(self.root / GATE_SCRIPT, GATE_MINIMAL)
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
-        self.assertIn(
-            f"{GATES_DOC} 的拒绝原因清单缺 changed-during-check",
-            "\n".join(gates_doc_problems(self.root)),
-        )
+        self.assertIn(f"超过 {GATES_LINE_BUDGET} 行预算", "\n".join(gates_doc_problems(self.root)))
 
-    def test_gates_doc_threshold_must_match_the_constant(self) -> None:
-        """阈值改了而文档没跟上：读者照旧数值写 receipt，门禁却按新值拒绝。"""
-        stale = GATES_OK.replace("至少 12 个字符", "至少 8 个字符")
-        write(self.root / GATES_DOC, stale)
+    def test_gates_doc_copying_the_reason_list_fails(self) -> None:
+        """把原因码抄进文档：第二份事实源，改一处漏一处。"""
+        copied = GATES_OK.replace("字段与原因码归 `gate.py schema`。", "原因码：`bad-criteria` `bad-grade` `bad-record` `bad-scope`。")
+        write(self.root / GATES_DOC, copied)
         write(self.root / GATE_SCRIPT, GATE_MINIMAL)
         write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
-        self.assertIn(
-            "没写证据阈值「至少 12 个字符」",
-            "\n".join(gates_doc_problems(self.root)),
-        )
+        self.assertIn("抄了 4 个拒绝原因码", "\n".join(gates_doc_problems(self.root)))
+
+    def test_gates_doc_without_the_schema_pointer_fails(self) -> None:
+        """字段表搬走后文档不指向 `gate.py schema`：读者拿不到字段与原因码。"""
+        write(self.root / GATES_DOC, GATES_OK.replace("`gate.py schema`", ""))
+        write(self.root / GATE_SCRIPT, GATE_MINIMAL)
+        write(self.root / WORKFLOW_SKILL, SKILL_OK + "\n见 [GATES](./GATES.md)。\n")
+        self.assertIn("缺「gate.py schema」", "\n".join(gates_doc_problems(self.root)))
 
     def test_gates_doc_linked_with_contract_passes(self) -> None:
         write(self.root / GATES_DOC, GATES_OK)

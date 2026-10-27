@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""交付证据门禁：只读判 receipt 的字段、候选一致性、处置与预算。
+"""交付证据门禁：只读判 receipt 的字段、候选一致性、角色分离与 finding 处置。
 
-契约（verb、参数、字段、退出码、JSON 字段、拒绝原因闭集）写在 Agent Note
-`2026-10-24-independent-acceptance-gates` 的「辅助命令契约」一节与技能内 `GATES.md`；
-本文件只填实现，不改契约。
+本文件是 receipt 形态的唯一事实源：`gate.py schema` 打印字段模板、取值闭集与拒绝原因。
+`GATES.md` 只写「什么时候需要哪一段」，不抄字段表——两份事实源必然漂移。
 
 它不派生 agent、不改源码、不合并、不清理现场，也不执行 receipt 里的任何命令字符串：
 receipt 只被当作数据读，Git 调用一律用参数数组与固定 verb。
 独立性只有声明级证据——门禁只判 B/C 的派发记录彼此一致，不证明记录未伪造。
 
-判据载体必须列出与 receipt 一致的条目（`- <id>：<text>`，也接受 `1.` 编号与缩进续行），并且哈希取自
-**候选提交**里的那份内容，不是工作区：工作区放宽判据而证据未变，同样要失败。
+判据只有一份载体（任务简报的判据小节）。门禁把 receipt 的 `criteria` 与**候选提交**里的
+那份内容逐条比对：改写、放宽或删项即新判据，旧证据不再授权新版本。不再另存判据哈希——
+候选 SHA 加逐条文本比对已经绑定版本，多一层哈希只是同一件事的第二个事实源。
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import posixpath
@@ -27,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 1
+SCHEMA = 2
 
 # 分级决定需要哪几段记录；分级之外的取值一律拒绝，不给「漏写 grade」的默许空间。
 GRADES: dict[str, tuple[str, ...]] = {
@@ -43,14 +42,7 @@ SEVERITIES = ("P0", "P1", "P2", "P3")
 DISPOSITIONS = ("改", "讨论", "仅记录", "舍弃")
 BLOCKING = ("P0", "P1")
 
-# 预算写死在合同里：初始 C0 后最多两个自动修复轮；每个验证角色最多重派一次；
-# 同一环境失败最多重试一次。换 agent、换阶段或换 SHA 都不重置。
-MAX_FIX_ROUNDS = 2
-MAX_REDISPATCH = 1
-MAX_ENV_RETRIES = 1
-
 SHA = re.compile(r"^[0-9a-f]{40}$")
-HASH = re.compile(r"^[0-9a-f]{64}$")
 TEXT = re.compile(r"\S")
 # 判据载体的条目：`- c1：行为正确`、`* c1: 行为正确` 或 `1. c1：行为正确`；
 # 缩进行并入上一条。只有 `## 判据`/`## 验收判据`/`## 完成判据` 小节存在时只读那一节。
@@ -60,7 +52,7 @@ DOC_SECTION = re.compile(r"^##\s+(判据|验收判据|完成判据|验收标准)
 DOC_ID = re.compile(r"^[cC]-?\d+$")
 DOC_META = {"日期", "状态", "作者", "来源", "范围", "目标", "背景", "备注"}
 # 只有结果字面量或过短的「证据」不算证据。阈值与拒绝集合写在这里，
-# GATES.md 用同一组数值说明；发布面测试核对两边，改一处不改另一处会失败。
+# `gate.py schema` 与 GATES.md 都引用这一份，不各抄一个数。
 HOLLOW_EVIDENCE = {
     "PASS", "FAIL", "BLOCKED", "OK", "TRUE", "FALSE", "通过", "已通过", "测试通过",
     "abcd", "abc", "x", "xx", "没复现", "未复现", "见上", "如题", "同上",
@@ -69,23 +61,22 @@ MIN_EVIDENCE_CHARS = 12
 # 结果项可以声明「这条命令正常时应以什么状态结束」：否定式检查靠它表达。
 EXPECTS = ("success", "failure")
 
-REQUIRED = (
-    "schema",
-    "task",
-    "parent_session",
-    "grade",
-    "grade_reason",
-    "downgrade_by",
-    "judgement",
-    "base",
-    "candidate",
-    "criteria",
-    "records",
-    "findings",
-    "budget",
+# receipt 形态：键名只写在这里，`schema` 动词与发布面测试都从这份取值出发。
+RECEIPT_KEYS = (
+    "schema", "task", "parent_session", "grade", "grade_reason", "downgrade_by",
+    "judgement", "base", "candidate", "criteria", "records", "sources", "dispatch", "findings",
 )
+RECORD_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "results", "gaps")
+REVIEW_KEYS = ("stage", "actor", "base", "candidate", "method", "environment", "coverage", "gaps", "residual_risk")
+RESULT_KEYS = ("id", "result", "method", "command", "exit_code", "evidence")
+DISPATCH_KEYS = ("run_id", "worktree", "dispatched_at")
+FINDING_KEYS = ("id", "location", "cause", "impact", "severity", "suggestion", "disposition", "resolved")
+REPRODUCTION_KEYS = ("method", "command", "exit_code", "evidence", "reproduced")
 
-# 拒绝原因闭集：测试逐条钉住取值，改代码先改契约。
+# `sources` 是可选的（单切片交付没有分片证据），其余顶层字段必填。
+REQUIRED = tuple(key for key in RECEIPT_KEYS if key != "sources")
+
+# 拒绝原因闭集：`schema` 动词原样输出，测试核对两者一致。
 REASONS = (
     "bad-argument",
     "not-a-git-repository",
@@ -94,11 +85,7 @@ REASONS = (
     "schema-unsupported",
     "missing-field",
     "bad-grade",
-    "bad-exemption",
-    "missing-exemption",
     "bad-criteria",
-    "criteria-hash-mismatch",
-    "dirty-criteria",
     "bad-base",
     "bad-candidate",
     "bad-source",
@@ -116,7 +103,6 @@ REASONS = (
     "dispatch-conflict",
     "finding-undisposed",
     "finding-blocking",
-    "budget-exceeded",
     "changed-during-check",
 )
 
@@ -157,13 +143,6 @@ def git_bytes(repo: Path, *args: str) -> tuple[bool, bytes, str]:
     return result.returncode == 0, result.stdout, result.stderr.decode("utf-8", "replace").strip()
 
 
-def git(repo: Path, *args: str) -> str:
-    ok, out, err = git_try(repo, *args)
-    if not ok:
-        raise Refused("not-a-git-repository", f"git {' '.join(args)} 失败：{err or out}")
-    return out
-
-
 def repo_root(path: Path) -> Path:
     """用 Git 实际能力判断仓库，不只看 `.git` 目录是否存在。"""
     if not path.exists():
@@ -179,13 +158,6 @@ def head_sha(repo: Path) -> str:
     if not ok or not out:
         raise Refused("no-head", "仓库还没有任何提交，没有可交付的候选")
     return out
-
-
-def read_bytes(repo: Path, relative: str, where: str, reason: str) -> bytes:
-    try:
-        return (repo / relative).read_bytes()
-    except OSError as exc:
-        raise Refused(reason, f"{where} 无法读取 {relative}：{exc.strerror or exc}") from exc
 
 
 def candidate_bytes(repo: Path, candidate: str, relative: str, where: str, reason: str) -> bytes:
@@ -251,10 +223,6 @@ def check_relative(repo: Path, raw: str, where: str, reason: str) -> str:
     return normalized
 
 
-def repo_path(repo: Path, raw: str, where: str, reason: str) -> Path:
-    return repo / check_relative(repo, raw, where, reason)
-
-
 def load_receipt(source: str) -> dict[str, Any]:
     try:
         text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
@@ -274,7 +242,8 @@ def load_receipt(source: str) -> dict[str, Any]:
 # ---- 校验 -----------------------------------------------------------------
 
 
-def validate_grading(receipt: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+def validate_grading(receipt: dict[str, Any]) -> str:
+    """分级 + 授权人：`full` 不写降级人，其余级别必须写清是谁授权的。"""
     grade = receipt["grade"]
     if not isinstance(grade, str):
         raise Refused("bad-grade", f"grade 必须是字符串，实际是 {type(grade).__name__}")
@@ -282,23 +251,13 @@ def validate_grading(receipt: dict[str, Any]) -> tuple[str, dict[str, Any] | Non
         raise Refused("bad-grade", f"grade 必须是 {'、'.join(GRADES)} 之一，实际 {grade!r}")
     text_field(receipt, "grade_reason", "receipt", "bad-grade")
     downgrade_by = receipt["downgrade_by"]
-    exemption = receipt.get("exemption")
     if grade == "full":
         if downgrade_by not in (None, ""):
             raise Refused("bad-grade", "grade=full 不接受 downgrade_by：没有降级就不写降级人")
-        if exemption is not None:
-            raise Refused("bad-exemption", "grade=full 不接受豁免字段：豁免只用于非完整门禁")
-        return grade, None
+        return grade
     if not isinstance(downgrade_by, str) or not TEXT.search(downgrade_by):
-        raise Refused("missing-exemption", "grade != full 必须写明降级授权人 downgrade_by")
-    if not isinstance(exemption, dict):
-        raise Refused("missing-exemption", "grade != full 必须带 exemption 字段")
-    authorized_by = text_field(exemption, "authorized_by", "exemption", "bad-exemption")
-    text_field(exemption, "reason", "exemption", "bad-exemption")
-    string_list(exemption.get("gaps"), "exemption.gaps", "bad-exemption", allow_empty=False)
-    if " ".join(authorized_by.split()) != " ".join(downgrade_by.split()):
-        raise Refused("bad-exemption", "exemption.authorized_by 与 downgrade_by 必须是同一个人")
-    return grade, exemption
+        raise Refused("bad-grade", "grade != full 必须写明降级授权人 downgrade_by")
+    return grade
 
 
 def doc_criteria(content: bytes, relative: str, declared: list[str]) -> dict[str, str]:
@@ -345,42 +304,20 @@ def doc_criteria(content: bytes, relative: str, declared: list[str]) -> dict[str
     return entries
 
 
-def validate_judgement(
-    repo: Path, receipt: dict[str, Any], candidate: str
-) -> tuple[dict[str, str], dict[str, str]]:
-    judgement = mapping_field(receipt, "judgement", "receipt")
-    relative = text_field(judgement, "path", "judgement", "bad-criteria")
-    expected = text_field(judgement, "hash", "judgement", "bad-criteria")
-    if not HASH.fullmatch(expected):
-        raise Refused("bad-criteria", "判据版本 hash 必须是 64 位小写十六进制（内容 SHA256）")
+def validate_judgement(repo: Path, receipt: dict[str, Any], candidate: str) -> tuple[str, dict[str, str]]:
+    """判据载体取候选提交里的那份内容；工作区改判据不影响判定，也不需要单独判脏。
+
+    版本绑定由两件事共同完成：载体内容来自候选 blob，且每一条文本与 receipt 逐字比对。
+    """
+    relative = text_field(receipt, "judgement", "receipt", "bad-criteria")
     normalized = check_relative(repo, relative, "判据载体", "bad-criteria")
     committed = candidate_bytes(repo, candidate, normalized, "判据载体", "bad-criteria")
-    actual = hashlib.sha256(committed).hexdigest()
-    if actual != expected:
-        raise Refused(
-            "criteria-hash-mismatch",
-            f"判据载体 {normalized} 的内容哈希与 receipt 不符"
-            f"（receipt {expected[:12]}…，候选 {actual[:12]}…）："
-            "判据被改写或放宽后，旧证据不得授权新判据",
-        )
     declared = [
         str(item.get("id"))
         for item in receipt.get("criteria", [])
         if isinstance(item, dict) and isinstance(item.get("id"), str)
     ]
-    return {"path": normalized, "hash": expected}, doc_criteria(committed, normalized, declared)
-
-
-def criteria_worktree_dirty(repo: Path, relative: str) -> bool:
-    """判据载体是否有未提交改动：交给 `git status` 判，不看工作区原始字节。
-
-    比字节会把 `text eol=crlf` 这类 checkout 过滤器造成的差异当成改判据，
-    让一个干净的工作区被 `dirty-criteria` 误杀。
-    """
-    ok, out, err = git_try(repo, "status", "--porcelain", "--", relative)
-    if not ok:
-        raise Refused("bad-receipt", f"无法读取判据载体状态：{err or out}")
-    return bool(out)
+    return normalized, doc_criteria(committed, normalized, declared)
 
 
 def resolve_commit(repo: Path, value: Any, where: str, reason: str) -> str:
@@ -490,146 +427,6 @@ def evidence_problem(evidence: str, command: str | None) -> str | None:
     return None
 
 
-WRAPPERS = {"env", "command", "nohup", "stdbuf", "time", "xargs", "sudo", "exec"}
-SHELLS = {"sh", "bash", "zsh", "dash"}
-INTERPRETER_EXEC = {"python", "python3", "perl", "ruby", "node"}
-# 裸常量命令：整条命令就是一个不涉及仓库内容、恒给同一结果的小程序。
-CONSTANT_HEADS = {"true", "false", ":", "/bin/true", "/usr/bin/true", "/bin/false", "/usr/bin/false"}
-# 这些命令的输出与代码无关，只在 args 明显是常量时算空转
-CONSTANT_OUTPUT = {"echo", "printf", "yes"}
-
-
-def split_commands(command: str) -> tuple[list[str], list[str]]:
-    """切分命令并返回相邻段之间的算符；引号里的分隔符不算。
-
-    保留这个函数是为了让「这条命令是不是复合命令」有可测试的答案：门禁只用它判断
-    该不该判空转，不试图推断复合命令的退出状态。
-    """
-    segments: list[str] = []
-    operators: list[str] = []
-    current: list[str] = []
-    quote = ""
-    index = 0
-    while index < len(command):
-        char = command[index]
-        if quote:
-            current.append(char)
-            if char == quote:
-                quote = ""
-            index += 1
-            continue
-        if char in "'\"":
-            quote = char
-            current.append(char)
-            index += 1
-            continue
-        operator = ""
-        if command.startswith("&&", index) or command.startswith("||", index):
-            operator = command[index : index + 2]
-        elif char in ";|&":
-            operator = char
-        if not operator:
-            current.append(char)
-            index += 1
-            continue
-        segments.append("".join(current).strip())
-        operators.append(operator)
-        current = []
-        index += len(operator)
-    segments.append("".join(current).strip())
-    kept_segments: list[str] = []
-    kept_operators: list[str] = []
-    last_operator = ""
-    for position, segment in enumerate(segments):
-        if position and position - 1 < len(operators):
-            last_operator = operators[position - 1]
-        if not segment:
-            continue
-        if kept_segments:
-            kept_operators.append(last_operator)
-        kept_segments.append(segment)
-    return kept_segments, kept_operators
-
-
-def bare_constant(segment: str) -> bool:
-    """单个简单命令是否与代码无关：`true`、`false`、`: `、`env true`、`python3 -c 'pass'`。
-
-    只看**一条**命令。带算符的复合命令一律返回 False——判它是 shell 语义推断，
-    门禁不做，也不假装能做。
-    """
-    tokens = [token.strip("'\"") for token in segment.split()]
-    if not tokens:
-        return True
-    index = 0
-    while index < len(tokens) and tokens[index].lower().rsplit("/", 1)[-1] in WRAPPERS:
-        wrapper = tokens[index].lower().rsplit("/", 1)[-1]
-        index += 1
-        while index < len(tokens):
-            token = tokens[index]
-            if token.startswith("-") is False and "=" not in token:
-                break
-            index += 1
-            # 只有这些 wrapper 的选项会吃掉一个值；`sudo -n` 的 -n 是无值开关。
-            takes_value = {
-                "env": {"-u", "--unset", "-C", "--chdir"},
-                "sudo": {"-u", "--user", "-g", "--group", "-C", "--close-from"},
-                "xargs": {"-n", "--max-args", "-I", "--replace", "-P", "--max-procs"},
-                "stdbuf": {"-i", "-o", "-e"},
-            }.get(wrapper, set())
-            if token in takes_value and index < len(tokens):
-                index += 1
-    if index >= len(tokens):
-        return True
-    head = tokens[index].lower().rsplit("/", 1)[-1]
-    rest = tokens[index + 1 :]
-    if tokens[index].lower() in CONSTANT_HEADS or head in CONSTANT_HEADS:
-        return True
-    if head in CONSTANT_OUTPUT:
-        return not any(token.startswith("$") or "`" in token for token in rest)
-    if head in SHELLS and any(token in ("-c", "-lc", "-ic") for token in rest):
-        inner = [token for token in rest if not token.startswith("-")]
-        if not inner:
-            return True
-        # 内层也必须是「没有算符的一条命令」：`bash -c 'a && b'` 同样是复合命令，不判。
-        inner_segments, inner_operators = split_commands(" ".join(inner))
-        if inner_operators or len(inner_segments) != 1:
-            return False
-        return bare_constant(inner_segments[0])
-    if head in INTERPRETER_EXEC and "-c" in rest:
-        body = " ".join(rest[rest.index("-c") + 1 :]).strip("'\"")
-        # 只认「什么也没做」的常量体：`raise SystemExit(pytest.main())` 真的跑测试，不判
-        if not body or body in {"pass", "None", "0", "print()"}:
-            return True
-        return bool(re.fullmatch(r"raise SystemExit\((\s*(0|1|True|False|None)?\s*)\)", body)) or body == "raise SystemExit"
-    if head in {"test", "[", "!["}:
-        if any(token in ("-f", "-d", "-e", "-r", "-w", "-x", "-s", "-L") for token in rest):
-            return False  # 读文件系统，不是常量判断
-        operands = [token.strip("'\"") for token in rest if not token.startswith("-") and token != "]"]
-        flags = [token for token in rest if token.startswith(("-n", "-z", "-N"))]
-        if flags:
-            return operands and all(operand == "" for operand in operands)
-        # 裸 `test` / `test ""`：没有操作数或操作数是空串，结论与仓库无关
-        return not operands or all(operand == "" for operand in operands)
-    return False
-
-
-def trivial_command(command: str) -> bool:
-    """这条命令是否「与代码无关」到连声明都算不上。
-
-    只判**没有算符的单条命令**（`true`、`env true`、`sh -c true`、`python3 -c pass`、
-    `test ""`、`test -n ""`）。带 `&&`、`||`、`;`、`|`、`&` 的复合命令不判：
-    推断它的退出状态是 shell 语义分析，门禁没有执行上下文，做不好也做不到。
-
-    这是一份**列举**：包装、编造输出都能通过。门禁不执行命令，它的职责是拦住明显
-    空转的写法，不是证明记录未伪造——这一点写在 GATES.md 与 Agent Note 里。
-    """
-    segments, operators = split_commands(command)
-    if not segments:
-        return True
-    if operators:
-        return False
-    return all(bare_constant(segment) for segment in segments)
-
 
 def validate_result(
     result: Any, where: str, criteria_ids: list[str], seen: list[str], reason_prefix: str = ""
@@ -664,12 +461,6 @@ def check_evidence_shape(item: dict[str, Any], where: str, reason_prefix: str, o
     command: str | None = None
     if method == "command":
         command = text_field(item, "command", where, f"{reason_prefix}missing-evidence")
-        if trivial_command(command):
-            raise Refused(
-                f"{reason_prefix}bad-result",
-                f"{where} 用的是裸常量命令 {command!r}：它不涉及仓库内容，证明不了判据"
-                "（只判没有算符的单条命令；复合命令不判）",
-            )
         expect = item.get("expect", "success")
         if expect not in EXPECTS:
             raise Refused(f"{reason_prefix}bad-result", f"{where} 的 expect 必须是 {'、'.join(EXPECTS)}")
@@ -716,7 +507,6 @@ def validate_record(
     expected_stage: str,
     top_base: str,
     top_candidate: str,
-    top_judgement: dict[str, str],
     criteria_ids: list[str],
     grade: str,
     where: str,
@@ -743,8 +533,6 @@ def validate_record(
             raise Refused("stale-candidate", f"{where} 的基线 {base[:12]}… 不是最终候选的基线")
         if candidate != top_candidate:
             raise Refused("stale-candidate", f"{where} 的候选 {candidate[:12]}… 不是最终候选")
-    if record.get("judgement") != top_judgement:
-        raise Refused("criteria-hash-mismatch", f"{where} 用的判据版本与当前判据载体不一致")
     text_field(record, "method", where, "bad-record")
     text_field(record, "environment", where, "bad-record")
     string_list(record.get("gaps"), f"{where}.gaps")
@@ -913,35 +701,10 @@ def validate_findings(findings: Any) -> None:
             raise Refused("finding-undisposed", f"{where} 处置为改但尚未解决")
 
 
-def validate_budget(budget: Any) -> None:
-    if not isinstance(budget, dict):
-        raise Refused("bad-record", "budget 必须是对象")
-    rounds = budget.get("fix_rounds")
-    if not isinstance(rounds, int) or isinstance(rounds, bool) or rounds < 0:
-        raise Refused("bad-record", "budget.fix_rounds 必须是非负整数")
-    if rounds > MAX_FIX_ROUNDS:
-        raise Refused("budget-exceeded", f"修复轮次 {rounds} 超过上限 {MAX_FIX_ROUNDS}（C0 + C1 + C2）")
-    redispatch = budget.get("redispatch")
-    if not isinstance(redispatch, dict):
-        raise Refused("bad-record", "budget.redispatch 必须是对象")
-    for role in ("B", "C"):
-        count = redispatch.get(role)
-        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
-            raise Refused("bad-record", f"budget.redispatch.{role} 必须是非负整数")
-        if count > MAX_REDISPATCH:
-            raise Refused("budget-exceeded", f"角色 {role} 重派 {count} 次，超过上限 {MAX_REDISPATCH}")
-    retries = budget.get("env_retries")
-    if not isinstance(retries, int) or isinstance(retries, bool) or retries < 0:
-        raise Refused("bad-record", "budget.env_retries 必须是非负整数")
-    if retries > MAX_ENV_RETRIES:
-        raise Refused("budget-exceeded", f"环境重试 {retries} 次，超过上限 {MAX_ENV_RETRIES}")
+def snapshot_state(repo: Path, candidate: str, scope: list[str]) -> tuple[str, str]:
+    """检查前后各取一次：HEAD 与交付范围状态。
 
-
-def snapshot_state(repo: Path, candidate: str, judgement: dict[str, str], scope: list[str]) -> tuple[str, str, str]:
-    """检查前后各取一次：HEAD、判据内容与交付范围状态。
-
-    HEAD 必须仍然是候选——只在开头比一次候选，检查期间的新提交就会被算成旧候选的 PASS。
-    判据内容按候选 blob 取，工作区是否被改写由 `criteria_dirty` 单独判定。
+    HEAD 必须仍然是候选——只在开头比一次，检查期间的新提交就会被算成旧候选的 PASS。
     """
     current = head_sha(repo)
     if current != candidate:
@@ -949,8 +712,7 @@ def snapshot_state(repo: Path, candidate: str, judgement: dict[str, str], scope:
             "changed-during-check",
             f"检查期间 HEAD 变成 {current[:12]}…，不再是候选 {candidate[:12]}…",
         )
-    committed = candidate_bytes(repo, candidate, judgement["path"], "判据载体", "bad-criteria")
-    return current, hashlib.sha256(committed).hexdigest(), scope_state(repo, scope)
+    return current, scope_state(repo, scope)
 
 
 def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
@@ -964,13 +726,12 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
         raise Refused("schema-unsupported", f"receipt schema 必须是 {SCHEMA}")
     parent = identity(receipt, "parent_session", "receipt", "bad-receipt")
     text_field(receipt, "task", "receipt", "bad-receipt")
-    grade, _ = validate_grading(receipt)
+    grade = validate_grading(receipt)
     base, candidate, scope = validate_candidate(repo, receipt)
-    top_judgement, documented = validate_judgement(repo, receipt, candidate)
+    judgement, documented = validate_judgement(repo, receipt, candidate)
     criteria_ids = validate_criteria(receipt, documented)
-    # 校验一开始就取快照：读完记录后再比，中间的窗口才可能被新提交或改写填上。
-    before = snapshot_state(repo, candidate, top_judgement, scope)
-    criteria_dirty = criteria_worktree_dirty(repo, top_judgement["path"])
+    # 校验一开始就取快照：读完记录后再比，中间的窗口才可能被新提交填上。
+    before = snapshot_state(repo, candidate, scope)
 
     records = receipt["records"]
     if not isinstance(records, dict):
@@ -989,7 +750,6 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
             expected_stage=RECORD_STAGES[role],
             top_base=base,
             top_candidate=candidate,
-            top_judgement=top_judgement,
             criteria_ids=criteria_ids,
             grade=grade,
             where=f"records.{role}",
@@ -1006,7 +766,6 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
             expected_stage=SOURCE_STAGE,
             top_base=base,
             top_candidate=candidate,
-            top_judgement=top_judgement,
             criteria_ids=criteria_ids,
             grade=grade,
             where=f"sources[{index}]",
@@ -1018,26 +777,20 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
         raise Refused("dispatch-conflict", "dispatch 必须是对象")
     validate_roles(validated, dispatch, parent, grade)
     validate_findings(receipt["findings"])
-    validate_budget(receipt["budget"])
 
-    # 检查期间候选或受检内容发生变化：旧结果不能继续引用。
-    after = snapshot_state(repo, candidate, top_judgement, scope)
+    # 检查期间候选或交付范围发生变化：旧结果不能继续引用。
+    after = snapshot_state(repo, candidate, scope)
     if before != after:
-        raise Refused("changed-during-check", "检查期间候选、判据载体或交付范围发生变化")
-    if criteria_dirty:
-        raise Refused(
-            "dirty-criteria",
-            f"判据载体 {top_judgement['path']} 在工作区有未提交改动：那份内容不是候选里的判据",
-        )
+        raise Refused("changed-during-check", "检查期间候选或交付范围发生变化")
 
-    verdict = "PASS" if grade == "full" else "已按豁免交付"
     return {
         "ok": True,
         "verb": "check",
-        "verdict": verdict,
+        "verdict": "PASS",
         "grade": grade,
         "candidate": candidate,
         "base": base,
+        "judgement": judgement,
         "independence": "声明级",
         "checks": [
             "receipt",
@@ -1050,7 +803,6 @@ def validate(repo: Path, receipt: dict[str, Any]) -> dict[str, Any]:
             "roles",
             "dispatch",
             "findings",
-            "budget",
         ],
     }
 
@@ -1059,6 +811,95 @@ def cmd_check(args: argparse.Namespace) -> dict[str, Any]:
     repo = repo_root(Path(args.repo))
     receipt = load_receipt(args.receipt)
     return validate(repo, receipt)
+
+
+# ---- 形态自述 -------------------------------------------------------------
+# `gate.py schema` 是 receipt 形态的唯一事实源：GATES.md 与 USAGE 都指向这里，
+# 不各抄一份字段表。模板里的取值只要求形态正确，尖括号是占位符。
+
+
+def _record(stage: str, actor: str) -> dict[str, Any]:
+    return {
+        "stage": stage,
+        "actor": actor,
+        "base": "<40 位提交 SHA>",
+        "candidate": "<40 位提交 SHA>",
+        "method": "怎么验的",
+        "environment": "在哪验的",
+        "results": [
+            {
+                "id": "c1",
+                "result": "PASS",
+                "method": "command",
+                "command": "跑过的命令",
+                "exit_code": 0,
+                "evidence": "命令输出里能核对的那几行",
+            }
+        ],
+        "gaps": [],
+    }
+
+
+def _review() -> dict[str, Any]:
+    record = _record("review", "reviewer")
+    del record["results"]
+    record["coverage"] = ["覆盖到的文件"]
+    record["residual_risk"] = "仍然不知道的部分"
+    return record
+
+
+TEMPLATE: dict[str, Any] = {
+    "schema": SCHEMA,
+    "task": "一句话说清这次交付",
+    "parent_session": "<派发 B/C 的父级会话 id>",
+    "grade": "full",
+    "grade_reason": "为什么是这个级别：改了什么、风险在哪",
+    "downgrade_by": None,
+    "judgement": ".mozi/artifacts/<主题>/brief.md",
+    "base": {"sha": "<40 位提交 SHA>"},
+    "candidate": {"sha": "<40 位提交 SHA>", "scope": ["<交付路径>"]},
+    "criteria": [{"id": "c1", "text": "与载体的判据小节逐字一致"}],
+    "records": {"A": _record("final", "author"), "B": _record("acceptance", "verifier"), "C": _review()},
+    "sources": [],
+    "dispatch": {
+        "B": {"run_id": "<B 的 run id>", "worktree": "/abs/path/b", "dispatched_at": "2026-01-01T00:00:00+08:00"},
+        "C": {"run_id": "<C 的 run id>", "worktree": "/abs/path/c", "dispatched_at": "2026-01-01T00:05:00+08:00"},
+    },
+    "findings": [],
+}
+
+
+def schema_payload() -> dict[str, Any]:
+    """字段、取值闭集与拒绝原因：给读者抄模板，也给发布面测试核对。"""
+    return {
+        "ok": True,
+        "verb": "schema",
+        "schema": SCHEMA,
+        "receipt": TEMPLATE,
+        "keys": {
+            "receipt": list(RECEIPT_KEYS),
+            "record": list(RECORD_KEYS),
+            "review": list(REVIEW_KEYS),
+            "result": list(RESULT_KEYS),
+            "dispatch": list(DISPATCH_KEYS),
+            "finding": list(FINDING_KEYS),
+            "reproduction": list(REPRODUCTION_KEYS),
+        },
+        "grades": {name: list(roles) for name, roles in GRADES.items()},
+        "enums": {
+            "result": list(RESULTS),
+            "severity": list(SEVERITIES),
+            "disposition": list(DISPOSITIONS),
+            "expect": list(EXPECTS),
+            "stage": [*RECORD_STAGES.values(), SOURCE_STAGE],
+        },
+        "evidence": {"min_chars": MIN_EVIDENCE_CHARS, "hollow": sorted(HOLLOW_EVIDENCE)},
+        "reasons": list(REASONS),
+    }
+
+
+def cmd_schema(args: argparse.Namespace) -> dict[str, Any]:
+    return schema_payload()
 
 
 class Parser(argparse.ArgumentParser):
@@ -1075,6 +916,8 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--repo", required=True, help="候选所在的 Git 仓库")
     check.add_argument("--receipt", default="-", help="receipt 路径；`-` 表示标准输入（默认）")
     check.set_defaults(func=cmd_check)
+    schema = verbs.add_parser("schema", help="打印字段模板、取值闭集与拒绝原因")
+    schema.set_defaults(func=cmd_schema)
     return parser
 
 
