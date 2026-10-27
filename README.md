@@ -49,7 +49,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 本仓库**没有测试目录**。可复跑的回归只有三条，第三条是 `scripts/smoke.sh`（CI 跑同一份）：
 
 ```bash
-grep -rnE 'check\.py|gate\.py|tests/' skills docs/mozi --include=*.md \
+grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                    # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                        # 发布器语法
 ./scripts/smoke.sh                                                   # 发布链七项冒烟

@@ -30,7 +30,7 @@ jobs:
       - name: 死引用
         run: |
           set -e
-          pat='check\.py|gate\.py'
+          pat='chec[k]\.py|gat[e]\.py'
           ok='已删|没有 |不再有|删掉|删除|不做'
           hits=$(grep -rnE "$pat" skills docs/mozi --include=*.md \
             | grep -vE 'agent-notes|docs/mozi/local/' || true)

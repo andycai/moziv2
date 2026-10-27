@@ -8,7 +8,7 @@
 改 `skills/**`、`docs/mozi/**`、`mozi.py` 或 `manifest.json` 后跑完三条：
 
 ```bash
-grep -rnE 'check\.py|gate\.py|tests/' skills docs/mozi --include=*.md \
+grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                          # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                       # 发布器语法
 ./scripts/smoke.sh                                                  # 发布链七项冒烟（CI 跑同一份）

@@ -35,7 +35,7 @@
 上游仓库（有 `mozi.py` 与 `scripts/` 的那份）额外跑这三条，目标项目没有它们：
 
 ```bash
-grep -rnE 'check\.py|gate\.py|tests/' skills docs/mozi --include=*.md \
+grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                          # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                       # 发布器语法
 ./scripts/smoke.sh                                                  # 发布链七项冒烟
