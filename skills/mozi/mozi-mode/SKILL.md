@@ -62,7 +62,7 @@ disable-model-invocation: true
 
 1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后不 push，收尾汇总给出提交号与「未纳入」的改动。
 2. **过证据门禁**：交付类任务按 [GATES.md](./GATES.md) 冻结候选、派发 B/C、跑 `scripts/gate.py`；报告带候选 SHA、四段结果、finding 处置与缺口。
-3. **清理 worktree**：交付后按 [PARALLEL.md](./PARALLEL.md) 第 7 步先用 `worktree.py audit` 列出 `clean/ignored/merged/managed`，再对已验收且已合入的切片 `remove --verified --delete-branch`；含被忽略文件（构建产物、本地缓存）时先归档再加 `--allow-ignored`。未验收、未合入、脏目录或保留现场不删；最后 `git worktree prune`，核对只剩主工作树与报告列出的保留现场。
+3. **清理 worktree**：建过 worktree 才适用；命令与顺序见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期。`git worktree remove` 会静默删掉切片里的被忽略文件，先 `status --ignored` 归档；未验收、未合入、脏目录或要保留的现场不删。
 4. **结论带标签**：`实测`（跑过）、`推断`（追溯得出）、`猜测`（明说）。
 
 ## 证据输出

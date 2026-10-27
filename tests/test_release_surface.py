@@ -30,8 +30,10 @@ CHECK = REPO / "docs/mozi/scripts/check.py"
 SKILL_MAX_LINES = 150
 PLAYBOOK_MAX_LINES = 40
 DESCRIPTION_MAX_CHARS = 200
-# 技能根目录的按需规程（PARALLEL.md 这类）：不进 playbooks/、不占触发表，但不能因此免检
+# 技能根目录的按需规程（PARALLEL.md 这类）：不进 playbooks/、不占触发表，但不能因此免检。
+# 只数行拦不住「行少、每行一段长文」：PARALLEL.md 曾长到 13 267 字符 / 131 行，所以加字符上限。
 ROOT_DOC_MAX_LINES = 200
+ROOT_DOC_MAX_CHARS = 11000
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
 
@@ -59,7 +61,10 @@ PARALLEL_OK = (
     "| SVN 或无 VCS | 当前未适配该项目的隔离工作副本机制，串行 |\n| 只读调查 | 可并行 |\n\n"
     "```text\nGOAL：结果。\nSCOPE：路径。\nCONTEXT：基线。\nACCEPTANCE：判据。\n"
     "VERIFY：命令。\nFORBIDDEN：禁令。\nREPORT：回报。\n```\n\n"
-    "未就绪 -> 待验收 -> 已验收；执行态信息一律不落盘。\n"
+    "未就绪 -> 待验收 -> 已验收；执行态信息一律不落盘。\n\n"
+    "mkdir -p .worktrees && printf '*\\n' > .worktrees/.gitignore\n"
+    "git worktree add -b mozi-<id> .worktrees/<id> <SHA>\n"
+    "git worktree remove .worktrees/<id>；切片里的被忽略文件要先归档。\n"
 )
 
 # playbook 的最小契约：适用于 / 不适用 / 完成判据 / 证据
@@ -173,9 +178,15 @@ def root_doc_problems(root: Path) -> list[str]:
             for doc in sorted(entry.glob("*.md")):
                 if doc.name == "SKILL.md":
                     continue  # 入口单独按 SKILL_MAX_LINES 判
-                lines = len(doc.read_text(encoding="utf-8").splitlines())
+                text = doc.read_text(encoding="utf-8")
+                lines = len(text.splitlines())
                 if lines > ROOT_DOC_MAX_LINES:
                     problems.append(f"{relative(doc, root)} {lines} 行，超过 {ROOT_DOC_MAX_LINES}")
+                if len(text) > ROOT_DOC_MAX_CHARS:
+                    problems.append(
+                        f"{relative(doc, root)} {len(text)} 字符，超过 {ROOT_DOC_MAX_CHARS}："
+                        "行数达标而篇幅回涨，等于预算只防了换行"
+                    )
     return problems
 
 
@@ -353,6 +364,7 @@ def budget_statement_problems(root: Path) -> list[str]:
         (f"{PLAYBOOK_MAX_LINES} 行", "PLAYBOOK_MAX_LINES"),
         (f"{DESCRIPTION_MAX_CHARS} 字", "DESCRIPTION_MAX_CHARS"),
         (f"{ROOT_DOC_MAX_LINES} 行", "ROOT_DOC_MAX_LINES"),
+        (f"{ROOT_DOC_MAX_CHARS} 字符", "ROOT_DOC_MAX_CHARS"),
         (f"`GATES.md` ≤{GATES_LINE_BUDGET} 行 / {GATES_CHAR_BUDGET} 字符", "GATES_LINE_BUDGET"),
     )
     return [
@@ -942,6 +954,14 @@ DISPATCH_LINK = re.compile(r"\]\(\./PARALLEL\.md\)")
 # 拆片后要判断派发的入口：这两个 playbook 负责按片实现
 DISPATCH_PLAYBOOKS = ("feature.md", "refactor.md")
 
+# 两条 git 不做、错了会静默出事的守卫；只留在散文里时，删掉对应句子必须变红。
+PARALLEL_RECIPE = (
+    ".worktrees/.gitignore",
+    "git worktree add",
+    "git worktree remove",
+    "被忽略文件",
+)
+
 
 def parallel_doc_problems(root: Path) -> list[str]:
     """并行规程存在时，它必须自足、被入口链接，且两个实现 playbook 都要求先做依赖检查。
@@ -955,9 +975,10 @@ def parallel_doc_problems(root: Path) -> list[str]:
     text = doc.read_text(encoding="utf-8")
     problems = [
         f"{PARALLEL_DOC} 缺「{item}」：并行规程必须自带准入与降级，不能只写在提示词里"
-        for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS)
+        for item in (*PARALLEL_GATES, *PARALLEL_DEGRADATIONS, *PARALLEL_RECIPE)
         if item not in text
     ]
+
     skill = root / WORKFLOW_SKILL
     if skill.is_file():
         skill_text = skill.read_text(encoding="utf-8")
@@ -1550,7 +1571,7 @@ class ReleaseSurfaceTest(unittest.TestCase):
     def test_budget_statement_present_passes(self) -> None:
         write(
             self.root / BUDGET_DOC,
-            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行、"
+            "# 编写技能\n\n`SKILL.md` ≤150 行、每个 playbook ≤40 行、根目录规程 ≤200 行 / 11000 字符、"
             "`GATES.md` ≤45 行 / 2600 字符、`description` ≤200 字。\n",
         )
         self.assertEqual(budget_statement_problems(self.root), [])
@@ -1692,6 +1713,13 @@ class ReleaseSurfaceTest(unittest.TestCase):
         write(self.root / "skills/misc/demo/PARALLEL.md", "\n".join(f"第 {i} 行" for i in range(120)) + "\n")
         self.assertEqual(root_doc_problems(self.root), [])
 
+    def test_root_doc_char_budget_fails(self) -> None:
+        """行数达标、篇幅回涨：只数行时，把 60 行长句塞进 200 行以内完全不响。"""
+        bloated = "\n".join("@" * 200 for _ in range(60)) + "\n"
+        self.assertLessEqual(len(bloated.splitlines()), ROOT_DOC_MAX_LINES)
+        write(self.root / "skills/misc/demo/LONG.md", bloated)
+        self.assertIn(f"超过 {ROOT_DOC_MAX_CHARS}", "\n".join(root_doc_problems(self.root)))
+
     def test_root_doc_budget_is_wired_into_release_surface(self) -> None:
         """根目录规程超预算必须让真实仓库的发布面失败，而不是只被单测直接调用。"""
         write(self.root / "skills/misc/demo/LONG.md", "\n".join(f"第 {i} 行" for i in range(201)) + "\n")
@@ -1779,6 +1807,12 @@ class ReleaseSurfaceTest(unittest.TestCase):
         problems = "\n".join(parallel_doc_problems(self.root))
         self.assertIn(f"{PARALLEL_DOC} 缺「修改串行」：", problems)
         self.assertIn(f"{PARALLEL_DOC} 缺「当前未适配该项目的隔离工作副本机制」：", problems)
+
+    def test_parallel_doc_missing_worktree_guard_fails(self) -> None:
+        """被忽略文件的警告被删：remove 会连构建产物一起删掉，且没有任何提示。"""
+        trimmed = PARALLEL_OK.replace("被忽略文件", "")
+        write(self.root / PARALLEL_DOC, trimmed)
+        self.assertIn(f"{PARALLEL_DOC} 缺「被忽略文件」", "\n".join(parallel_doc_problems(self.root)))
 
     def test_parallel_doc_orphan_fails(self) -> None:
         """规程没人链接：文件在、入口没有，等于永不生效。"""
