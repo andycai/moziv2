@@ -294,8 +294,8 @@ def handoff_cross_executor_problems(root: Path) -> list[str]:
     `接收方取包`。删掉它们全套测试仍绿（实测）——不要以为「没进本节不钉清单的都有保护」，
     这份清单就是本节检查的全部清单。
 
-    `缺口` 在 `handoff.md` 里只允许出现一次（第 7 条那一行）。写到第 6 条的句子里，它就
-    不再是「第 7 条还在」的信号：删掉整节仍能被另一处满足。改第 6 条措辞时别把它带回来。
+    `缺口` 在 `handoff.md` 里只允许出现一次（第 7 条那一行）——这是断言，不只是约定：
+    写到第 6 条的句子里，子串检查就失去意义，删掉整节仍能被另一处满足。
 
     形态边界：反回退那一条只认 `RELAY.md` 这个路径。把同样的内容搬到 `TRANSFER.md`
     静默通过；**把 TRANSFER.md 接进入口（SKILL.md 加一行指向它）同样静默通过**（实测）。
@@ -320,6 +320,12 @@ def handoff_cross_executor_problems(root: Path) -> list[str]:
         for fact in CROSS_EXECUTOR_FACTS
         if fact not in text
     ]
+    # 「缺口」只许出现在第 7 条：子串断言靠它区分「第 7 条还在」与「别处提了一句」。
+    if text.count("缺口") != 1:
+        problems.append(
+            f"{HANDOFF_BOOK} 里「缺口」出现 {text.count('缺口')} 次，应为 1 次（第 7 条那一行）："
+            "多写一处，删掉整节也不会变红"
+        )
     pickup = root / PICKUP_BOOK
     if pickup.is_file():
         pickup_text = pickup.read_text(encoding="utf-8")

@@ -18,9 +18,10 @@
 
 换 harness、换机器、换人：上面照写，以下几点不能少。
 
-- **文件头记三行。** `基线 <SHA>` 是切片提交的**父提交**（`git rev-parse <切片提交>^`）。写成切片提交本身，接收方 `fetch` 会报 `Repository lacks these prerequisite commits`。`交接 SHA <SHA>` 是含包的那次提交。`复验命令 <命令>` 是接收方第一件要跑的事，必须在提交包**之前**定稿并自己跑过，否则改命令就是改已提交的文件。
-- **顺序：提交切片 → 提交包 → 过界。** 包本身是一次提交，过界必须发生在它之后，否则接收方拿到的分支或 bundle 里没有包。
-- **过界**：`git bundle create <文件> <基线SHA>..<分支名>`（正向端必须是分支名，裸 SHA 报 `Refusing to create empty bundle`），或全量 `git bundle create <文件> HEAD`。分支用 `handoff/<主题>`，不要用 `mozi-` 前缀——收尾核对会把它当残留切片清掉。**push 前问用户**；过界后确认包可见：`git log --oneline -1 -- .mozi/handoff` 有输出。
+- **文件头记三行。** `基线 <SHA>` 是切片提交的**父提交**（`git rev-parse <切片提交>^`）。写成切片提交本身，接收方 `fetch` 会报 `Repository lacks these prerequisite commits`。`复验命令 <命令>` 是接收方第一件要跑的事，必须在提交包**之前**定稿并自己跑过，否则改命令就是改已提交的文件。`交接 SHA <SHA>` 是含包的那次提交——**这一行只能事后补**：提交无法包含自己的 SHA，所以先提交包，再补一次只改这一行的提交；`交接 SHA` 仍指含包那次，不指补丁提交。接收方用 `git log --oneline -1 -- .mozi/handoff` 认哪一个才是包。
+- **顺序：提交切片 → 提交包 → 补交接 SHA → 过界。** 包本身是一次提交，过界必须发生在它之后，否则接收方拿到的分支或 bundle 里没有包。
+- **生成包**：`git bundle create <文件> <基线SHA>..<分支名>`（正向端必须是分支名，裸 SHA 报 `Refusing to create empty bundle`），或全量 `git bundle create <文件> HEAD`。
+- **分支与授权**：分支用 `handoff/<主题>`，不要用 `mozi-` 前缀——收尾核对会把它当残留切片清掉。**push 前问用户**；过界后确认包可见：`git log --oneline -1 -- .mozi/handoff` 有输出。
 - **接收方取包**：范围 bundle 先 `git fetch <文件> <分支名>:refs/heads/<本地名>` 再 `git switch <本地名>`；全量 bundle 先 `clone` 再 `switch -c`（clone 落在游离 HEAD）。
 - **环境**：要装的依赖、要起的服务、绝对路径、凭证向谁要（只写缺什么，不写值）。
 - **包只读点名的那一份**：交出方点名就按点名的那份；没点名时 `git log --name-only --format=%h -- .mozi/handoff | head -1` 取最新一份，或按文件名日期取最新——不扫其它目录。包烂到不可信（已完成项全是 `[未验证]`、提交号对不上、工作树与描述不符）就直说，退回 investigate 重建上下文，重建前什么都别碰。
