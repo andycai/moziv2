@@ -18,9 +18,10 @@
 
 换 harness、换机器、换人：上面照写，另外四样不能少。
 
-- **顺序：提交切片 → 提交包 → 过界。** 包本身是一次提交，过界必须发生在它之后，否则接收方拿到的分支或 bundle 里没有包。文件头记两行：`基线 <SHA>` 是切片提交的**父提交**（`git rev-parse <切片提交>^`；写成切片提交本身，接收方 `fetch` 会报 `Repository lacks these prerequisite commits`），`交接 SHA <SHA>` 是含包的那次提交。复验命令在提交包**之前**定稿并自己跑过，否则改命令就是改已提交的文件。
+- **顺序：提交切片 → 提交包 → 过界。** 包本身是一次提交，过界必须发生在它之后，否则接收方拿到的分支或 bundle 里没有包。文件头记三行：`基线 <SHA>` 是切片提交的**父提交**（`git rev-parse <切片提交>^`；写成切片提交本身，接收方 `fetch` 会报 `Repository lacks these prerequisite commits`），`交接 SHA <SHA>` 是含包的那次提交，`复验命令 <命令>` 是接收方第一件要跑的事。复验命令在提交包**之前**定稿并自己跑过，否则改命令就是改已提交的文件。
 - **环境**：要装的依赖、要起的服务、绝对路径、凭证向谁要（只写缺什么，不写值）。
-- **过界二选一**：`git bundle create <文件> <基线SHA>..<分支名>`（正向端必须是分支名，裸 SHA 报 `Refusing to create empty bundle`），或全量 `git bundle create <文件> HEAD`（接收方 `clone` 会落在游离 HEAD，先 `switch -c`）。推分支用 `handoff/<主题>`，不要用 `mozi-` 前缀——收尾核对会把它当残留切片清掉。**push 前问用户**。
+- **过界二选一，接收方取包时要按对的顺序。** `git bundle create <文件> <基线SHA>..<分支名>`（正向端必须是分支名，裸 SHA 报 `Refusing to create empty bundle`），接收方先 `git fetch <文件> <分支名>:refs/heads/<本地名>` 再 `git switch <本地名>`；或全量 `git bundle create <文件> HEAD`，接收方 `clone` 后先 `switch -c`（clone 落在游离 HEAD）。分支用 `handoff/<主题>`，不要用 `mozi-` 前缀——收尾核对会把它当残留切片清掉。**push 前问用户**；过界后确认包在接收方可见：`git log --oneline -1 -- .mozi/handoff` 有输出。
+- **包只读点名的那一份**：交出方在回复里点名就按点名的那份；没点名时 `git log --name-only --format=%h -- .mozi/handoff | head -1` 取最新一份的路径，或按文件名日期取最新——不扫其它目录。包烂到不可信（已完成项全是 `[未验证]`、提交号对不上、工作树与描述不符）就直说，退回 investigate 重建上下文，重建前什么都别碰。
 - **接收方没装这套技能时**：把 `docs/mozi/AGENTS.md` 的「任务纪律」一节连同交接文件发给它。
 
 交接文件同样按 [SKILL.md](../SKILL.md) 的**证据输出**四行收尾：结论、证据等级、证据、剩余不确定性。

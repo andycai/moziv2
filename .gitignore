@@ -6,7 +6,7 @@ sessions/
 .codegraph/
 node_modules/
 
-# 过程产物 .mozi/ 入库：交接包与证据要跟着仓库走（见 skills/mozi/mozi-mode/RELAY.md）
+# 过程产物 .mozi/ 入库：交接包与证据要跟着仓库走（见 skills/mozi/mozi-mode/playbooks/handoff.md 第 6 条）
 
 # Worktrees directory
 .worktrees/
