@@ -20,7 +20,8 @@
       "pdf",
       "docx",
       "xlsx",
-      "pptx"
+      "pptx",
+      "photocraft"
     ],
     "skynet": [
       "mozi-mode",
