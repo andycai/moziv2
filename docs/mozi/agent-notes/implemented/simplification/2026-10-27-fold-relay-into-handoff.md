@@ -58,8 +58,8 @@ Status: implemented
 
 ## 验证
 
-- `python3 docs/mozi/scripts/check.py` 全程通过（81 项）。
-- 候选提交在干净 worktree 里全绿：`python3 -m unittest discover -s tests` → 374 tests OK（`9c31bf3`，截至 2026-10-27）。
+- `python3 docs/mozi/scripts/check.py` 全程通过（终态 83 项）。
+- 候选提交在干净 worktree 里全绿：`python3 -m unittest discover -s tests` → 388 tests OK（`a6cb0d8`，截至 2026-10-27；此前几个候选依次是 374/383，用例数随反回退断言增加）。
 - 复审与验收各一派（GATES 的 B/C）：B 在干净检出上逐条判 c1–c11 并自选边界检查，C 独立审 diff。两条 P1 已修并各有失败信号：`.gitignore:9` 的注释还指向已删的 `RELAY.md`；`session-pickup.md` 要求接收方「先跑文件头那条复验命令」，而 `handoff.md` 只规定文件头记两行 SHA（文件头没有命令）。另修一条 P2：`handoff_cross_executor_problems` 的 docstring 声称守「别用 `mozi-` 前缀」，字面量里没有它。
 - 边界检查暴露的真缺口（已修）：把基线那份 `RELAY.md` 101 行原文整份放回树里，全套测试仍全绿——删规程时护栏随文件一起消失，复活无人报警。新增 `RESURRECTED_RELAY_DOC` 断言后，复原原文即红。
 - 同类收紧：「复验命令」四个字曾被子串检查放过（成因不是跨文件串味：`CROSS_EXECUTOR_FACTS` 只读 `handoff.md`。是同一 bullet 的后半句「复验命令在提交包之前定稿」也含这四个字），改为带占位符的 `复验命令 <命令>` 后，删文件头那条即红。
