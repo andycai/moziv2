@@ -273,8 +273,8 @@ class CreateTest(WorktreeCase):
         self.assertEqual(payload["reason"], "location-not-ignored")
         self.assertEqual((self.repo / ".worktrees").read_text(encoding="utf-8"), "not a directory\n")
 
-    def test_foreign_container_ignore_file_is_not_overwritten(self) -> None:
-        """容器里已有用户自己的 `.gitignore`（已入库）时不覆盖也不假装忽略成功。"""
+    def test_foreign_container_ignore_file_is_not_overwritten_and_slice_still_built(self) -> None:
+        """容器里已有用户自己的 `.gitignore` 时不覆盖；它管不管切片只报警告，不再拒绝。"""
         container = self.repo / ".worktrees"
         container.mkdir()
         (container / ".gitignore").write_text("*.log\n", encoding="utf-8")
@@ -282,11 +282,11 @@ class CreateTest(WorktreeCase):
         git(self.repo, "commit", "-qm", "keep")
         base = git(self.repo, "rev-parse", "HEAD")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "c6", "--base", base)
-        self.assertEqual(code, 1)
-        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
         self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*.log\n")
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
-        self.assertEqual(git(self.repo, "branch", "--list", "mozi-c6"), "")
+        self.assertTrue((container / "c6").is_dir(), "警告不等于拒绝：切片要建出来")
 
     def test_hand_written_container_ignore_is_reported_as_container(self) -> None:
         """忽略来自容器自己的文件就是 `container`，不能因为没写过标记就归给仓库规则。"""
@@ -312,10 +312,11 @@ class CreateTest(WorktreeCase):
         self.assertEqual(git(self.repo, "check-ignore", ".worktrees/keep/x"), ".worktrees/keep/x")
         self.assertEqual(git(self.repo, "status", "--porcelain"), "", "切片不能进版本控制")
 
-    def test_container_rule_reincluding_a_slice_tree_is_refused(self) -> None:
-        """`!keep` 加 `!keep/**` 把整棵切片树重新纳入：切片内容会进版本控制，必须拒绝。
+    def test_container_rule_reincluding_a_slice_tree_is_warned(self) -> None:
+        """`!keep` 加 `!keep/**` 把整棵切片树重新纳入：切片会进版本控制，只报警告。
 
-        `git check-ignore -v` 对否定匹配也返回 0，只按退出码判就会把这条规则读成「已忽略」。
+        `git check-ignore -v` 对否定匹配也返回 0，只按退出码判就会把这条规则读成「已忽略」；
+        判得出来的部分照实说（`none` + 一句可操作的话），判不出来也不拦住已建好的切片。
         """
         container = self.repo / ".worktrees"
         container.mkdir()
@@ -324,15 +325,14 @@ class CreateTest(WorktreeCase):
         git(self.repo, "commit", "-qm", "keep")
         base = git(self.repo, "rev-parse", "HEAD")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
         self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n!keep\n!keep/**\n")
-        self.assertFalse((container / "keep").exists())
-        self.assertEqual(git(self.repo, "branch", "--list", "mozi-keep"), "")
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertTrue((container / "keep").is_dir())
 
-    def test_container_rule_reincluding_a_slice_directory_is_refused(self) -> None:
-        """`!keep*` 只把目录本身重新纳入、内容仍被忽略，也一样要拒：Git 照样把目录报成未跟踪。"""
+    def test_container_rule_reincluding_a_slice_directory_is_warned(self) -> None:
+        """`!keep*` 只把目录本身重新纳入、内容仍被忽略：Git 照样报未跟踪，同样只报警告。"""
         container = self.repo / ".worktrees"
         container.mkdir()
         (container / ".gitignore").write_text("*\n!keep*\n", encoding="utf-8")
@@ -340,10 +340,10 @@ class CreateTest(WorktreeCase):
         git(self.repo, "commit", "-qm", "keep")
         base = git(self.repo, "rev-parse", "HEAD")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "keep1", "--base", base)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload["reason"], "location-not-ignored")
-        self.assertFalse((container / "keep1").exists())
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
+        self.assertTrue((container / "keep1").is_dir())
 
     def test_successful_create_leaves_the_repository_clean(self) -> None:
         """`ok: true` 与「仓库仍干净」必须同时成立：后者才是下游能否继续派发的依据。"""
@@ -376,11 +376,11 @@ class CreateTest(WorktreeCase):
         self.assertEqual(payload["reason"], "location-not-ignored")
         self.assertEqual(git(self.repo, "branch", "--list", "mozi-occ"), "")
 
-    def test_dir_only_negation_in_repository_rule_is_repaired(self) -> None:
-        """`!.worktrees/keep/`（仅目录负则）在建之前看不见：靠建后的 `git status` 兜住并自动补忽略。
+    def test_dir_only_negation_in_repository_rule_is_only_warned(self) -> None:
+        """`!.worktrees/keep/`（仅目录负则）建之前看不见：现在只把后果说清楚，不自动重建、不拒绝。
 
-        只按 `git check-ignore` 预检会判「仓库已忽略」并跳过写容器忽略文件，切片一落地就是
-        未跟踪目录，`git add -A` 会把在途切片当嵌入式仓库提交成 gitlink。
+        旧版本靠建后的 `git status` 发现、补写容器忽略文件并重建一次；那套自动修复依赖一个判
+        不全的条件，代价是每次 Git 语义边界都要加一层。现在统一成：建、报告、一句话教人自己补。
         """
         (self.repo / ".gitignore").write_text(".worktrees/*\n!.worktrees/keep/\n", encoding="utf-8")
         git(self.repo, "add", ".gitignore")
@@ -388,14 +388,12 @@ class CreateTest(WorktreeCase):
         base = git(self.repo, "rev-parse", "HEAD")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
         self.assertEqual(code, 0, payload)
-        self.assertEqual(payload["ignored_by"], "container", "仓库规则不管这个切片，容器接手")
-        self.assertTrue((self.repo / ".worktrees" / ".gitignore").is_file())
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "切片不能进版本控制")
-        git(self.repo, "add", "-A")
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "", "`git add -A` 不能吞进切片")
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
+        self.assertTrue((self.repo / ".worktrees" / "keep").is_dir(), "切片要建出来")
 
-    def test_dir_only_negation_in_container_rule_is_refused(self) -> None:
-        """容器自己的 `!keep/` 把切片重新纳入：不覆写用户文件，回滚干净并拒绝。"""
+    def test_dir_only_negation_in_container_rule_is_warned(self) -> None:
+        """容器自己的 `!keep/` 把切片重新纳入：不覆写用户文件，建完报 `none`。"""
         container = self.repo / ".worktrees"
         container.mkdir()
         (container / ".gitignore").write_text("*\n!keep/\n", encoding="utf-8")
@@ -403,12 +401,11 @@ class CreateTest(WorktreeCase):
         git(self.repo, "commit", "-qm", "keep")
         base = git(self.repo, "rev-parse", "HEAD")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload["reason"], "location-not-ignored")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
         self.assertEqual((container / ".gitignore").read_text(encoding="utf-8"), "*\n!keep/\n")
-        self.assertFalse((container / "keep").exists(), "回滚必须收掉目录")
-        self.assertEqual(git(self.repo, "branch", "--list", "mozi-keep"), "", "回滚必须收掉分支")
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        self.assertTrue((container / "keep").is_dir())
 
     def test_repository_dir_only_rule_for_the_slice_is_not_misrefused(self) -> None:
         """仓库规则写着 `.worktrees/keep/` 时切片真的被忽略：预检看不到它也不能误拒。"""
@@ -507,8 +504,8 @@ class CreateTest(WorktreeCase):
         self.assertTrue((self.repo / ".worktrees" / "ok").is_dir(), "切片不该被回滚")
         self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".worktrees"), "")
 
-    def test_hidden_untracked_files_do_not_defeat_the_authority_check(self) -> None:
-        """`status.showUntrackedFiles=no` 会隐掉未跟踪项：判据必须显式 `-uall`，否则拒绝变假成功。
+    def test_hidden_untracked_files_are_still_reported_as_a_warning(self) -> None:
+        """`status.showUntrackedFiles=no` 会隐掉未跟踪项：`-uall` 让警告仍能说出口。
 
         这条配置常来自 `~/.gitconfig`（大仓库省时），它是用户环境而不是本工具的输入。
         """
@@ -520,21 +517,13 @@ class CreateTest(WorktreeCase):
         base = git(self.repo, "rev-parse", "HEAD")
         git(self.repo, "config", "status.showUntrackedFiles", "no")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "hid", "--base", base)
-        self.assertEqual(code, 1, payload)
-        self.assertEqual(payload["reason"], "location-not-ignored")
-        self.assertIn("已回滚", payload["message"], "拒绝之前必须把切片收回")
-        self.assertFalse((container / "hid").exists())
-        self.assertEqual(git(self.repo, "branch", "--list", "mozi-hid"), "")
-        self.assertEqual(worktrees(self.repo), 1)
-        git(self.repo, "add", "-A")
-        self.assertEqual(git(self.repo, "ls-files", ".worktrees/hid"), "", "不能落 gitlink")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
+        self.assertTrue((container / "hid").is_dir())
 
-    def test_hidden_untracked_files_still_allow_the_repair_path(self) -> None:
-        """开了隐藏未跟踪项时，仅目录负则仍要走到「补写忽略并重建」，不能退化成拒绝。
-
-        判据里少了 `-uall` 就看不见 `?? .worktrees/keep/`，repair 不会触发；随后
-        `ignore_layer` 读到 `!` 规则报「不在忽略规则里」，于是本可修复的配置被拒。
-        """
+    def test_hidden_untracked_files_still_allow_the_slice_to_be_built(self) -> None:
+        """开了隐藏未跟踪项时也不能退化成拒绝：建出来，把后果写进 warnings。"""
         (self.repo / ".gitignore").write_text(".worktrees/*\n!.worktrees/keep/\n", encoding="utf-8")
         git(self.repo, "add", ".gitignore")
         git(self.repo, "commit", "-qm", "rules")
@@ -542,7 +531,8 @@ class CreateTest(WorktreeCase):
         git(self.repo, "config", "status.showUntrackedFiles", "no")
         code, payload = run("create", "--repo", str(self.repo), "--slice", "keep", "--base", base)
         self.assertEqual(code, 0, payload)
-        self.assertEqual(payload["ignored_by"], "container")
+        self.assertEqual(payload["ignored_by"], "none")
+        self.assertIn("gitlink", payload["warnings"][0])
         self.assertTrue((self.repo / ".worktrees" / "keep").is_dir())
 
     def test_hidden_untracked_files_still_count_as_a_dirty_baseline(self) -> None:

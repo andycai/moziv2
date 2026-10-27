@@ -117,7 +117,7 @@ def current_branch(repo: Path) -> str:
     return out
 
 
-def dirty_state(repo: Path, *paths: str) -> str:
+def dirty_state(repo: Path, *paths: str) -> tuple[bool, str, str]:
     """`git status` 的 porcelain 输出，未跟踪项按 `-uall` 逐项列出。
 
     `status.showUntrackedFiles=no`（大仓库常见的省时设置，可来自 `~/.gitconfig`）会把未跟踪项
@@ -271,25 +271,6 @@ def discard_own_file(path: Path, handle: int) -> bool:
         return False
     return True
 
-
-
-def ignore_layer(repo: Path, path: Path) -> str:
-    """最终让这个切片路径被忽略的是哪一层：`container`（容器自己的忽略文件）或 `repository`。
-
-    按**解析后的完整路径**比对来源文件，不用后缀猜：全局 `core.excludesFile` 可能恰好也叫
-    `<某仓库>/.worktrees/.gitignore`，后缀相同却不是本仓库的容器。判不出源码时说明切片被
-    跟踪（不在忽略规则里），报 `repository` 只会让人误以为规则已就位，所以直接拒绝。
-    """
-    source = ignore_source(repo, path)
-    if not source:
-        raise Refused(
-            "location-not-ignored",
-            f"{path.relative_to(repo).as_posix()}/ 不在任何忽略规则里（可能已被版本控制跟踪）",
-        )
-    container_ignore = (repo / WORKTREE_DIR / ".gitignore").resolve()
-    # `check-ignore` 报的是仓库相对路径或绝对路径；`repo / 绝对路径` 在 pathlib 里就是那个绝对路径。
-    return "container" if (repo / source).resolve() == container_ignore else "repository"
-
 def write_container_ignore(gitignore: Path) -> None:
     """独占创建容器自己的忽略文件：不覆写既有文件，也不在 ENOSPC 下留半截内容。
 
@@ -389,11 +370,6 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
     except OSError as exc:
         raise Refused("location-not-ignored", f"建不了 {path.parent}：{exc}") from exc
     add_slice_worktree(repo, path, branch, base)
-    if args.location == "inside" and slice_status(repo, path):
-        # 权威判据：`git check-ignore` 对不存在的路径按「非目录」匹配，`!<切片>/` 这类仅目录
-        # 负则在建之前根本看不见。切片自己进了版本控制就当它没被忽略——回滚，再用容器自己的
-        # 忽略文件重建一次。判据限定到切片：别处的脏改动不算在这里。
-        repair_container_ignore(repo, path, branch, base)
     payload: dict[str, Any] = {
         "ok": True,
         "verb": "create",
@@ -404,28 +380,21 @@ def cmd_create(args: argparse.Namespace) -> dict[str, Any]:
         "location": args.location,
     }
     if args.location == "inside":
-        try:
-            payload["ignored_by"] = ignore_layer(repo, path)
-        except Refused as exc:
-            # 走到这里说明建完的切片没有被任何规则忽略：拒绝之前必须把成果收回，
-            # 否则「拒绝」变成「现场留着未跟踪切片」，正是 gitlink 的入口。
-            leftovers = drop_slice(repo, path, branch)
-            raise Refused(exc.reason, f"{exc.message}{rollback_note(leftovers)}") from exc
+        # 只提示，不裁决。Git 的忽略语义是开放集合（`.gitignore`、`.git/info/exclude`、
+        # `core.excludesFile`、否定规则、仅目录负则、`status.showUntrackedFiles`……），工具判
+        # 不全；为了一个判不全的条件拒绝一个已经建好的切片，只会把风险搬到「拒绝」这个词后面。
+        # 判得出来就说清是哪一层，判不出来就报 `none` 并给一句可操作的话。
+        source = ignore_source(repo, path)
+        if source:
+            container_ignore = (repo / WORKTREE_DIR / ".gitignore").resolve()
+            payload["ignored_by"] = "container" if (repo / source).resolve() == container_ignore else "repository"
+        else:
+            payload["ignored_by"] = "none"
+            payload["warnings"] = [
+                f"{path.relative_to(repo).as_posix()}/ 不在任何忽略规则里：此刻 `git add -A` 会把它"
+                f"收成 gitlink。补一行 `*` 到 {WORKTREE_DIR}/.gitignore 即可（或让仓库规则忽略它）",
+            ]
     return payload
-
-
-
-def slice_status(repo: Path, path: Path) -> str:
-    """只看这个切片路径的未跟踪/改动，不看整个工作树。
-
-    权威判据必须限定到切片：全仓库 `git status` 会把别处的脏改动（并发会话、钩子写出物）
-    误算成「切片没被忽略」，于是正确的切片被回滚，或者反过来把「主树本来就脏」当成成功。
-    """
-    ok, out, err = dirty_state(repo, path.relative_to(repo).as_posix())
-    if not ok:
-        raise Refused("not-a-git-repository", f"无法读取切片状态：{err or out}")
-    return out
-
 
 def slice_residue(repo: Path, path: Path, branch: str) -> list[str]:
     """回滚之后现场还剩下什么。按**收尾时的实际状态**量，不按某一步的返回码叙述。"""
@@ -476,39 +445,6 @@ def add_slice_worktree(repo: Path, path: Path, branch: str, base: str) -> None:
     leftovers = drop_slice(repo, path, branch)
     raise Refused("worktree-unsupported", f"git worktree add 失败：{err or out}{rollback_note(leftovers)}")
 
-
-def repair_container_ignore(repo: Path, path: Path, branch: str, base: str) -> None:
-    """切片没被忽略时：能接管容器忽略文件就补写并重建，否则回滚并拒绝。
-
-    先判「能不能接管」再动手删，免得「先删后拒绝」把现场拆掉却不给结果。
-    """
-    gitignore = repo / WORKTREE_DIR / ".gitignore"
-    rel = path.relative_to(repo).as_posix()
-    if gitignore.exists():
-        leftovers = drop_slice(repo, path, branch)
-        raise Refused(
-            "location-not-ignored",
-            f"切片 {rel}/ 没被忽略（既有 {gitignore} 不管它，或仓库规则用 `!` 把目录重新纳入）："
-            f"给它补一条 `*` 并去掉针对切片的否定规则，或挪走让工具自己写（不覆盖既有文件）"
-            f"{rollback_note(leftovers)}",
-        )
-    leftovers = drop_slice(repo, path, branch)
-    if leftovers:
-        raise Refused(
-            "location-not-ignored",
-            f"切片 {rel}/ 没被忽略，且回滚没走完，不能接着重建{rollback_note(leftovers)}",
-        )
-    write_container_ignore(gitignore)
-    add_slice_worktree(repo, path, branch, base)
-    if slice_status(repo, path):
-        leftovers = drop_slice(repo, path, branch)
-        raise Refused(
-            "location-not-ignored",
-            f"补写 {gitignore} 之后切片 {rel}/ 仍进版本控制（仓库规则把它重新纳入，"
-            f"或忽略文件被同时改写）：去掉那些规则再试{rollback_note(leftovers)}",
-        )
-
-
 def find_worktree(repo: Path, target: Path) -> dict[str, str] | None:
     wanted = target.resolve()
     for entry in worktree_entries(repo):
@@ -539,7 +475,6 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
         "commits": commits,
         "dirty": is_dirty(target),
     }
-
 
 
 def cmd_audit(args: argparse.Namespace) -> dict[str, Any]:
