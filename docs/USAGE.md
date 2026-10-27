@@ -2,7 +2,7 @@
 
 面向两类人：把墨子接入自己项目的人，和在本仓库里维护墨子的人。全文命令都能直接复制执行。
 
-一句话：`link` 把技能发布成符号链接（源码只有一份，改源头即生效），`copy` 把知识层发布成真实副本（目标项目拥有并改写），`status` 是唯一的只读门禁，`unlink` 回收链接。
+一句话：`publish` 一次把技能发布成符号链接（源码只有一份，改源头即生效）、把知识层发布成真实副本（目标项目拥有并改写），并写下版本戳；`status` 是唯一的只读门禁，`link`/`copy`/`unlink` 保留给只动一半的场合。
 
 > 本文终端输出取自一次真实运行（macOS，Python 3.14）。两个绝对路径前缀缩写成 `<墨子>`（本仓库 checkout）与 `<目标>`（目标目录），除此之外逐字保留，包括退出码。
 
@@ -12,18 +12,18 @@
 
 | | 技能（skills） | 知识层（knowledge） |
 | --- | --- | --- |
-| 发布方式 | 符号链接 `<目标>/skills/<技能>` | 真实文件副本，落在 `<目标>/` 下的仓库相对路径 |
+| 发布方式 | 符号链接 `<技能根>/skills/<技能>` | 真实文件副本，落在 `<项目根>/` 下的仓库相对路径 |
 | 源码份数 | 只有一份（`skills/<分类>/<技能>/`），改源头即生效 | 每个项目一份自己的副本 |
 | 归属 | 上游（本仓库） | 目标项目 |
-| `status` 怎么判 | 链接是否指向本 checkout：`same / missing / foreign / broken` | managed 比内容（`same / differs`），seeded 只比存在性 |
-| `copy` 默认怎么升 | `link` 重建链接 | managed 覆盖并打印 `overwrite:`；seeded 存在即跳过 |
+| `status` 怎么判 | 链接是否指向本 checkout：`same / missing / foreign / broken / checkout-mismatch`（后者指指向另一份 checkout） | managed 三方比对（`same / missing / foreign / varies`，有戳时分成 `local-modified` 与 `upstream-newer`），seeded 只比存在性 |
+| `publish` 默认怎么升 | 重建链接 | managed 覆盖并打印 `overwrite:`；seeded 存在即跳过 |
 | 想改内容 | 改 `skills/` 源树 | 直接改目标项目里的副本 |
 
 三条贯穿全部命令的约定：
 
-1. **一条命令只做一件事。** 四条命令互相独立，必须分开调用。
-2. **退出码只有三种。** `0` 通过；`1` 发现违规或漂移（可修）；`2` 用法错误（参数、清单结构、版本号）。
-3. **`-t/--target` 是目标目录，不是项目根。** Claude Code 用 `-t .claude`，其余 harness（含 pi）用 `-t .agents`。技能落到 `<目标>/skills/`，知识落到 `<目标>/docs/mozi/`。
+1. **日常一条 `publish`。** 它做三件事，但属于同一次发布：重建技能链接、升级知识层、写版本戳。需要只做一半时用 `--only link|copy`，或直接用 `link`/`copy`。
+2. **退出码只有三种。** `0` 通过；`1` 发现违规、漂移或写入失败（可修）；`2` 用法错误（参数、清单结构、版本号）。写入失败也算 1——退出 0 加一份新戳，等于把「没发出去」记成「已发布」。
+3. **两个根。** `-t` 给 `publish`/`status` 时是**项目根**：技能落到 `<项目根>/.agents/skills/`（或 `--harness .claude`），知识落到 `<项目根>/docs/mozi/`。把 `-t` 直接指向 v1 的技能目录（那里已有 `skills/`）仍按旧单根布局处理，`status` 的 `roots:` 行会写明这次用的是哪种。
 
 前置条件：Python ≥ 3.10（`mozi.py` 使用 `X | None` 注解）、能跑 `git`（并行切片隔离需要）。
 
@@ -104,8 +104,8 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 | `-t, --target` | 必填。`publish`/`status` 收**项目根**，`link`/`copy`/`unlink` 收各自的根；`link`/`copy`/`publish` 会创建它，`status` 只读、不创建 |
 | `--dry-run` | 只打印将要做的动作，不落盘 |
 | `--format` | `status` 的输出格式：`text`（默认）或 `json` |
-| `--project` | 知识根，默认与 `-t` 相同（`-t` 指向技能根时用它把两个根分开） |
-| `--harness` | 技能根的相对路径（`.agents` / `.claude`）；不给时按版本戳 → 旧单根布局 → `.agents` 推定 |
+| `--project` | 知识根，默认与 `-t` 相同。给出且与 `-t` 不同时，**`-t` 就是技能根**（不再做推定），适合 `-t .claude --project .` 这种「技能在 harness 目录、知识在仓库根」的布局 |
+| `--harness` | 技能根的相对路径（`.agents` / `.claude`），相对 `-t`；不给时按 版本戳 → 旧单根布局 → `.agents` 推定，推定结果打印在 `roots:` 行 |
 | `--only` | `publish` 只做 `link` 或 `copy` 一段 |
 | `--no-stamp` | `publish` 不写版本戳 |
 
@@ -170,6 +170,7 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 | `broken` | 链接指向已不存在的路径；`link`/`publish` 会自动清理失效链接 |
 | `dead_links` | 技能引用了 `../<技能>/playbooks/`，但那个技能没发布；补进 profile |
 | `stale:` | 上游 seeded 模板变了；目标副本归你，需要时 `--seeded=overwrite` 重装 |
+| `warn: 版本戳被忽略` | `.mozi/publish.json` 坏了或是更高版本的 schema；本次降级成两方比对，`publish` 不会覆盖那份戳，要你先处置 |
 
 ### 3.5 解除接入
 

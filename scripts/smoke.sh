@@ -31,6 +31,15 @@ want() {
     return 0
 }
 
+# hasre <说明> <ERE>：$OUT 里必须有一行匹配；用于按行首状态列断言，
+# 免得「摘要行列出全部状态名」让任何一次运行都算命中
+hasre() {
+    local label=$1 pattern=$2
+    if printf '%s\n' "$OUT" | grep -qE -- "$pattern"; then ok "$label"; else
+        bad "$label" "没有行匹配 /$pattern/：$(printf '%s' "$OUT" | tail -4 | tr '\n' '|')"
+    fi
+}
+
 # has <说明> <子串>：$OUT 里必须出现该子串
 has() {
     local label=$1 needle=$2
@@ -64,7 +73,7 @@ has "第二次没有重写知识" "拷贝: 0 项"
 echo "== 4. 目标改了 managed 文件 → local-modified，退出 1"
 printf '\n本地补充\n' >>"$P/docs/mozi/AGENTS.md"
 want 1 "status 报目标侧漂移" $MOZI status -t "$P"
-has "报 local-modified" "local-modified"
+hasre "报 local-modified" "^local-modified +docs/mozi/AGENTS\\.md"
 want 0 "publish 修回目标侧漂移" $MOZI publish -t "$P" --profile core
 want 0 "修回后 status 绿" $MOZI status -t "$P"
 
@@ -83,7 +92,7 @@ data["managed"]["docs/mozi/AGENTS.md"] = digest
 stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 want 1 "status 报版本落后" $MOZI status -t "$P"
-has "报 upstream-newer" "upstream-newer"
+hasre "报 upstream-newer" "^upstream-newer +docs/mozi/AGENTS\\.md"
 want 0 "publish 追上" $MOZI publish -t "$P" --profile core
 want 0 "追上后 status 绿" $MOZI status -t "$P"
 
@@ -93,7 +102,7 @@ mkdir -p "$TMP/elsewhere/skills/mozi-mode"
 rm "$P/.agents/skills/mozi-mode"
 ln -s "$TMP/elsewhere/skills/mozi-mode" "$P/.agents/skills/mozi-mode"
 want 1 "status 报别的 checkout" $MOZI status -t "$P"
-has "报 checkout-mismatch" "checkout-mismatch"
+hasre "报 checkout-mismatch" "^checkout-mismatch +skills/mozi-mode -> "
 has "报出链接落点" "elsewhere/skills/mozi-mode"
 want 0 "publish 换回本 checkout" $MOZI publish -t "$P" --profile core --force
 
@@ -129,6 +138,57 @@ stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding
 PY3
 want 0 "publish --only copy" $MOZI publish -t "$O" --profile core --only copy
 if grep -q deadbeef "$O/.mozi/publish.json"; then ok "--only copy 没动 skills 段"; else bad "--only copy 没动 skills 段" "skills 段被覆盖了"; fi
+
+echo "== 10. 写入失败不写戳、退出非 0（P1：不能把「没发出去」记成「已发布」）"
+W="$TMP/wfail"
+mkdir -p "$W"
+want 0 "publish 建基线" $MOZI publish -t "$W" --profile core
+printf '\n本地改动\n' >>"$W/docs/mozi/AGENTS.md"
+chmod 444 "$W/docs/mozi/AGENTS.md"
+want 1 "managed 不可写时 publish 退出 1" $MOZI publish -t "$W" --profile core
+has "报写入失败" "项写入失败；版本戳未写入"
+chmod 644 "$W/docs/mozi/AGENTS.md"
+want 0 "可写后 publish 恢复" $MOZI publish -t "$W" --profile core
+
+echo "== 11. 版本戳坏掉时降级但不静默覆盖（P1/P2）"
+S="$TMP/stamp"
+mkdir -p "$S"
+want 0 "publish 建基线" $MOZI publish -t "$S" --profile core
+python3 - "$S" <<'PY3'
+import json, sys
+from pathlib import Path
+stamp = Path(sys.argv[1]) / ".mozi/publish.json"
+data = json.loads(stamp.read_text(encoding="utf-8"))
+data["schema"] = 99
+stamp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY3
+want 0 "status 在戳不认时仍能判定" $MOZI status -t "$S"
+has "说出戳被忽略" "版本戳被忽略"
+want 1 "publish 拒绝覆盖不认的戳" $MOZI publish -t "$S" --profile core
+has "拒绝理由写明 schema" "本版只认 1"
+if grep -q '"schema": 99' "$S/.mozi/publish.json"; then ok "原戳没被覆盖"; else bad "原戳没被覆盖" "戳被改写了"; fi
+printf '{ not json' >"$S/.mozi/publish.json"
+want 0 "status 在戳是非法 JSON 时仍能判定" $MOZI status -t "$S"
+hasre "非法 JSON 也说出来" "^warn: 版本戳被忽略"
+
+echo "== 12. 用户自己的 skills/ 不被当成技能根（P2）"
+U="$TMP/userproj"
+mkdir -p "$U/skills/myapp"
+: >"$U/skills/myapp/main.py"
+ln -s /nonexistent-target "$U/skills/stale-link"
+# 退出 1 是对的：这个项目还没有知识层，status 报 missing 而不是跑去建链接
+want 1 "status 在用户 skills/ 上只报缺知识" $MOZI status -t "$U"
+hasre "技能根落 .agents" "^roots: .*harness=.*\\.agents"
+# 用 -L：-e 会跟随符号链接，失效链接在 -e 下恒为假，会让这条断言永远通不过
+if [ -L "$U/skills/stale-link" ]; then ok "没碰用户 skills/ 里的失效链接"; else bad "没碰用户 skills/ 里的失效链接"; fi
+want 0 "publish 后用户 skills/ 仍是自己的" $MOZI publish -t "$U" --profile core
+if [ -f "$U/skills/myapp/main.py" ] && [ -L "$U/skills/stale-link" ]; then ok "publish 没写进用户 skills/"; else bad "publish 没写进用户 skills/"; fi
+
+echo "== 13. 无旧戳时 --only 不凭空造指纹（P2）"
+N="$TMP/nostamp"
+mkdir -p "$N"
+want 0 "publish --only copy" $MOZI publish -t "$N" --profile core --only copy
+if grep -q '"skills"' "$N/.mozi/publish.json"; then bad "--only copy 没造 skills 段" "skills 段出现了"; else ok "--only copy 没造 skills 段"; fi
 
 echo
 printf 'smoke: %d 项通过，%d 项失败\n' "$PASS" "$FAIL"

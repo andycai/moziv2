@@ -52,10 +52,10 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                    # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                        # 发布器语法
-./scripts/smoke.sh                                                   # 发布链七项冒烟
+./scripts/smoke.sh                                                   # 发布链冒烟（本地与 CI 同一条命令）
 ```
 
-`smoke.sh` 在临时目录里跑七项：旧单根链（`link`/`copy`/`status`/`unlink`）、`publish` 的两个根、单条 `status` 在项目根上能绿、目标侧改动报 `local-modified`、上游前进报 `upstream-newer`、技能指向别的 checkout 报 `checkout-mismatch`、`--dry-run` 不落盘。
+`smoke.sh` 在临时目录里逐段跑：旧单根链、`publish` 的两个根、单条 `status` 在项目根上能绿、目标侧改动报 `local-modified`、上游前进报 `upstream-newer`、技能指向别的 checkout 报 `checkout-mismatch`、`--dry-run`/`--no-stamp`/`--harness`/`--only`、写入失败不写戳、版本戳坏掉时降级但不被静默覆盖、用户自己的 `skills/` 不被当成技能根。断言按行首状态列匹配而不是子串，否则摘要行列出全部状态名会让断言恒真。
 
 改动必须在回复里附上这三条的真实输出。`status` 顺带判清单与文件的双向一致：`docs/mozi/` 下漏声明或清单里多声明都会退出 1。
 
@@ -72,7 +72,7 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
 | `mozi.py` | 发布器：`publish` / `status` / `link` / `copy` / `unlink` |
-| `scripts/smoke.sh` | 发布链冒烟：七项判据，本地与 CI 同一条命令 |
+| `scripts/smoke.sh` | 发布链冒烟：逐段判据，本地与 CI 同一条命令 |
 | `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
 
 ## 设计取向
@@ -85,4 +85,4 @@ python3 -m py_compile mozi.py                                        # 发布器
 - `gate.py`（1 047 行）——它自己声明的保证是「声明级」，交付的证据是回复里的文字，不需要一个解析器。
 - `check.py`（486 行）——它判的目录结构已被收成两层，其中 `notes-candidates` 按构造永不触发。
 
-代价写在同一处：发布器只剩 `scripts/smoke.sh` 的七项冒烟（约定与状态机），没有逐条钉措辞的那一层；文档漂移不再有检测器。这是明知的取舍，不是遗漏。
+代价写在同一处：发布器只剩 `scripts/smoke.sh` 的冒烟（约定与状态机），没有逐条钉措辞的那一层；文档漂移不再有检测器。这是明知的取舍，不是遗漏。

@@ -66,6 +66,7 @@ profile 定义由 `status` 与 `link --profile` 共同校验：引用的技能�
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -212,7 +213,7 @@ def frontmatter(text: str) -> dict[str, str] | None:
     for line in lines[1:]:
         if line.strip() == "---":
             return fields
-        if key and (line.startswith("  ") or line.startswith("\t")):
+        if key and line.startswith(("  ", "\t")):
             fields[key] = (fields[key] + " " + line.strip()).strip()
         elif ":" in line:
             key, _, value = line.partition(":")
@@ -384,20 +385,41 @@ def source_head() -> tuple[str | None, bool]:
         return None, False
 
 
-def read_stamp(project: Path) -> dict | None:
-    """读目标侧版本戳；缺失或不合法一律当作没有戳，不猜也不修。"""
+STAMP_NESTED = ("roots", "managed", "seeded", "skills")
+
+
+def read_stamp(project: Path) -> tuple[dict | None, str]:
+    """读目标侧版本戳，返回 (戳, 拒收原因)；缺失时是 (None, "")。
+
+    拒收原因要能分开「没有戳」与「戳坏了」：两者的判定能力不同（后者仍能判内容，
+    但分不出 local-modified 与 upstream-newer），而这个差别必须能被 `status --format json`
+    与 publish 的写戳决定看见——降级成两方比对是失败安全的，静默覆盖别人的新版戳不是。
+    """
     path = project / STAMP_REL
     if not path.is_file():
-        return None
+        return None, ""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        print(f"warn: {path} 不是合法 JSON，按没有版本戳处理", file=sys.stderr)
-        return None
-    if not isinstance(data, dict) or data.get("schema") != STAMP_SCHEMA:
-        print(f"warn: {path} 的 schema 不是 {STAMP_SCHEMA}，按没有版本戳处理", file=sys.stderr)
-        return None
-    return data
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"{path} 不是合法 JSON（{exc.__class__.__name__}）"
+    if not isinstance(data, dict):
+        return None, f"{path} 顶层不是对象"
+    if data.get("schema") != STAMP_SCHEMA:
+        return None, f"{path} 的 schema 是 {data.get('schema')!r}，本版只认 {STAMP_SCHEMA}"
+    # 嵌套字段是手改与合并冲突的高发处；形状不对就整份拒收，别让 status 在比对中途抛栈
+    for key in STAMP_NESTED:
+        if key in data and not isinstance(data[key], dict):
+            return None, f"{path} 的 {key} 不是对象"
+    for value in (data.get("managed") or {}).values():
+        if not isinstance(value, str):
+            return None, f"{path} 的 managed 指纹不是字符串"
+    for value in (data.get("seeded") or {}).values():
+        if not isinstance(value, str):
+            return None, f"{path} 的 seeded 指纹不是字符串"
+    for value in (data.get("skills") or {}).values():
+        if not isinstance(value, dict):
+            return None, f"{path} 的 skills 条目不是对象"
+    return data, ""
 
 
 def build_stamp(roots: Roots, manifest: Manifest, sources: dict[str, Path], profile: str) -> dict:
@@ -454,7 +476,16 @@ def write_stamp(roots: Roots, stamp: dict, dry_run: bool) -> int:
     if dry_run:
         print(f"would stamp: {path}")
         return 0
-    previous = read_stamp(roots.project)
+    previous, rejected = read_stamp(roots.project)
+    if rejected and path.is_file():
+        # 目标里那份戳来自别的版本（更高 schema、被手改、合并冲突残留）：覆盖它等于
+        # 用旧格式记录抹掉别人更新的记录，而且没人会发现。留原文件，让人来处置。
+        print(f"error: 目标已有版本戳但本版不认：{rejected}", file=sys.stderr)
+        print(
+            "error: 不覆盖它。确认可以丢弃后自行删除该文件，或先用更新版本的墨子发布",
+            file=sys.stderr,
+        )
+        return 1
     if previous is not None:
         trimmed_old = {key: value for key, value in previous.items() if key != "published_at"}
         trimmed_new = {key: value for key, value in stamp.items() if key != "published_at"}
@@ -496,6 +527,26 @@ def in_linked_worktree() -> str | None:
         return None
 
 
+LEGACY_SKILL = re.compile(r"(?:^|/)skills/[^/]+/[^/]+$")
+
+
+def looks_like_legacy_target(directory: Path) -> bool:
+    """`<dir>/skills` 是不是 v1 发布出来的技能根（而不是用户自己的源码目录）。
+
+    v1 把技能平铺成 `<分类>/<技能>` 再链接到目标，所以它的链接解析结果一定长成
+    `…/skills/<分类>/<技能>`。只凭「目录里有 skills/」就认定为技能根，会把链接写进
+    用户自己的 `skills/`，还会顺手清掉那里与墨子无关的失效链接。
+    """
+    skills = directory / "skills"
+    if not skills.is_dir():
+        return False
+    for rel in linked_entries(skills):
+        dest = skills / rel
+        if dest.is_symlink() and dest.exists() and LEGACY_SKILL.search(str(dest.resolve())):
+            return True
+    return False
+
+
 def resolve_roots(args: argparse.Namespace) -> Roots:
     """按显式开关、版本戳、旧布局、默认值的顺序定两个根，并把来源打印出来。"""
     target = Path(args.target).expanduser().resolve()
@@ -503,12 +554,16 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
     project = Path(explicit_project).expanduser().resolve() if explicit_project else target
     harness_arg = getattr(args, "harness", None)
     if harness_arg:
-        return Roots(project, (project / harness_arg).resolve(), "--harness")
-    stamp = read_stamp(project)
+        # `--project` 换的是知识根；技能根仍由 -t 指的那一层决定，别让 -t 静默失效
+        return Roots(project, (target / harness_arg).resolve(), "--harness")
+    if explicit_project is not None and target != project:
+        # 两个根被显式分开：-t 就是技能根，不再推定
+        return Roots(project, target, "--project 与 -t 分开")
+    stamp, _rejected = read_stamp(project)
     recorded = stamp.get("roots", {}) if stamp else {}
     if isinstance(recorded, dict) and recorded.get("harness"):
         return Roots(project, (project / recorded["harness"]).resolve(), "版本戳记录")
-    if (project / "skills").is_dir():
+    if looks_like_legacy_target(project):
         return Roots(project, project, "旧单根布局（知识在 -t，技能在 -t/skills）")
     return Roots(project, project / ".agents", "默认 .agents")
 
@@ -608,7 +663,7 @@ def profile_skills(manifest: Manifest, name: str) -> list[str]:
             raise ValueError(f"未知 profile：{name}（可用：{'、'.join(sorted(manifest.profiles))}）")
         return list(manifest.profiles[name])
     if name != "all":
-        raise ValueError(f"manifest.json 没有 profiles 定义，只能用默认 profile：all")
+        raise ValueError("manifest.json 没有 profiles 定义，只能用默认 profile：all")
     return discover_skills()
 
 
@@ -632,7 +687,7 @@ def infer_profile(manifest: Manifest, skills_dir: Path, sources: dict[str, Path]
 def dead_sibling_links(skills_dir: Path, sources: dict[str, Path]) -> list[str]:
     """目标上已链接的技能，其 `../<技能>/playbooks/` 依赖在目标 skills/ 平铺链接里必须同在。"""
     problems: list[str] = []
-    for name, rel in sorted(sources.items()):
+    for _name, rel in sorted(sources.items()):
         if not (skills_dir / rel.name).exists():
             continue
         for _category, dependency in skill_dependencies(rel):
@@ -810,7 +865,7 @@ def managed_state(source: Path, dest: Path, recorded: str | None) -> str:
 
 def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -> dict:
     """收集 status 的完整状态：人类输出与 JSON 共用同一份数据，规则只写一次。"""
-    stamp = read_stamp(roots.project)
+    stamp, stamp_rejected = read_stamp(roots.project)
     recorded = stamp.get("managed", {}) if stamp else {}
     recorded_seeded = stamp.get("seeded", {}) if stamp else {}
     profile = infer_profile(manifest, roots.skills, sources)
@@ -913,6 +968,7 @@ def collect_status(roots: Roots, manifest: Manifest, sources: dict[str, Path]) -
         "knowledge": knowledge,
         "directories": directories,
         "stale_templates": stale,
+        "stamp_rejected": stamp_rejected,
         "publish": None
         if stamp is None
         else {
@@ -951,8 +1007,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"profile: {profile}（version {version}，schema {manifest.schema if manifest.schema is not None else '未声明'}）")
     print(f"roots:   project={payload['roots']['project']} harness={payload['roots']['harness']}（{payload['roots']['origin']}）")
     stamp = payload["publish"]
+    rejected = payload.get("stamp_rejected") or ""
+    if rejected:
+        # 「被拒」与「没有」必须分开说：前者判定能力降级了，后者只是还没发布过
+        print(f"warn: 版本戳被忽略（{rejected}）；本次按两方比对，分不出 local-modified 与 upstream-newer")
     if stamp is None:
-        print("publish: 没有版本戳（按两方比对；跑一次 publish 才会记下上游版本）")
+        if not rejected:
+            print("publish: 没有版本戳（按两方比对；跑一次 publish 才会记下上游版本）")
     else:
         moved = "，上游 HEAD 已前进" if stamp["head_moved"] else ""
         dirty = "，发布时源有未提交改动" if stamp["source_dirty"] else ""
@@ -969,7 +1030,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         if row["state"] != "present":
             print(f"{row['state']:16} {row['path']}/")
     counts = payload["counts"]
-    summary = "、".join(f"{state} {counts.get(state, 0)}" for state in counts)
+    # 只列出现过的状态：全量列出会让 `grep local-modified` 在任何一次运行里都命中，
+    # 于是「有 local-modified」这种断言恒真，漂移反而被假绿掩护。
+    shown = [state for state, value in counts.items() if value]
+    summary = "、".join(f"{state} {counts[state]}" for state in (shown or ["same"]))
     print(f"status: {summary}")
     seeded = sum(1 for row in payload["knowledge"] if row["ownership"] == "seeded")
     if seeded:
@@ -1001,7 +1065,7 @@ def cmd_publish(args: argparse.Namespace) -> int:
         manifest = load_manifest()
         sources = skill_sources()
         roots = resolve_roots(args)
-        stamp = read_stamp(roots.project)
+        stamp, stamp_rejected = read_stamp(roots.project)
         profile = getattr(args, "profile", None) or (stamp or {}).get("profile")
         if profile and manifest.profiles and profile not in manifest.profiles:
             raise ValueError(f"版本戳记的 profile 已不在 manifest.json 里：{profile}（用 --profile 指定）")
@@ -1056,16 +1120,31 @@ def cmd_publish(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    failed = link.get("failed", 0) + copied.get("failed", 0)
+    if failed:
+        # 写失败不能退出 0：退出 0 加一份新戳，等于把「没发出去」记成「已发布」，
+        # 下一次 status 还会给那份没写成的文件贴上 local-modified 的错标签。
+        print(f"error: {failed} 项写入失败；版本戳未写入", file=sys.stderr)
+        return 1
     if getattr(args, "no_stamp", False):
         print("stamp: 跳过（--no-stamp）")
         return 0
     stamp_data = build_stamp(roots, manifest, sources, profile)
-    if only and stamp is not None:
+    if only:
         # --only 只更新跑过的那一段：没跑的那一段的指纹仍代表目标上的实际内容，
-        # 用本次源内容覆盖它会写下一份没人验证过的记录。
-        for key in (("skills",) if only == "copy" else ("managed", "seeded")):
-            if key in stamp:
-                stamp_data[key] = stamp[key]
+        # 用本次源内容覆盖它会写下一份没人验证过的记录。没有旧戳时也照样删掉那一段，
+        # 而不是留下本次源内容的指纹冒充「已发布」。
+        if only == "copy":
+            if stamp is not None and "skills" in stamp:
+                stamp_data["skills"] = stamp["skills"]
+            else:
+                stamp_data.pop("skills", None)
+        else:
+            for key in ("managed", "seeded"):
+                if stamp is not None and key in stamp:
+                    stamp_data[key] = stamp[key]
+                else:
+                    stamp_data.pop(key, None)
     return write_stamp(roots, stamp_data, args.dry_run)
 
 
@@ -1094,9 +1173,13 @@ def sync_links(
             if dry_run or remove_entry(dest):
                 pruned += 1
     if not dry_run:
-        skills_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            skills_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            print(f"error: 无法创建技能根 {skills_dir}：{exc}", file=sys.stderr)
+            return {"conflicts": [], "actioned": 0, "skipped": 0, "cleaned": 0, "pruned": 0, "failed": 1}
     conflicts: list[str] = []
-    actioned = skipped = 0
+    actioned = skipped = failed = 0
     for name in skills:
         rel = sources[name]
         source = SKILLS_DIR / rel
@@ -1117,8 +1200,14 @@ def sync_links(
             continue
         print(f"{'would link' if dry_run else 'link'}: {dest} -> {source}")
         if not dry_run:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.symlink_to(source)
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.symlink_to(source)
+            except OSError as exc:
+                # 建链接失败不能计成成功：否则一次「发布成功」的报告下面什么都没有
+                print(f"error: 无法创建链接 {dest}：{exc}", file=sys.stderr)
+                failed += 1
+                continue
         actioned += 1
     return {
         "conflicts": conflicts,
@@ -1126,6 +1215,7 @@ def sync_links(
         "skipped": skipped,
         "cleaned": cleaned,
         "pruned": pruned,
+        "failed": failed,
     }
 
 
@@ -1250,9 +1340,8 @@ def copy_entry(
     if not dry_run:
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.is_symlink() or dest.is_dir():
-                if not remove_entry(dest):
-                    return False
+            if (dest.is_symlink() or dest.is_dir()) and not remove_entry(dest):
+                return False
             if text is None:
                 shutil.copy2(source, dest)
             else:
@@ -1299,7 +1388,7 @@ def sync_knowledge(
     seeds = {rel: seed_text(ROOT / rel, rel.as_posix()) for rel in seeded_files}
     conflicts: list[str] = []
     actioned = skipped = kept = kept_managed = created = 0
-    replaced = stale = 0
+    replaced = stale = failed = 0
     # 目录先建：后面的 seeded/managed 条目与交接文件都要落在这些目录里
     for rel in manifest.directories:
         dest = project / rel
@@ -1339,11 +1428,14 @@ def sync_knowledge(
         ok = copy_entry(source, dest, dry_run, replacing=existing)
         actioned += ok
         replaced += 1 if ok and existing else 0
+        failed += 0 if ok else 1
     for rel in seeded_files:
         source, dest = ROOT / rel, project / rel
         state = seeded_state(dest)
         if state == "missing":
-            actioned += copy_entry(source, dest, dry_run, seeds[rel])
+            ok = copy_entry(source, dest, dry_run, seeds[rel])
+            actioned += ok
+            failed += 0 if ok else 1
             continue
         existing = state == "same"
         drift = existing and dest.read_text(encoding="utf-8", errors="ignore") != seeds[rel]
@@ -1351,6 +1443,7 @@ def sync_knowledge(
             ok = copy_entry(source, dest, dry_run, seeds[rel], replacing=existing)
             actioned += ok
             replaced += 1 if ok and existing else 0
+            failed += 0 if ok else 1
         elif seeded_policy == "fail":
             if existing and not drift:
                 skipped += 1
@@ -1376,6 +1469,7 @@ def sync_knowledge(
         "created": created,
         "replaced": replaced,
         "stale": stale,
+        "failed": failed,
     }
 
 
@@ -1496,10 +1590,8 @@ def main() -> int:
         return args.handler(args)
     except BrokenPipeError:
         # 读取方提前关闭管道（`status | head`）：不是发布状态问题，安静退出而不是抛栈
-        try:
+        with contextlib.suppress(OSError, ValueError):
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        except (OSError, ValueError):
-            pass
         return 0
 
 
