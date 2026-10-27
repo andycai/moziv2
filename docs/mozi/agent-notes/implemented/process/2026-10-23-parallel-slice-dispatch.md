@@ -112,7 +112,7 @@ stdout 恒为单个 JSON 对象。公共字段 `ok`、`verb`；失败时增加 `
 - f2：`audit` 对脏目录、未合入提交、非法基线给出可判定结果；`removable` 只表示机械条件，不等于验收。
 - f3：`PARALLEL.md` 的 worktree 生命周期包含 `audit` → 逐片 `remove --verified --delete-branch` → `git worktree prune`；`SKILL.md` 收尾、feature/bug-fix/refactor 与 `GATES.md` 都链接到这一步。
 - f4：`remove` 仍拒绝脏目录、未验收、未合入分支；`--verified` 的依据是证据门禁，不是 `audit` 的 `removable` 或 worker 的 PASS。
-- f5：本仓库交付后 `git worktree list` 只剩主工作树，`git branch --list 'mozi-*'` 为空。worker report 不落盘，因此没有报告需要归档；跨会话要留的东西是交接包与任务简报，规程在 mozi-mode 技能的 `RELAY.md`。
+- f5：本仓库交付后 `git worktree list` 只剩主工作树，`git branch --list 'mozi-*'` 为空。worker report 不落盘，因此没有报告需要归档；跨会话要留的东西是交接包与任务简报，规程在 mozi-mode 技能的 `handoff` playbook「接收方不是同一个执行者时」一节。
 - f6：`test_worktree.py`、`test_usage_guide.py`、`check.py`、`unittest`、`usage_drill.py`、`parallel_drill.py` 全部通过。
 
 ## 验证
