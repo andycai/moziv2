@@ -48,19 +48,17 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## 怎么验证
 
-本仓库**没有测试目录**。可复跑的回归只有三条，第三条是 `scripts/smoke.sh`（CI 跑同一份）：
+本仓库**没有测试目录**，也没有冒烟脚本。可复跑的检查只剩两条（CI 跑同一份）：
 
 ```bash
 grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                    # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                        # 发布器语法
-./scripts/smoke.sh                                                   # 发布链冒烟
-./scripts/mutation_check.sh                                          # 证明冒烟断言真会红（本地与 CI 同一条命令）
 ```
 
-`smoke.sh` 在临时目录里逐段跑：旧单根链、`publish` 的两个根、单条 `status` 在项目根上能绿、目标侧改动报 `local-modified`、上游前进报 `upstream-newer`、技能指向别的 checkout 报 `checkout-mismatch`、`--dry-run`/`--no-stamp`/`--harness`/`--only`、写入失败不写戳、版本戳坏掉时降级但不被静默覆盖、用户自己的 `skills/` 不被当成技能根。断言按行首状态列匹配而不是子串，否则摘要行列出全部状态名会让断言恒真。
+改动必须在回复里附上这两条的真实输出。`status` 顺带判清单与文件的双向一致：`docs/mozi/` 下漏声明或清单里多声明都会退出 1。
 
-改动必须在回复里附上这三条的真实输出。`status` 顺带判清单与文件的双向一致：`docs/mozi/` 下漏声明或清单里多声明都会退出 1。
+**发布器没有自动化回归。** 改 `mozi.py` 时自己搭临时目录，把受影响的路径逐条跑一遍再把输出贴进回复：两个根（知识落 `-t`、技能落 harness）、版本戳的三个状态（`local-modified`/`upstream-newer`/`checkout-mismatch`）、`--dry-run`/`--no-stamp`/`--harness`/`--only`、写入失败不写戳、版本戳坏掉时降级但不被静默覆盖、用户自己的 `skills/` 不被当成技能根。
 
 ## 目录
 
@@ -75,8 +73,6 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
 | `mozi.py` | 发布器：`publish` / `status` / `link` / `copy` / `unlink` |
-| `scripts/smoke.sh` | 发布链冒烟：逐段判据，本地与 CI 同一条命令 |
-| `scripts/mutation_check.sh` | 变异检查：故意改坏被测行为，证明冒烟断言会红（防「断言空跑」） |
 | `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
 
 ## 设计取向
@@ -89,4 +85,4 @@ python3 -m py_compile mozi.py                                        # 发布器
 - `gate.py`（1 047 行）——它自己声明的保证是「声明级」，交付的证据是回复里的文字，不需要一个解析器。
 - `check.py`（486 行）——它判的目录结构已被收成两层，其中 `notes-candidates` 按构造永不触发。
 
-代价写在同一处：发布器只剩 `scripts/smoke.sh` 的冒烟（约定与状态机），没有逐条钉措辞的那一层；文档漂移不再有检测器。这是明知的取舍，不是遗漏。
+本版本又删掉了 `scripts/`（`smoke.sh` 412 行 + `mutation_check.sh` 77 行）。代价写在明处：**发布器现在完全没有自动化回归**，只有语法检查与死引用检查；`publish`/`status` 的状态机、两个根、版本戳降级这些约定，改一次就得人工在临时目录里核一次。文档漂移也不再有检测器。这是明知的取舍，不是遗漏。
