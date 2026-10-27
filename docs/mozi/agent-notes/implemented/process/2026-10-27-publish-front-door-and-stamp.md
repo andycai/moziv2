@@ -15,7 +15,7 @@ Status: implemented
 - **`publish` 成为前门，`link`/`copy`/`unlink` 保留。** 一次 `publish` = 重建技能链接 + 升级知识层 + 写版本戳。`--only link|copy` 只做一段，版本戳只更新这一段。
 - **发布物分两个根。** 知识落**项目根**（`docs/mozi/`、`AGENTS.md`、`CLAUDE.md`、`directories`），技能落**技能根下的 `skills/`**。技能根由 `--harness`（`.agents` / `.claude`）指定；不给时按 **版本戳记录 → 旧单根布局（`<项目根>/skills` 存在）→ `.agents`** 的顺序推定，推定来源打印在 `roots:` 行上。`-t .agents` 这样的 v1 用法因此仍然可用。
 - **`status` 与 `publish` 共用同一套布局解析**，所以一条 `status -t <项目根>` 就能判完两个根——这是把门禁从「永远红」变回「能绿」的关键，不是为了少记一条命令。
-- **发布末尾写 `.mozi/publish.json`**：`version`、`source`/`source_head`/`source_dirty`、逐 managed 文件的上游指纹、逐 seeded 模板剪裁后的指纹，以及**按 harness 分槽**的 `harnesses: {"<相对路径>": {profile, skills}}`。戳落在目标项目并随它入库：它是目标自己的「我基于哪一版」。
+- **发布末尾写 `.mozi/publish.json`**：`version`、`source`/`source_head`/`source_dirty`、`roots: {project, harness}`（`harness` 记最近发布的那一槽，供下次推定）、逐 managed 文件的上游指纹、逐 seeded 模板剪裁后的指纹，以及**按 harness 分槽**的 `harnesses: {"<相对路径>": {profile, skills}}`。戳落在目标项目并随它入库：它是目标自己的「我基于哪一版」。
 - **戳按 harness 分槽（`schema` 2）。** 第一个版本把 `profile`/`skills` 放在顶层，等于假设一个项目只有一个 harness；同时接 `.agents` 与 `.claude` 时，后一次发布覆盖前一槽的记录，`status` 对另一槽的漂移彻底失明——`rm .claude/skills/docx` 之后不带参数的 `status` 照样退出 0。现在一槽一记录，`publish --harness X` 只改 X 那一槽（`--only copy` 时所有槽整体沿用），`status` 不带 `--harness` 时遍历戳里记的每一槽并兜底扫一遍两个常见 harness 目录。
 - **戳里记上游指纹，不记目标指纹。** 两者都记就永远相等，比对退化成恒真；记上游才能让「目标当前 / 戳里的上游 / 当前源」三方比对成立。
 - **`status` 的状态从 5 种扩到 8 种**：`managed` 多了 `local-modified`（目标改过）与 `upstream-newer`（上游前进过），技能多了 `checkout-mismatch`（链接指向另一份 checkout）。`upstream-newer` 与 `checkout-mismatch` 都判漂移（退出 1）：前者正是「技能已是新版、知识还停在旧版」的信号，后者是 v1/v2 并存的现场。

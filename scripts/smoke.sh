@@ -272,12 +272,20 @@ want 0 "不带 --harness 再发布" $MOZI publish -t "$C1" --profile core
 hasre "推定到戳里最近的那一槽" "^roots: .*harness=.*\\.claude"
 if [ -e "$C1/.agents" ]; then bad "没凭空建 .agents" "$C1/.agents 被建出来了"; else ok "没凭空建 .agents"; fi
 # F2: 用户自己的 .claude/skills 不算墨子的槽
+# 关键是**先建成一个只记 .agents 的戳**：没有戳时 resolve_harnesses 在「无槽」
+# 分支就早退，兜底扫描与 is_ours 根本不会执行，断言会空跑通过（C 第 2 轮 P2-6）。
 C2="$TMP/usercalude"
 mkdir -p "$C2/.claude/skills/mytool"
 : >"$C2/.claude/skills/mytool/SKILL.md"
-want 1 "status 在用户 .claude/skills 上只报缺知识" $MOZI status -t "$C2"
-hasre "不把用户目录当槽" "^roots: .*harness=.*\\.agents"
+want 0 "先给 C2 建一个只记 .agents 的戳" $MOZI publish -t "$C2" --harness .agents --profile core
+slots2=$(python3 -c "import json,sys;print(','.join(sorted(json.load(open(sys.argv[1]))['harnesses'])))" "$C2/.mozi/publish.json" 2>&1)
+if [ "$slots2" = ".agents" ]; then ok "戳里只有 .agents 一槽"; else bad "戳里只有 .agents 一槽" "$slots2"; fi
+want 0 "status 不把用户 .claude 当槽（只判 .agents 时全绿）" $MOZI status -t "$C2"
+if printf '%s' "$OUT" | grep -q "\.claude"; then bad "不把用户目录当槽" "输出里提到了 .claude"; else ok "不把用户目录当槽"; fi
 if [ -L "$C2/.claude/skills/mozi-mode" ]; then bad "没往用户 harness 塞技能"; else ok "没往用户 harness 塞技能"; fi
+# 反向：如果兜底扫描真被执行过（is_ours 失效），这里会多出 .claude 槽并报 missing
+slots2b=$(python3 -c "import json,sys;print(','.join(sorted(json.load(open(sys.argv[1]))['harnesses'])))" "$C2/.mozi/publish.json" 2>&1)
+if [ "$slots2b" = ".agents" ]; then ok "发布后戳里仍然只有 .agents"; else bad "发布后戳里仍然只有 .agents" "$slots2b"; fi
 # F3: 两槽 profile 不同时，顶层 profile 稳定取最近那槽（不随哈希漂）
 C3="$TMP/mixedprofile"
 mkdir -p "$C3"
@@ -296,6 +304,48 @@ mkdir -p "$C4/proj"
 want 2 "--harness ../shared 报用法错误" $MOZI publish -t "$C4/proj" --harness ../shared --profile core
 has "理由写明必须在项目根之内" "必须在项目根之内"
 want 0 "项目内的 --harness 仍可用" $MOZI publish -t "$C4/proj" --harness .claude --profile core
+
+echo "== 13g. 旧形状戳 / 残缺戳 / 越界 harness（C 第 2 轮 3 条 P1）"
+# P1-1: 戳里 roots 没有 harness 且只有一个槽 -> 必须沿用那一槽，不能凭空建 .agents
+D1="$TMP/oldshape"
+mkdir -p "$D1"
+want 0 "publish --harness .claude" $MOZI publish -t "$D1" --harness .claude --profile core
+python3 - "$D1" <<'PY3'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1]) / ".mozi/publish.json"
+d = json.loads(p.read_text(encoding="utf-8"))
+d["roots"] = {"project": "."}  # 旧形状：没有 harness
+p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY3
+want 0 "旧形状戳上不带 --harness 发布" $MOZI publish -t "$D1" --profile core
+hasre "仍沿用唯一的那一槽" "^roots: .*harness=.*\\.claude"
+if [ -e "$D1/.agents" ]; then bad "没凭空建 .agents" "$D1/.agents 被建出来了"; else ok "没凭空建 .agents"; fi
+# P1-2: schema 1 且 roots 没有 harness -> 不许当旧单根，技能不能写进项目根 skills/
+D2="$(mktemp -d)/proj"
+mkdir -p "$D2/skills/user-tool" "$D2/.mozi"
+printf '%s' '{"schema":1,"version":"6.0.0","manifest_schema":6,"published_at":"x","source":"/x","source_head":"deadbeef","source_dirty":false,"profile":"core","roots":{"project":"."},"managed":{},"seeded":{},"skills":{}}' >"$D2/.mozi/publish.json"
+# 退出 1 是对的（这项目还没有知识层）；要断言的是不抛栈、且落点不是项目根
+want 1 "残缺 schema1 戳上 status 只报缺知识" $MOZI status -t "$D2"
+if printf '%s' "$OUT" | grep -q "Traceback"; then bad "status 没有抛栈" "$(printf '%s' "$OUT" | tail -3 | tr '\n' '|')"; else ok "status 没有抛栈"; fi
+hasre "落点不是项目根" "^roots: .*harness=.*\\.agents"
+want 0 "残缺 schema1 戳上 publish" $MOZI publish -t "$D2" --profile core
+if [ -L "$D2/skills/mozi-mode" ]; then bad "没写进用户 skills/" "$D2/skills 被塞了墨子技能"; else ok "没写进用户 skills/"; fi
+hasre "落点是 .agents 而不是项目根" "^roots: .*harness=.*\\.agents"
+# P2-5: 戳里记的 harness 越界 -> 用法错误，且一行都不写
+D3="$(mktemp -d)"
+mkdir -p "$D3/proj/.mozi"
+printf '%s' '{"schema":2,"roots":{"project":".","harness":"../escaped"},"harnesses":{"../escaped":{"profile":"core","skills":{}}},"managed":{},"seeded":{},"version":"6.0.0"}' >"$D3/proj/.mozi/publish.json"
+want 2 "戳里 harness 越界报用法错误" $MOZI publish -t "$D3/proj" --profile core
+has "理由写明在项目根之外" "在项目根之外"
+if [ -e "$D3/escaped" ]; then bad "没在项目外建链接" "$D3/escaped 存在"; else ok "没在项目外建链接"; fi
+# P1-3: --project 与 -t 相同时不该退化成单槽
+D4="$TMP/sameproject"
+mkdir -p "$D4"
+want 0 "publish .agents" $MOZI publish -t "$D4" --harness .agents --profile core
+want 0 "publish .claude" $MOZI publish -t "$D4" --harness .claude --profile core
+rm "$D4/.agents/skills/mozi-mode"
+want 1 "--project 等于 -t 时仍判全部槽" $MOZI status -t "$D4" --project "$D4"
 
 echo "== 14. 写入失败一律非 0 退出（P1：不能打一堆 error 还退出 0）"
 F="$TMP/fail"

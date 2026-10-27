@@ -403,12 +403,18 @@ def normalize_stamp(data: dict) -> dict:
         return data
     raw_roots = data.get("roots")
     roots = raw_roots if isinstance(raw_roots, dict) else {}
-    harness = roots.get("harness") or "."
+    # 缺 harness 时**不能**假设 "."：schema 1 的 "." 意味着「知识根就是技能根」，
+    # 据此会把墨子技能写进项目根用户自己的 skills/ 目录。留空表示「不知道」，
+    # 由 resolve_roots 走「没有记录」的推定路径。
+    harness = roots.get("harness") or ""
     upgraded = dict(data)
     upgraded["schema"] = STAMP_SCHEMA
-    upgraded["harnesses"] = {
-        harness: {"profile": data.get("profile") or "", "skills": data.get("skills") or {}}
-    }
+    upgraded["harnesses"] = {}
+    if harness:
+        upgraded["harnesses"][harness] = {
+            "profile": data.get("profile") or "",
+            "skills": data.get("skills") or {},
+        }
     upgraded["roots"] = {"project": roots.get("project") or ".", "harness": harness}
     upgraded.pop("profile", None)
     upgraded.pop("skills", None)
@@ -628,9 +634,22 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
         # 两个根被显式分开：-t 就是技能根，不再推定
         return Roots(project, target, "--project 与 -t 分开")
     stamp, _rejected = read_stamp(project)
-    recorded = stamp.get("roots", {}) if stamp else {}
-    if isinstance(recorded, dict) and recorded.get("harness"):
-        return Roots(project, (project / recorded["harness"]).resolve(), "版本戳记录")
+    if stamp is not None:
+        recorded = stamp.get("roots") if isinstance(stamp.get("roots"), dict) else {}
+        slot = (recorded or {}).get("harness") or ""
+        slots = sorted(stamp.get("harnesses") or {})
+        if not slot and len(slots) == 1:
+            # 旧形状的戳没有记录「最近一槽」，但只接过一个 harness 时答案唯一
+            slot = slots[0]
+        if not slot and len(slots) > 1:
+            # 多个槽又没记最近那一槽：优先取磁盘上真实存在的那个，避免凭空造新槽
+            present = [name for name in slots if (project / name / "skills").is_dir()]
+            slot = present[0] if len(present) == 1 else ""
+        if slot:
+            candidate = (project / slot).resolve()
+            if candidate != project and not candidate.is_relative_to(project):
+                raise ValueError(f"版本戳记的 harness 在项目根之外：{slot}（改掉或删掉 {project / STAMP_REL}）")
+            return Roots(project, candidate, "版本戳记录")
     if looks_like_legacy_target(project):
         return Roots(project, project, "旧单根布局（知识在 -t，技能在 -t/skills）")
     return Roots(project, project / ".agents", "默认 .agents")
@@ -659,7 +678,11 @@ def resolve_harnesses(
     之后不带参数跑 status 依然退出 0。
     """
     primary = resolve_roots(args)
-    if getattr(args, "harness", None) or (primary.harness != primary.project and getattr(args, "project", None)):
+    explicit_project = getattr(args, "project", None)
+    # `--project` 与 `-t` 相同时并没有把两个根分开，不该因此退化成「只判一槽」：
+    # 那会让 `status -t R --project R` 漏掉其余槽的漂移并退出 0。
+    split_roots = explicit_project is not None and Path(explicit_project).expanduser().resolve() != primary.project
+    if getattr(args, "harness", None) or split_roots:
         return [primary]
     if primary.harness == primary.project:
         return [primary]  # 旧单根布局：技能与知识同层，没有第二槽
@@ -1127,6 +1150,8 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
     drift = any(counts[state] for state in DRIFT_STATES) or bool(directory_drift)
     ok = not (drift or undeclared or dead or manifest_problems or source_problems)
     all_profiles = sorted(set(profiles.values()))
+    # 只判了一个槽时，顶层 profile 就是那一槽的值；吐 mixed 会让
+    # `status -t X --harness .agents` 报一个并不存在的「混合状态」
     return {
         "target": str(project),
         "roots": {
@@ -1147,7 +1172,8 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         ],
         "schema": manifest.schema,
         "version": manifest.version,
-        "profile": profiles.get(recent, "mixed" if all_profiles else ""),
+        "profile": profiles.get(recent)
+        or (all_profiles[0] if len(all_profiles) == 1 else ("mixed" if all_profiles else "")),
         "ok": ok,
         "exit_code": 0 if ok else 1,
         "counts": counts,
