@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[合并 mozi-improve 为 mozi-overhaul 的体检模式](../architecture/2026-11-02-merge-improve-into-overhaul.md) — 部分取代：「两条 lens 合为一个技能、一份清单」仍有效；技能名改为 `mozi-overhaul`，清单模式降为按需触发。
+
 > 取代：[新增架构审计与上线检查两个审计技能](2026-10-25-architecture-and-launch-audit-skills.md) — 部分取代：技能形态、命名与质量 lens；确认门与“先列全再执行”的决策仍有效。
 > 取代：[收窄上线检查到代码层并改名两个审计技能](2026-10-25-rename-audit-skills-and-narrow-ship.md) — 部分取代：上线检查的范围与技能边界；删除运维组、代码层取证与确认门仍有效。
 

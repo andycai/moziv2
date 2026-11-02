@@ -4,6 +4,8 @@ Status: implemented
 
 > 取代：[Unity profile 纳入 mozi-improve](2026-10-25-unity-profile-carries-improve.md) — 部分取代：`core` 的成员、`engineering` 的存废与 `skynet` 是否扩散；`unity` 纳入改进技能、按 profile 反推当前技能集的决策仍有效。
 
+> 被取代：[合并 mozi-improve 为 mozi-overhaul 的体检模式](../architecture/2026-11-02-merge-improve-into-overhaul.md) — 部分取代：`core`/`skynet` 携带改进技能、`engineering` 退休、按 profile 反推技能集仍有效；c1 的「不得删掉 `mozi-improve`」作废，技能已并入 `mozi-overhaul`。
+
 ## 问题
 
 `mozi-mode/SKILL.md` 的触发表与「改进类请求」段落直接点名 `mozi-improve`，而只有 `engineering`、`unity`、`all` 三个 profile 携带它。按 `--profile core` 接入的目标读到两条指向未安装技能的路由：装的是最少技能集，却把「改善架构」「能不能上线」这类请求路由给一个不存在的技能，代理只能猜是降到 `refactor` 直接动手，还是干脆当成 `investigate`。

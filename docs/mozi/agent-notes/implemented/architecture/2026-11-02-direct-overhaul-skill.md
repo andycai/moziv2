@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[合并 mozi-improve 为 mozi-overhaul 的体检模式](2026-11-02-merge-improve-into-overhaul.md) — 部分取代：「直接执行」的方向仍是本记录引入的，但「两技能分工、扩展 improve 会破坏其主合同」的结论被推翻——合并后由技能内部的三处停点区分审计与改造，默认直接执行。
+
 ## 问题
 
 `mozi-improve` 的核心合同是先列全改进候选、停下等待用户批准，再按批准项执行。用户要求 agent 对指定仓库全面简化并实际改造时，这个确认门会把明确委托退化成审计报告；反过来让 `mozi-improve` 直接改，又会抹掉它的候选清单合同。
