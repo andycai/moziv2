@@ -873,7 +873,11 @@ def dead_sibling_links(skills_dir: Path, sources: dict[str, Path]) -> list[str]:
     for _name, rel in sorted(sources.items()):
         if not (skills_dir / rel.name).exists():
             continue
-        for _category, dependency in skill_dependencies(rel, sources):
+        for category, dependency in skill_dependencies(rel, sources):
+            if category is None:
+                # 名字解析不到不是「目标上没链接」：publish 修不了它，源侧
+                # source_skill_problems 已经报过「引用了不存在的技能」，这里不再重复报
+                continue
             if not (skills_dir / dependency).exists():
                 problems.append(
                     f"skills/{rel.as_posix()} 引用 ../{dependency}/playbooks/，"
