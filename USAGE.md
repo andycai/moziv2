@@ -253,7 +253,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 | --- | --- |
 | `mozi-mode` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `mozi-improve` | 代码库改进：架构与质量/对标两条 lens 列候选，确认后按切片执行 |
-| `mozi-prd` | PRD 与实现要求：约 300 字、不超过 6 条需求的 PRD 提示词 |
+| `mozi-prd` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `unity-mode` / `skynet-mode` | 薄模式技能：复用 mozi-mode 的 playbook，只叠加领域增量 |
 | `unity-cli` / `unity-pipeline` / `ui-ugui` | Unity 编辑器与 uGUI 操作（vendored） |
 | `docx` / `pdf` / `pptx` / `xlsx` | 办公文档读写（vendored） |
