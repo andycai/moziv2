@@ -18,14 +18,16 @@ warn() { echo "WARN $*"; warns=$((warns + 1)); }
 
 grep -q '状态截至' "${file}" || fail "文件头缺 \`状态截至 <SHA>\`（没有它，过期判定没有锚）"
 
-# 编号闭合：提及过的 #n 必须有台账行。行首形如 `| improve#1 |`，允许无命名空间。
-mentioned=$(grep -oE '#[0-9]+' "${file}" | tr -d '#' | sort -un)
-rows=$(grep -oE '^[[:space:]]*\|[[:space:]]*[A-Za-z0-9_-]*#[0-9]+' "${file}" | grep -oE '#[0-9]+' | tr -d '#' | sort -un)
-missing=$(comm -23 <(echo "${mentioned}") <(echo "${rows}"))
+# 编号闭合：提及过的 `<ns>#n` 必须有台账行。命名空间**不剥离**——剥了 `improve#1` 与
+# `task#1` 会塔缩成同一个 `1`，恰好绕过本节要防的撞号；范围引用 `#10–16` 先剔掉，
+# 它的端点不是具体提及（展开是人做的，见下一条 WARN）。
+tokens=$(sed -E 's/#[0-9]+[[:space:]]*[–—―-][[:space:]]*#?[0-9]+//g' "${file}" | grep -oE '[A-Za-z0-9_-]*#[0-9]+' | sort -u)
+rows=$(grep -oE '^[[:space:]]*\|[[:space:]]*[A-Za-z0-9_-]*#[0-9]+' "${file}" | grep -oE '[A-Za-z0-9_-]*#[0-9]+' | sort -u)
+missing=$(comm -23 <(echo "${tokens}") <(echo "${rows}") | sort -V)
 [ -n "${missing}" ] && fail "台账缺行，提及但无行：$(echo "${missing}" | tr '\n' ' ')"
 
 # 范围引用：`#10–16` 判不了哪些编号该有行，交给人展开。
-ranges=$(grep -oE '#[0-9]+[[:space:]]*[–—-][[:space:]]*[0-9]+' "${file}" | tr '\n' ' ')
+ranges=$(grep -oE '#[0-9]+[[:space:]]*[–—-][[:space:]]*#?[0-9]+' "${file}" | sort -u | tr '\n' ' ')
 [ -n "${ranges}" ] && warn "范围引用需展开成台账行：${ranges}"
 
 # 会话悬挂引用：指向读不到的东西。
