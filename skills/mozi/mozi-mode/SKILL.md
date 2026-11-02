@@ -33,6 +33,8 @@ disable-model-invocation: true
 
 改进类请求不按上表逐个 playbook 开工：架构改进、代码质量提升、对标顶级项目、替换同类库，或“能不能上线/上线前代码层体检” → `mozi-improve`（`core`、`unity`、`skynet` 都带它）。它用架构与质量/对标两条 lens 先列全候选、等确认后再执行；用户要“先列全再定”时不要用 refactor/review 直接动手。判别：要一份可批准的改进清单 → `mozi-improve`；只要解释、不要清单 → investigate。**技能根里没有 `mozi-improve`（`photocraft` profile）时不要直接开工**：先按 clarify 把“列全候选、停下等确认”写进待办，再按批准的切片走 refactor/feature/bug-fix，并在回复里写 `skip: 目标未装 mozi-improve`。上线门禁（部署、容量、备份、值班等）不在技能内，归项目自己的发布流程；`mozi-improve` 只给代码层质量证据，不给 go/no-go。只说“上线”而没提代码或质量时，仍归项目发布流程，不落到 `mozi-improve`。
 
+写 PRD、需求文档、立项或重构方案 → 直接用 `mozi-prd` 技能；它只产出约 300 字的 PRD，不改代码。技能根里没有它时，按 clarify 补确认门，再走 feature/refactor/bug-fix。
+
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
 ## 上下文预算

@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、一个改进技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 craft 技能；十三个 playbook、四份知识文件、两层决策记录。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、一个改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 craft 技能；十三个 playbook、四份知识文件、两层决策记录。
 
 发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
 
@@ -34,7 +34,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## profile 与升级策略
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进）、`unity`、`skynet`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`skynet`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
 
@@ -65,6 +65,7 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office、craft），发布为目标 `skills/<技能>` 的平铺链接 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `skills/mozi/mozi-improve/` | 代码库改进：架构与质量/对标两条 lens 列候选，确认后按切片执行 |
+| `skills/mozi/mozi-prd/` | PRD 与实现要求：约 300 字、不超过 6 条需求的 PRD 提示词 |
 | `skills/craft/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
