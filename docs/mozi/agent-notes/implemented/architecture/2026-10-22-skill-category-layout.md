@@ -3,6 +3,7 @@
 Status: implemented
 
 > 取代：[模式技能复用 mozi-mode 的 playbook，不自带副本](2026-10-21-mode-skills-share-playbooks.md) — 部分：共享机制与「一起 link」前提不变，技能落点与跨技能引用形态改为分类层级
+> 被取代：[游戏开发技能独立成类，跨技能依赖改按技能名解析](2026-11-02-skill-category-gamedev.md) — 部分：「同分类 sibling 引用经平铺链接在源树与目标树解析到同一路径」与「`game` 分类并入 `mozi`」两条作废；分类层级、平铺链接、vendored 界线仍然有效
 
 ## 问题
 
