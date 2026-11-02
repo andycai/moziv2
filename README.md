@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、一个改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 craft 技能；十三个 playbook、四份知识文件、两层决策记录。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、一个改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；十三个 playbook、四份知识文件、两层决策记录。
 
 发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
 
