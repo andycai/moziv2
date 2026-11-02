@@ -45,7 +45,7 @@ Status: implemented
 - c2：`python3 mozi.py status -t .` 退出 0，不再报「profile X 与 Y 内容相同」。
 - c3：临时目录 `publish --profile core` 后 `status` 退出 0 且报 `profile: core`、`same 17`；`--profile skynet` 同样退出 0。
 - c4：`link --profile engineering` 退出 2，报「未知 profile」并列出可用名。
-- c5：`grep -rn engineering --include=*.md --include=*.json --include=*.py`（排除 `agent-notes/`）无命中——发布面上不再有一个叫 `engineering` 的 profile。
+- c5：`grep -rn "engineering" --include=*.md --include=*.json --include=*.py . | grep -vE 'agent-notes/|docs/mozi/local/'` 无命中；且发布面干净——`publish --profile core` 到临时目录后在目标上 `grep -rn engineering <目标> --include=*.md` 同样无命中（`local/ARCHITECTURE.md` 那句在 `seed:cut` 块内，发布时被剪掉）。`docs/mozi/local/` 与 `agent-notes/` 同口径排除：前者归目标项目所有且会随发布被剪裁，后者不随发布。
 - c6：`mozi-mode/SKILL.md` 的改进路由带「没有 `mozi-improve` 时」的退路，且 `SKILL.md` 仍在 110 行预算内。
 
 ## 验证
@@ -54,10 +54,14 @@ Status: implemented
 python3 -m py_compile mozi.py                                  # 发布器语法
 grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                    # 活文档不许指向已删机制
+grep -rn "engineering" --include=*.md --include=*.json --include=*.py . \
+  | grep -vE 'agent-notes/|docs/mozi/local/'                   # 发布面不再有 engineering
 python3 mozi.py status -t .                                    # 自身：退出 0
 T=$(mktemp -d); python3 mozi.py publish -t $T --profile core; python3 mozi.py status -t $T
 T=$(mktemp -d); python3 mozi.py publish -t $T --profile skynet; python3 mozi.py status -t $T
 python3 mozi.py link -t $(mktemp -d) --profile engineering      # 期望退出 2
 ```
 
-实测（2026-11-02）：`py_compile` 与死引用 `grep` 无输出；`status -t .` 退出 0；`core` 与 `skynet` 两个临时目标各退出 0（`core` 报 `same 17`）；`link --profile engineering` 退出 2。保留 `engineering` 与 `core` 并存时 `status -t .` 以 `error: profile core 与 engineering 内容相同，无法从目标推断当前 profile` 退出 1——这条是先复现到的失败证据。
+实测（2026-11-02）：`py_compile` 与死引用 `grep` 无输出；`engineering` 的 grep 排除 `agent-notes/` 与 `docs/mozi/local/` 后无输出，`publish --profile core` 到临时目录后在目标上 grep 也无输出（那句写在 `seed:cut` 块内，发布时被剪掉）；`status -t .` 退出 0；`core` 与 `skynet` 两个临时目标各退出 0（`core` 报 `same 17`）；`link --profile engineering` 退出 2。保留 `engineering` 与 `core` 并存时 `status -t .` 以 `error: profile core 与 engineering 内容相同，无法从目标推断当前 profile` 退出 1——这条是先复现到的失败证据。
+
+判据 c5 的第一版写成「排除 `agent-notes/` 后全文无命中」，被独立验收判 FAIL：`local/ARCHITECTURE.md` 里就写着 `engineering` 退休这件事。第一版之所以当场报「无命中」，是那条 `grep` 与写入 `ARCHITECTURE.md` 的编辑并行发出，量到了改动前的树。
