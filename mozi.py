@@ -24,8 +24,9 @@ HEAD、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹�
 （`checkout-mismatch`）——正是「技能已是新版、知识还停在旧版」这种漂移长期无人发现的原因。
 
 技能是符号链接（源码只有一份，改源头即生效），按分类目录发现（skills/<分类>/<技能>/），
-发布到目标时平铺为 `skills/<技能>` 链接、各自指向具体技能目录（不镜像分类层级）；同分类
-sibling 引用（../<技能>/…）在源树与目标树解析到同一路径。知识是
+发布到目标时平铺为 `skills/<技能>` 链接、各自指向具体技能目录（不镜像分类层级）；跨技能
+引用（../<技能>/…）只在发布后的平铺树下解析得到，依赖的分类按技能名查，不要求引用方与
+被引用方同类。知识是
 真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
 checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
@@ -92,8 +93,8 @@ SKIP_PARTS = {".git", "node_modules", "__pycache__"}
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # 技能树里对共享 playbook 的跨技能引用，如 ../mozi-mode/playbooks/bug-fix.md；
-# 同分类 sibling 引用（../<技能>/playbooks/…）。这是发布依赖（目标上经 sibling
-# 符号链接解析），「边界」一节的互相说明不算
+# `../<技能>/playbooks/…` 是发布依赖（目标上经 sibling 符号链接解析），依赖的分类按技能名
+# 解析，不要求两者同类；「边界」一节的互相说明不算
 SKILL_REF = re.compile(r"\]\(\.\./([a-z0-9][a-z0-9-]*)/playbooks/")
 
 STRATEGIES = ("fail", "preserve-local", "overwrite")
@@ -781,18 +782,26 @@ def undeclared_target_files(project: Path, *groups: list[Path]) -> list[str]:
     return problems
 
 
-def skill_dependencies(rel: Path) -> list[tuple[str, str]]:
-    """技能树里 `../<技能>/playbooks/…` 形式的同分类跨技能引用：发布后必须同行到达的依赖。"""
+def skill_dependencies(rel: Path, sources: dict[str, Path]) -> list[tuple[str | None, str]]:
+    """技能树里 `../<技能>/playbooks/…` 形式的跨技能引用：发布后必须同行到达的依赖。
+
+    分类取**被引用技能自己的**落点（`sources[name].parent`），不是引用方的分类：`../<技能>/`
+    由发布后的平铺链接解析，引用方与被引用方可以分居两个分类目录（`skills/gamedev/unity-mode`
+    引用 `../mozi-mode/playbooks/…`，而 mozi-mode 在 `skills/mozi/`）。名字解析不到时分类为
+    `None`——那是一条真实错误（拼错或该技能已删），由调用方报出来。
+    """
     directory = SKILLS_DIR / rel
     if not directory.is_dir():
         return []
-    category = rel.parent.name
-    dependencies: set[str] = set()
+    names: set[str] = set()
     for path in sorted(directory.rglob("*.md")):
         if SKIP_PARTS.intersection(path.parts):
             continue
-        dependencies.update(SKILL_REF.findall(path.read_text(encoding="utf-8")))
-    return sorted((category, name) for name in dependencies if name != rel.name)
+        names.update(SKILL_REF.findall(path.read_text(encoding="utf-8")))
+    return sorted(
+        ((sources[name].parent.name if name in sources else None, name) for name in names if name != rel.name),
+        key=lambda item: item[1],
+    )
 
 
 def profile_problems(manifest: Manifest, sources: dict[str, Path]) -> list[str]:
@@ -810,7 +819,7 @@ def profile_problems(manifest: Manifest, sources: dict[str, Path]) -> list[str]:
         for skill in skills:
             if skill not in sources:
                 continue
-            for _category, dependency in skill_dependencies(sources[skill]):
+            for _category, dependency in skill_dependencies(sources[skill], sources):
                 if dependency in sources and dependency not in skills:
                     problems.append(
                         f"profile {name} 的 {skill} 依赖 {dependency}，但 profile 未包含它（会留下 sibling 死链）"
@@ -864,7 +873,7 @@ def dead_sibling_links(skills_dir: Path, sources: dict[str, Path]) -> list[str]:
     for _name, rel in sorted(sources.items()):
         if not (skills_dir / rel.name).exists():
             continue
-        for _category, dependency in skill_dependencies(rel):
+        for _category, dependency in skill_dependencies(rel, sources):
             if not (skills_dir / dependency).exists():
                 problems.append(
                     f"skills/{rel.as_posix()} 引用 ../{dependency}/playbooks/，"
@@ -1911,9 +1920,9 @@ def source_skill_problems(sources: dict[str, Path]) -> list[str]:
                 problems.append(f"{shown} 的 name={fields.get('name')!r} 与技能名不一致")
             if not fields.get("description"):
                 problems.append(f"{shown} 缺少 description")
-        for category, dependency in skill_dependencies(rel):
-            if not (SKILLS_DIR / category / dependency).exists():
-                problems.append(f"skills/{rel.as_posix()} 引用了不存在的技能：{category}/{dependency}")
+        for category, dependency in skill_dependencies(rel, sources):
+            if category is None:
+                problems.append(f"skills/{rel.as_posix()} 引用了不存在的技能：{dependency}")
     return problems
 
 
