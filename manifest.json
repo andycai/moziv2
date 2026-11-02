@@ -1,16 +1,14 @@
 {
   "schema": 6,
-  "version": "6.4.0",
+  "version": "7.0.0",
   "profiles": {
     "core": [
       "mozi-mode",
-      "mozi-improve",
       "mozi-overhaul",
       "mozi-prd"
     ],
     "unity": [
       "mozi-mode",
-      "mozi-improve",
       "mozi-overhaul",
       "mozi-prd",
       "unity-mode",
@@ -25,7 +23,6 @@
     ],
     "skynet": [
       "mozi-mode",
-      "mozi-improve",
       "mozi-overhaul",
       "mozi-prd",
       "skynet-mode",
@@ -40,7 +37,6 @@
     ],
     "all": [
       "mozi-mode",
-      "mozi-improve",
       "mozi-overhaul",
       "mozi-prd",
       "unity-mode",
