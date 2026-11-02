@@ -42,7 +42,7 @@ python3 ~/tools/mozi/mozi.py status  -t .                  # 期望退出码 0
 roots:   project=<目标> harness=<目标>/.agents（默认 .agents）
 profile: core
 link: <目标>/.agents/skills/mozi-mode -> <墨子>/skills/mozi/mozi-mode
-link: <目标>/.agents/skills/mozi-improve -> <墨子>/skills/mozi/mozi-improve
+link: <目标>/.agents/skills/mozi-overhaul -> <墨子>/skills/mozi/mozi-overhaul
 link: <目标>/.agents/skills/mozi-prd -> <墨子>/skills/mozi/mozi-prd
 链接: 3 项，跳过 0 项，清理失效链接 0 项，清理 profile 外链接 0 项
 create: <目标>/.mozi/handoff
@@ -194,7 +194,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 {
   "schema": 6,
   "version": "6.2.0",
-  "profiles": { "core": ["mozi-mode", "mozi-improve", "mozi-prd"] },
+  "profiles": { "core": ["mozi-mode", "mozi-overhaul", "mozi-prd"] },
   "managed": ["docs/mozi/AGENTS.md", "docs/mozi/agent-notes/README.md"],
   "seeded": ["AGENTS.md", "docs/mozi/local/USER.md"],
   "directories": [".mozi/handoff"]
@@ -252,7 +252,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 | 技能 | 作用 |
 | --- | --- |
 | `mozi-mode` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
-| `mozi-improve` | 代码库改进：架构与质量/对标两条 lens 列候选，确认后按切片执行 |
+| `mozi-overhaul` | 全面代码改造：默认直接执行；要方案/清单时进体检模式（9 组质量基线 + 对标），枚举后停下等确认 |
 | `mozi-prd` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `unity-mode` / `skynet-mode` | 薄模式技能：复用 mozi-mode 的 playbook，只叠加领域增量 |
 | `unity-cli` / `unity-pipeline` / `ui-ugui` | Unity 编辑器与 uGUI 操作（vendored） |

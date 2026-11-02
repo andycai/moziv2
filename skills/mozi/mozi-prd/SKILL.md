@@ -10,7 +10,7 @@ description: 为新项目/新产品，或已有项目的改进/重构写 PRD 与
 ## 适用与边界
 
 - 用于：新项目/新产品的立项与 MVP 需求；已有项目的改进或重构方案；把目标、约束与核心链路写成给实现者的 PRD。
-- 不用于：需求已批准、要落地（→ feature / refactor / bug-fix）；要列全改进候选并等确认（→ mozi-improve）；想法还模糊、方向未定（→ clarify）；只要技术方案不要需求（→ investigate）。
+- 不用于：需求已批准、要落地（→ feature / refactor / bug-fix）；要列全改进候选并等确认（→ mozi-overhaul 的体检模式）；想法还模糊、方向未定（→ clarify）；只要技术方案不要需求（→ investigate）。
 - 本技能只产出 PRD 文本，不改代码、不提交、不部署；PRD 是给下一个执行者的输入。
 - 用户只要解释 PRD 怎么写、或评审已有 PRD，不要求生成时，直接回答，不套本模板。
 

@@ -18,7 +18,7 @@ disable-model-invocation: true
 | --- | --- | --- |
 | 缺陷：东西坏了、输出不对、报错、回归 | [bug-fix](./playbooks/bug-fix.md) | 带"慢"但没数字 → hillclimb；只要分析不要修 → investigate |
 | 新行为：加个 X、支持 Y、实现 Z | [feature](./playbooks/feature.md) | 纯结构调整且零行为变化 → refactor |
-| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；只要解释、不要候选清单、"别改代码" → investigate；要可批准的候选清单 → `mozi-improve`（技能根里没有它时先走 clarify 补确认门） |
+| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；只要解释、不要候选清单、"别改代码" → investigate；要可批准的候选清单 → `mozi-overhaul` 的体检模式（技能根里没有它时先走 clarify 补确认门） |
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
@@ -31,7 +31,7 @@ disable-model-invocation: true
 | 只有模糊想法、想先聊聊把迷雾变清晰（头脑风暴） | [clarify](./playbooks/clarify.md)（探索模式） | 已有方向只是细节没定 → clarify 正常模式 |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
 
-改进类请求不按上表逐个 playbook 开工：用户明确要求对指定仓库**全面、激进地简化并实际改造** → `mozi-overhaul`；只要架构/质量审计、对标、替换方案或可批准候选清单 → `mozi-improve`，先列全候选并等确认。判别：要求实际全面改造命中 `mozi-overhaul`，只要诊断/方案命中 `mozi-improve`；只要解释命中 investigate。单一缺陷/功能/结构整理仍走对应 playbook，不升级成全仓改造。目标技能根未安装所需技能时，不猜流程、不直接开工，走 clarify 明示缺口。上线门禁（部署、容量、备份、值班等）不属于这两个技能；只说“上线”而没提代码或质量时，仍归项目发布流程。
+改进类请求不按上表逐个 playbook 开工：全面、激进地简化或实际改造指定仓库 → `mozi-overhaul`，默认直接执行；只要架构/质量诊断、对标、替换方案或可批准候选清单 → 同一个技能，用户说「先出清单/给方案/先别改」即进体检模式，枚举后停下等确认；只要解释命中 investigate。单一缺陷/功能/结构整理仍走对应 playbook，不升级成全仓改造。技能根未安装所需技能时，不猜流程、不直接开工，走 clarify 明示缺口。上线门禁（部署、容量、备份、值班等）不属于本技能；只说“上线”而没提代码或质量时，仍归项目发布流程。
 
 写 PRD、需求文档、立项或重构方案 → 直接用 `mozi-prd` 技能；它只产出简洁、可执行、可验收的 PRD，篇幅随需求复杂度调整，不改代码。技能根里没有它时，按 clarify 补确认门，再走 feature/refactor/bug-fix。
 
