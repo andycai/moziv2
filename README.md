@@ -65,7 +65,7 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、unity、office、craft），发布为目标 `skills/<技能>` 的平铺链接 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `skills/mozi/mozi-improve/` | 代码库改进：架构与质量/对标两条 lens 列候选，确认后按切片执行 |
-| `skills/mozi/mozi-prd/` | PRD 与实现要求：约 300 字、不超过 6 条需求的 PRD 提示词 |
+| `skills/mozi/mozi-prd/` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `skills/craft/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
