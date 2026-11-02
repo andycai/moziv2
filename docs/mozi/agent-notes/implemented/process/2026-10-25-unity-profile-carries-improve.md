@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 被取代：[core 与 skynet 携带 mozi-improve，engineering 退休](2026-11-02-core-carries-improve.md) — 部分取代：`core` 的成员、`engineering` 的存废与 `skynet` 是否扩散；`unity` 纳入改进技能、按 profile 反推当前技能集的决策仍有效。
+
 ## 问题
 
 `mozi-improve` 只属于 `engineering` 与 `all`。Unity 项目用 `--profile unity` 接入，拿到的是模式技能、命令行工具与办公文档技能，拿不到架构与质量两条 lens。这些项目里同样有「找重构机会」「提升代码质量」「对标同类项目」的请求，缺少改进技能时它们只能落到 `mozi-mode` 的 `refactor` playbook：先动手改，没有「列全部候选、停下等确认」的硬门，也没有质量基线与对标协议。可选的两条绕路都要付代价——切到 `all` 会把 `skynet-mode` 一起带进 Unity 项目，切到 `engineering` 又会清掉 `unity-mode` 与办公技能。
