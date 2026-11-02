@@ -34,18 +34,21 @@ Status: implemented
 
 **核对器展开 `#10–16` 这类范围引用。** 判不了「哪些编号该有行」（范围可能有意跨过不存在的号），降级为 WARN 并要求人展开。
 
+**核对器剥离命名空间再比编号。** 首版用 `tr -d '#'`，`improve#1` 与 `task#1` 塔缩成同一个 `1`，恰恰好绕过本节自己点名要防的撞号——独立验收 B 用一份「正文 `improve#1`、台账只有 `task#1`」的样例拿到假绿。改为整 token 比较；同批修掉两个反向误报：命名空间区间 `improve#9–#14` 被当成两个独立提及（文档要求带命名空间，于是这是最常见写法），以及围栏代码块里的 `#10–16`（引用脚本注释）让合规文件在 `--strict` 下变红。
+
 **把路径校验做成 FAIL。** 误报代价高：`10702/8400`（行数比）、`Release/Destroy`（方法对）都像路径。改为「含 `/` + 含字母 + 带扩展名或 `/` 结尾」才认，且默认只 WARN；代价是无扩展名目录（`Assets/Samples`）漏报，写进脚本注释。
 
 ## 后果
 
 - `handoff.md` 31 → 40 行，正好用满 40 行预算，**再加内容必须先删**。`session-pickup.md` 14 → 15 行。
 - 单片的交接只多一行台账，不额外加负担；多片任务第一次被强制写出「未开始」和「不做」的片子。
-- 台账是给人写的，核对器只保证「编号闭合」，不保证「内容属实」——`已验收` 行仍要自己带证据，`session-pickup` 仍要复验。
+- 台账是给人写的，核对器只保证「编号闭合」，不保证「内容属实」——`已验收` 行仍要自己带证据，`session-pickup` 仍要复验。**台账只在交付边界写一次**（`handoff.md` 第 2 条）：派发时写就退化为 `PARALLEL.md:20` 禁止的那份「每次派发就过期的第二份清单」，而核对器判不出这种退化。
 - `状态截至` 会随提交漂移，当前没有检查拦它（会吵）。判法：`session-pickup` 在接手时用 `git log 状态截至..HEAD` 判，过期就以提交历史重建。
 
 ## 验证
 
 - `scripts/check_handoff.sh`：合规样表 `FAIL 0、WARN 0`；删掉台账行 → `FAIL 台账缺行，提及但无行：1`；加一句「见本次会话的清单」→ `FAIL 第 10 行把判据指向会话`；未跟踪路径 → WARN 且默认退出 0，`--strict` 退出 1；删掉 `状态截至` → FAIL。
+- 第三轮（只有父级自测，两轮独立修复额度已用尽，标 `推断`）：命名空间撞号 `improve#1` vs `task#1` → FAIL 且点出 `improve#1`；`improve#9–improve#14` → 只 WARN 不报缺行；围栏代码块里的 `#10–16` → 全绿且 `--strict` 也绿；代码块外的 `#9–#14` → 仍 WARN；单独 `#9` → 仍 FAIL。11 份 fixture 全量回归无反转。
 - 对两份真实文件复现原始发现：nexttask `FAIL 3`（缺文件头、台账缺 `1 2 3 4 5 9 14`、第 3 行会话悬挂）；nextasset `FAIL 2` + `WARN 5`（`#10–16 #18–23` 范围、`.mozi/tmp/`、`docs/mozi/manifest.json`、`Packages/com.unity.pipeline/`、未跟踪的 agent-note 全部取不到）。
 - 预算与结构：`wc -l` 40/15/102；触发表与 `playbooks/` 双向一致；技能树相对链接全部可解析；`scripts/check_handoff.sh` 被 `handoff.md` 第 10 条引用，非孤儿。
 - 发布面：`publish -t /tmp/mozi-ship2 --profile core` 后 `.agents/skills/mozi-mode/scripts/check_handoff.sh` 存在且可执行，在新目录里跑同一份样表得 `FAIL 0、WARN 1`（那条 WARN 是新库里未跟踪的 `docs/mozi/AGENTS.md`，符合预期）。
