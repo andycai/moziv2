@@ -14,7 +14,7 @@ Status: implemented
 
 - `manifest.json`：`core` = `mozi-mode` + `mozi-improve`；`skynet` 在 `mozi-mode` 之后加 `mozi-improve`；`unity`、`photocraft`、`all` 成员不变。
 - **退休 `engineering`**。`core` 加上 `mozi-improve` 后与它逐项相同，而 `profile_problems` 拒绝两个内容相同的 profile（`status` 靠链接集合反推 profile，重名会让推断不再是函数）。`engineering` 存在的唯一理由就是「`core` 之外多一个改进技能」，这个差分被 `core` 吸收后它没有别的内容可承载。
-- 版本 `6.0.0` → `6.1.0`：`core` 与 `skynet` 各多一个技能（target 侧重跑 `publish` 即补齐），`--profile engineering` 变成未知 profile（用法错误 `2`）。
+- 版本 `6.0.0` → `6.1.0`：`core` 与 `skynet` 各多一个技能（target 侧重跑 `publish` 即补齐），`--profile engineering` 变成未知 profile（用法错误 `2`）。后来的 `mozi-prd` 切片把版本推到 `6.2.0` 并把该技能加进 `core`/`unity`/`skynet`/`all`；本记录不持有那一决策，但它没有回退本记录的任何一条。
 - `mozi-mode/SKILL.md` 写明退路：技能根里没有 `mozi-improve`（`photocraft` profile）时，改进类请求不直接开工，先按 `clarify` 把「列全候选、停下等确认」写进待办，再按批准的切片走 `refactor`/`feature`/`bug-fix`，并在回复里写 `skip: 目标未装 mozi-improve`。
 
 ## 曾考虑的替代方案
@@ -41,7 +41,7 @@ Status: implemented
 
 ## 判据
 
-- c1：`manifest.json` 的 `core` 与 `skynet` 都含 `mozi-improve`；`profiles` 只剩 `core`、`unity`、`skynet`、`photocraft`、`all`；`version` 为 `6.1.0`。
+- c1：`manifest.json` 的 `core` 与 `skynet` 都含 `mozi-improve`；`profiles` 只剩 `core`、`unity`、`skynet`、`photocraft`、`all`（本切片落盘时为 `6.1.0`；后续切片可继续加技能与升版本，但不得删掉 `mozi-improve` 或重新引入 `engineering`）。
 - c2：`python3 mozi.py status -t .` 退出 0，不再报「profile X 与 Y 内容相同」。
 - c3：临时目录 `publish --profile core` 后 `status` 退出 0 且报 `profile: core`、`same 17`；`--profile skynet` 同样退出 0。
 - c4：`link --profile engineering` 退出 2，报「未知 profile」并列出可用名。
