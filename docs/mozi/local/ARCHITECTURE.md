@@ -29,6 +29,7 @@
 - **单一判定入口：** `mozi.py status` 是唯一的只读门禁，同时判清单、源技能树、技能根、sibling 死链、知识层漂移与版本戳。`doctor` 已并入 `status`；`migrate`、`retired`、`min_compatible` 已删除，升级走 `publish`，旧文件手工清理。
 - **技能复用结构：** 工作流 playbook 只在 `skills/mozi/mozi-mode/playbooks/` 存在一份；`unity-mode` 与 `skynet-mode` 是薄模式技能，住在 `skills/gamedev/`（与 `photocraft` 同分类），触发表经 `../mozi-mode/playbooks/<name>.md` 跨分类引用。
 - **改进技能边界：** `mozi-improve` 只负责「用架构与质量/对标两条 lens 列全部候选与差距 → 等用户确认 → 按批准项切片」；执行阶段复用 mozi-mode 的 `refactor`/`feature`/`bug-fix` 与 `GATES.md`，不另造交付合同。它在 `core`、`unity`、`skynet`、`all` 里，只有 `photocraft` 不带；带它的 profile 里 `mozi-mode` 的路由可以直接点名它。上线门禁不在本技能内，归项目自己的发布流程。
+- **全面改造技能边界：** `mozi-overhaul` 只在用户明确要求对指定仓库全面、实际地简化和改造时使用；它与 `mozi-improve` 分工为「直接执行」和「先列候选等确认」，共享 `mozi-mode` 的证据与交付纪律。它在 `core`、`unity`、`skynet`、`all` 里，只有 `photocraft` 不带；不替代单一 bug、feature、refactor 或 investigate 流程。
 - **PRD 技能边界：** `mozi-prd` 只把项目意图整理成简洁、可执行、可验收的 PRD 文本；篇幅随复杂度调整、需求不设最低条数且最多 6 条，不改代码、不提交，落地走 mozi-mode 的 `feature`/`refactor`/`bug-fix`。它在 `core`、`unity`、`skynet`、`all` 里，`photocraft` 不带。
 - **profile 内容必须互不相同：** `status` 靠目标上的链接集合反推 profile，`profile_problems` 因此拒绝内容相同的两个 profile（`all` 除外）。给某个 profile 加技能时，若它会与另一个 profile 重合，就得让被包含的一方退休——`engineering` 就是这样退休的。
 - **技能分类布局：** 技能一律放在一层分类目录下（`skills/<分类>/<技能>/SKILL.md`）；`link` 在目标 `skills/` 下建立平铺链接（`skills/<技能>` → 具体技能目录，不镜像分类层级，harness 的技能发现只扫目标 skills/ 顶层）；跨技能引用 `../<技能>/playbooks/…` 按**技能名**解析到该技能自己的分类目录（`skill_dependencies` 查 `sources[name].parent`，重名已被拒绝所以名字是唯一键），引用方与被引用方可以分居两类；这种写法只在发布后的平铺树下可点，源树里点不开，由 `status` 的依赖检查兜住（不是错，别去「修」它）。

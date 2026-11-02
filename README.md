@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、一个改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；十三个 playbook、四份知识文件、两层决策记录。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个代码改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；十三个 playbook、四份知识文件、两层决策记录。
 
 发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
 
@@ -65,6 +65,7 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、gamedev、unity、office），发布为目标 `skills/<技能>` 的平铺链接 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `skills/mozi/mozi-improve/` | 代码库改进：架构与质量/对标两条 lens 列候选，确认后按切片执行 |
+| `skills/mozi/mozi-overhaul/` | 全面代码改造：用户明确授权后直接按简洁、轻量与生产健壮性切片执行 |
 | `skills/mozi/mozi-prd/` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `skills/gamedev/` | 游戏开发领域技能：`unity-mode`、`skynet-mode` 两个薄模式技能（触发表走 mozi-mode 的 playbook） |
 | `skills/gamedev/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
