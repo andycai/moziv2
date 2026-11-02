@@ -42,19 +42,20 @@ python3 ~/tools/mozi/mozi.py status  -t .                  # 期望退出码 0
 roots:   project=<目标> harness=<目标>/.agents（默认 .agents）
 profile: core
 link: <目标>/.agents/skills/mozi-mode -> <墨子>/skills/mozi/mozi-mode
-链接: 1 项，跳过 0 项，清理失效链接 0 项，清理 profile 外链接 0 项
+link: <目标>/.agents/skills/mozi-improve -> <墨子>/skills/mozi/mozi-improve
+链接: 2 项，跳过 0 项，清理失效链接 0 项，清理 profile 外链接 0 项
 create: <目标>/.mozi/handoff
 copy: <墨子>/docs/mozi/AGENTS.md -> <目标>/docs/mozi/AGENTS.md
 copy: <墨子>/AGENTS.md -> <目标>/AGENTS.md
 copy: <墨子>/docs/mozi/local/USER.md -> <目标>/docs/mozi/local/USER.md
 拷贝: 15 项，跳过 0 项，创建目录 1 项
-stamp: <目标>/.mozi/publish.json（6.0.0 @ 9331006，profile core）
+stamp: <目标>/.mozi/publish.json（6.1.0 @ 9331006，profile core）
 
 $ python3 ~/tools/mozi/mozi.py status -t .
-profile: core（version 6.0.0，schema 6）
+profile: core（version 6.1.0，schema 6）
 roots:   project=<目标> harness=<目标>/.agents（版本戳记录）
-publish: 6.0.0 @ 9331006（2026-10-27T22:53:06+08:00，profile core）
-status: same 16
+publish: 6.1.0 @ 9331006（2026-10-27T22:53:06+08:00，profile core）
+status: same 17
         seeded 本地所有：8 项只比存在性，改内容不算漂移
 ```
 
@@ -127,7 +128,7 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 
 ### 2.2 profile
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前六个：`core`（最小接入）、`engineering`（+ 代码库改进）、`unity`、`skynet`、`photocraft`、`all`。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前五个：`core`（最小接入：工作流 + 代码库改进）、`unity`、`skynet`、`photocraft`、`all`。
 
 `link --profile` 校验三条：引用的技能存在；有共享 playbook 依赖的技能其依赖同组；`all` 覆盖全部技能。不指定 profile 时链接全部技能，并保留目标上已有的其它链接。
 
@@ -191,8 +192,8 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 ```json
 {
   "schema": 6,
-  "version": "6.0.0",
-  "profiles": { "core": ["mozi-mode"] },
+  "version": "6.1.0",
+  "profiles": { "core": ["mozi-mode", "mozi-improve"] },
   "managed": ["docs/mozi/AGENTS.md", "docs/mozi/agent-notes/README.md"],
   "seeded": ["AGENTS.md", "docs/mozi/local/USER.md"],
   "directories": [".mozi/handoff"]
