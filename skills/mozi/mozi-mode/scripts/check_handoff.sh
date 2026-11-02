@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# 交接文件核对：只判能机械判的三件事，判据质量与措辞归复审。
+#   FAIL（退出 1）：文件头缺 `状态截至`；编号未闭合（有 #n 提及但台账无行）；会话悬挂引用
+#   WARN（--strict 才退出 1）：反引号里的仓库相对路径取不到（未跟踪 / 不存在）；`#10–16` 这类范围引用
+# 用法：check_handoff.sh <交接文件> [--strict]     必须在交接文件所属仓库内运行
+set -uo pipefail
+
+file="${1:-}"
+strict=0
+for arg in "$@"; do [ "$arg" = "--strict" ] && strict=1; done
+[ -n "${file}" ] && [ -f "${file}" ] || { echo "用法：check_handoff.sh <交接文件> [--strict]" >&2; exit 2; }
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "FAIL 不在 git 仓库内：路径可寻址检查无从判定" >&2; exit 2; }
+
+fails=0
+warns=0
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+warn() { echo "WARN $*"; warns=$((warns + 1)); }
+
+grep -q '状态截至' "${file}" || fail "文件头缺 \`状态截至 <SHA>\`（没有它，过期判定没有锚）"
+
+# 编号闭合：提及过的 #n 必须有台账行。行首形如 `| improve#1 |`，允许无命名空间。
+mentioned=$(grep -oE '#[0-9]+' "${file}" | tr -d '#' | sort -un)
+rows=$(grep -oE '^[[:space:]]*\|[[:space:]]*[A-Za-z0-9_-]*#[0-9]+' "${file}" | grep -oE '#[0-9]+' | tr -d '#' | sort -un)
+missing=$(comm -23 <(echo "${mentioned}") <(echo "${rows}"))
+[ -n "${missing}" ] && fail "台账缺行，提及但无行：$(echo "${missing}" | tr '\n' ' ')"
+
+# 范围引用：`#10–16` 判不了哪些编号该有行，交给人展开。
+ranges=$(grep -oE '#[0-9]+[[:space:]]*[–—-][[:space:]]*[0-9]+' "${file}" | tr '\n' ' ')
+[ -n "${ranges}" ] && warn "范围引用需展开成台账行：${ranges}"
+
+# 会话悬挂引用：指向读不到的东西。
+suspend=$(grep -nE '本次会话|本会话|上一个会话|见会话|会话里的清单' "${file}" | cut -d: -f1 | tr '\n' ' ')
+[ -n "${suspend}" ] && fail "第 ${suspend} 行把判据指向会话——会话不是载体，判据原文进文件或指向已入库路径"
+
+# 路径可寻址：反引号里的仓库相对路径必须至少被一条索引条目覆盖。
+# 只认像路径的 token：含 `/`、含字母、且带扩展名或以 `/` 结尾。`10702/8400`（行数比）
+# 与 `Release/Destroy`（方法对）因此不报；代价是 `Assets/Samples` 这类无扩展名目录会漏报。
+paths=$(grep -oE '`[^`]+`' "${file}" | tr -d '`' \
+        | grep -E '^[A-Za-z0-9._/-]+$' | grep '/' | grep -v '^/' | grep -E '[A-Za-z]' \
+        | grep -E '\.|/$' | sort -u)
+for path in $paths; do
+    git ls-files --error-unmatch -- "${path}" >/dev/null 2>&1 && continue
+    [ -n "$(git ls-files -- "${path}")" ] && continue   # 目录
+    warn "取不到：${path}（未跟踪或不存在；未跟踪等于不存在）"
+done
+
+echo "结果：FAIL ${fails}、WARN ${warns}（${file}）"
+[ "${fails}" -gt 0 ] && exit 1
+[ "${strict}" -eq 1 ] && [ "${warns}" -gt 0 ] && exit 1
+exit 0
