@@ -177,7 +177,7 @@
     "docs/mozi/agent-notes/rejected/AGENTS.md": "a29ae0daad9c6e22ebddb2919b50823f8abbeb4c1627fb6c3c94173e3066f4c0"
   },
   "manifest_schema": 6,
-  "published_at": "2026-11-02T17:03:21+08:00",
+  "published_at": "2026-11-02T19:31:57+08:00",
   "roots": {
     "harness": ".agents",
     "project": "."
@@ -187,7 +187,7 @@
     "AGENTS.md": "239e7dd232845cd918f493cab41b2f2e083c52c4072de3bf4e038eb1377b65c2",
     "CLAUDE.md": "92400a1184235da29cf9c541f9c2f5a54233adfad7715eaea34b5061e03d6540",
     "docs/mozi/local/ARCHITECTURE.md": "a3ddff97108442731fc93b1a5a88eebd8d4308e5061b26e5c41bfd988edcc84a",
-    "docs/mozi/local/LESSONS.md": "880dd5f17cc4a883e666efe0ae2c32f96d214cf4f7922008492967864d662755",
+    "docs/mozi/local/LESSONS.md": "8c30b3345db756562243ab3003cc1f95234a447952be7c231cc5d88d58590442",
     "docs/mozi/local/MEMORY.md": "eb9eee686623140fdc918619f20adda9d6e7088c1a8bc967c6a6a3c01b9b6388",
     "docs/mozi/local/SKYNET-GUIDE.md": "95a0f8180f5eded045ad65c00c22743d1b51fadadcaaecf6782fb92c07a7f164",
     "docs/mozi/local/UNITY-GUIDE.md": "565535fb084c119f5bb4abe73a23e0c55306a7069ec45716036d84f751af9dc9",
@@ -195,6 +195,6 @@
   },
   "source": "/Users/andy/Workspace/github/andycai/moziv2",
   "source_dirty": true,
-  "source_head": "089c266e6c6f7dcb76d4c0373517dced9e11159d",
+  "source_head": "7954b6126455ecb14e5b9eed4b499787c28a2dce",
   "version": "7.0.0"
 }
