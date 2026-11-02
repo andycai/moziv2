@@ -4,79 +4,79 @@
       "profile": "all",
       "skills": {
         "docx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/docx",
           "source": "office/docx",
           "version": "6.2.0"
         },
         "mozi-improve": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/mozi-improve",
           "source": "mozi/mozi-improve",
           "version": "6.2.0"
         },
         "mozi-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/mozi-mode",
           "source": "mozi/mozi-mode",
           "version": "6.2.0"
         },
         "mozi-prd": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/mozi-prd",
           "source": "mozi/mozi-prd",
           "version": "6.2.0"
         },
         "pdf": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/pdf",
           "source": "office/pdf",
           "version": "6.2.0"
         },
         "photocraft": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/photocraft",
           "source": "craft/photocraft",
           "version": "6.2.0"
         },
         "pptx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/pptx",
           "source": "office/pptx",
           "version": "6.2.0"
         },
         "skynet-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/skynet-mode",
           "source": "mozi/skynet-mode",
           "version": "6.2.0"
         },
         "ui-ugui": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/ui-ugui",
           "source": "unity/ui-ugui",
           "version": "6.2.0"
         },
         "unity-cli": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/unity-cli",
           "source": "unity/unity-cli",
           "version": "6.2.0"
         },
         "unity-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/unity-mode",
           "source": "mozi/unity-mode",
           "version": "6.2.0"
         },
         "unity-pipeline": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/unity-pipeline",
           "source": "unity/unity-pipeline",
           "version": "6.2.0"
         },
         "xlsx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.agents/skills/xlsx",
           "source": "office/xlsx",
           "version": "6.2.0"
@@ -87,79 +87,79 @@
       "profile": "all",
       "skills": {
         "docx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/docx",
           "source": "office/docx",
           "version": "6.2.0"
         },
         "mozi-improve": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/mozi-improve",
           "source": "mozi/mozi-improve",
           "version": "6.2.0"
         },
         "mozi-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/mozi-mode",
           "source": "mozi/mozi-mode",
           "version": "6.2.0"
         },
         "mozi-prd": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/mozi-prd",
           "source": "mozi/mozi-prd",
           "version": "6.2.0"
         },
         "pdf": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/pdf",
           "source": "office/pdf",
           "version": "6.2.0"
         },
         "photocraft": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/photocraft",
           "source": "craft/photocraft",
           "version": "6.2.0"
         },
         "pptx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/pptx",
           "source": "office/pptx",
           "version": "6.2.0"
         },
         "skynet-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/skynet-mode",
           "source": "mozi/skynet-mode",
           "version": "6.2.0"
         },
         "ui-ugui": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/ui-ugui",
           "source": "unity/ui-ugui",
           "version": "6.2.0"
         },
         "unity-cli": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/unity-cli",
           "source": "unity/unity-cli",
           "version": "6.2.0"
         },
         "unity-mode": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/unity-mode",
           "source": "mozi/unity-mode",
           "version": "6.2.0"
         },
         "unity-pipeline": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/unity-pipeline",
           "source": "unity/unity-pipeline",
           "version": "6.2.0"
         },
         "xlsx": {
-          "head": "dade050db9b6da889d9efed7338111a0f063b342",
+          "head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
           "link": "/Users/andy/Workspace/github/andycai/moziv2/.claude/skills/xlsx",
           "source": "office/xlsx",
           "version": "6.2.0"
@@ -177,7 +177,7 @@
     "docs/mozi/agent-notes/rejected/AGENTS.md": "a29ae0daad9c6e22ebddb2919b50823f8abbeb4c1627fb6c3c94173e3066f4c0"
   },
   "manifest_schema": 6,
-  "published_at": "2026-11-02T12:19:14+08:00",
+  "published_at": "2026-11-02T12:20:28+08:00",
   "roots": {
     "harness": ".claude",
     "project": "."
@@ -195,6 +195,6 @@
   },
   "source": "/Users/andy/Workspace/github/andycai/moziv2",
   "source_dirty": false,
-  "source_head": "dade050db9b6da889d9efed7338111a0f063b342",
+  "source_head": "be3deded387768c7c51e8e25bdfa9ea7f9e543fd",
   "version": "6.2.0"
 }
