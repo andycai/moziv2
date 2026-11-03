@@ -29,10 +29,12 @@
 
 ## 自检
 
-改完知识层或技能，按四条逐项核，并把命令与输出写进回复：
+改完知识层或技能，按下面三条逐项核，并把命令与输出写进回复：相对链接打得开（跨技能 `../<技能>/playbooks/…` 只在发布后的平铺链接下成立，源树里点不开是设计，上游由 `status` 的依赖检查判）；Agent Note 的路径与四个固定章节；`local/LESSONS.md` 的条目格式与容量。
 
 <!-- seed:cut -->
-上游仓库（有 `mozi.py` 的那份）额外跑这两条，目标项目没有它们：
+上游仓库（有 `mozi.py` 与 `manifest.json` 的那份）多一条：`docs/mozi/` 下的知识文件都在 `manifest.json` 里声明，由 `python3 mozi.py status` 双向判。这一条只在上游成立——`manifest.json` 与 `mozi.py` 都不随发布，目标项目手上既没有清单也没有判它的命令；目标项目跳过即可，需要时由上游 checkout 带 `-t <目标目录>` 跑 `status`。
+
+上游另外还要跑这两条：
 
 ```bash
 grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
@@ -41,14 +43,12 @@ python3 -m py_compile mozi.py                                       # 发布器�
 ```
 <!-- /seed:cut -->
 
-四条内容：相对链接打得开（跨技能 `../<技能>/playbooks/…` 除外——它只在发布后的平铺链接下成立，源树里点不开是设计，由 `status` 的依赖检查判）；`docs/mozi/` 下的知识文件都在 `manifest.json` 里声明（`status` 双向判）；Agent Note 的路径与四个固定章节；`local/LESSONS.md` 的条目格式与容量。
-
 ## 会话收尾检查
 
 每个会话结束前执行以下自查；这是兜底安全网，不改变「教训定型当下立即处理」的主路径：
 
 1. 本次变更属于「必须创建 Agent Note」的那一类吗？如是，是否已在同一变更中新增或更新记录？（门槛判定见 [`agent-notes/README.md`](agent-notes/README.md)「何时需要写一份」。）
-2. 上面四条自检跑过并留了输出吗？
+2. 上面的自检跑过并留了输出吗？
 3. 本次踩到的教训定型了吗？定型就当场写进 `local/LESSONS.md`。
 4. Agent Note 积压了吗？跑 `ls docs/mozi/agent-notes/implemented/*/*.md | wc -l`，超过 20 条就按 [`agent-notes/README.md`](agent-notes/README.md)「归档与删除」的三项挑一批归档或合并。这是归档唯一的执行位置。
 
