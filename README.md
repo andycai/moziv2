@@ -71,6 +71,8 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/gamedev/` | 游戏开发领域技能：`unity-mode`、`skynet-mode` 两个薄模式技能（触发表走 mozi-mode 的 playbook） |
 | `skills/gamedev/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
 | `skills/gamedev/fantasy-net/` | Fantasy.Net / Fantasy.Unity 框架参考（vendored：ECS、FTask、协议、Roaming/Address、服务发现、K8s 部署、Unity 接入） |
+| `skills/gamedev/skynet-dev/` | skynet Lua 服务端开发与复审：服务模型、消息契约、cluster、socket 分包、sproto、sharedata、存储、debug_console |
+| `skills/gamedev/next-dev/` | nextmvp 全栈开发入口：放置判定、协议/配置表流水线、双端 Handler、构建与冒烟判据 |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |

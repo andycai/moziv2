@@ -50,7 +50,8 @@
       "pptx",
       "photocraft",
       "fantasy-net",
-      "skynet-dev"
+      "skynet-dev",
+      "next-dev"
     ],
     "gamedev-fullstack": [
       "mozi-mode",
@@ -67,7 +68,8 @@
       "pptx",
       "photocraft",
       "fantasy-net",
-      "skynet-dev"
+      "skynet-dev",
+      "next-dev"
     ]
   },
   "managed": [

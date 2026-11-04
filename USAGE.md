@@ -259,6 +259,8 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 | `docx` / `pdf` / `pptx` / `xlsx` | 办公文档读写（vendored） |
 | `photocraft` | 驱动 PhotoCraft：无头转换、引擎命令、控制通道、MCP |
 | `fantasy-net` | Fantasy.Net / Fantasy.Unity 框架参考（vendored）：ECS/Scene、FTask、协议、Roaming/Address、服务发现、K8s、Unity 接入 |
+| `skynet-dev` | skynet Lua 服务端开发与复审：服务生命周期、消息契约、cluster、socket、sproto、sharedata、存储、观测 |
+| `next-dev` | nextmvp 全栈开发入口：代码放置、协议/配置表流水线、双端 Handler、构建与冒烟 |
 
 `skills/unity/`、`skills/office/` 是上游技能仓库的原样副本，不改写上游内容；`.pi-lens.json` 把它们排除在诊断之外。
 

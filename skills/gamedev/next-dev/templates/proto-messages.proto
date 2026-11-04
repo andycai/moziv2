@@ -1,0 +1,30 @@
+// 协议声明片段：复制后改消息名与字段。
+//
+// 位置：Server/protocol/Outer/OuterMessage.proto（外网）；Inner/ 尚未建立。
+// 命名：{发起方}2{目标方}_{功能} —— C2G_（客户端→Gate）、G2C_（Gate→客户端，含推送）。
+// 行尾注释决定导出工具生成什么接口，写错的表现是「配对的 Response 没生成」或「Handler 不注册」。
+//
+// 改完跑 tools/proto/gen.sh：协议号写进 OpCode.Cache，双端与 skynet 生成物一起更新。
+// 协议号不在这里维护，不要写数字。
+
+syntax = "proto3";
+package Nextmvp.Message;
+
+// 请求：Response 必须紧跟其后并标 IResponse
+message C2G_QueryProfileRequest // IRequest,G2C_QueryProfileResponse
+{
+    string Account = 1;
+}
+
+message G2C_QueryProfileResponse // IResponse
+{
+    int64 PlayerId = 1;
+    int32 Level = 2;
+}
+
+// 服务器主动推送：单向消息
+message G2C_ProfileChanged // IMessage
+{
+    int64 PlayerId = 1;
+    int32 Level = 2;
+}
