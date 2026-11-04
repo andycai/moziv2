@@ -46,20 +46,31 @@ skynet.fork(function()
 end)
 ```
 
-- `response("TEST")` 返回是否还没回应过，用于"先回错、后回结果"的分支判断。
-- 不回应的路径必须显式 `skynet.ignoreret()`，否则会话号会挂在服务里。
+- `response("TEST")` 返回是否还没回应过（未回时 `true`，回完变 `false`），用于"先回错、后回结果"的分支判断。
+- 不回应的路径必须显式 `skynet.ignoreret()`，否则会话号挂在服务里，框架会打 `Maybe forgot response session N from :ADDR`。
 
 ## 错误如何传播
 
-- dispatch 里抛出的 error → 节点级崩溃（见 [index.md](index.md) 第 5 条）。要隔离就把业务包在 `pcall` 里，用 `response(false)` 回错。
-- 回应是 `PTYPE_ERROR`（`response(false)`，或来源服务在处理途中退出）→ 发起方 `skynet.call` 抛 `call failed`。
-- 目标地址已失效 → `skynet.call` 抛 `call to invalid address`。
-- `send` 触发的一切错误只在日志里出现，发起方永远成功。
+两条路径的行为不同，分清楚就能直接定位：
+
+| 服务端发生什么 | 调用方（`call`）看到 | 日志 | 节点 |
+| --- | --- | --- | --- |
+| 抛了 error | `call failed` | `lua call [.. to .. : N msgsz = M] error : ...` | 继续跑 |
+| 正常返回但没 `ret` | **永久挂起** | `Maybe forgot response session N from :ADDR` | 继续跑 |
+| `response(false)` | `call failed` | — | 继续跑 |
+| 服务在处理中退出 | `call failed` | — | 继续跑 |
+| 目标地址已失效 | `call to invalid address` | — | 继续跑 |
+
+以上均实测于 skynet master（单节点、`harbor = 0`）。要点：
+
+- **节点不会因为 dispatch 报错而退出**。C 侧 `lua_pcall` 接住、打日志、销毁那条协程，服务继续处理后续消息。
+- 对 `send` 进来的消息，上表第三列之外无人知晓：发方永远"成功"，错误只存在日志里。
+- 真正难查的是第二行：没有任何 error，只有一条 `Maybe forgot response` 警告（而且只在会话泄漏时打），对端就那样挂着。排查时先 `grep 'Maybe forgot response'`。
 
 ## 载荷
 
 - `skynet.pack(...)` 生成 `msg, sz`，`skynet.unpack(msg, sz)` 还原；`skynet.packstring` 用于需要字符串的场合，`skynet.tostring` 转成文本而不解析。
-- 大包会失败：`call` 的 `pack` 返回 nil 时框架会改发 `PTYPE_ERROR`，不要假定任意大的 table 都能传。
+- 没有实际的消息大小上限（`MESSAGE_TYPE_MASK` 是 `SIZE_MAX >> 8`，64 位下可达 2^56 字节）；实测 4MB 字符串往返正常。真正的限制是内存与序列化开销，不是一段硬阈值。
 - 跨服务传的是副本，别用 `pack` 传函数、userdata、coroutine；需要共享句柄就传 id 并在接收端查表。
 
 ## 命令分派约定

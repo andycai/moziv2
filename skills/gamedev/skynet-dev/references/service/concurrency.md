@@ -2,18 +2,19 @@
 
 读它的时机：要在消息处理里做异步、出现时序错乱/状态被改、或要写定时逻辑。
 
-## 时间单位
+## 时间 API
 
-全部是 **1/100 秒（centisecond）**：
+两个容易搞混的时间接口：
 
 ```lua
-skynet.sleep(100)                    -- 睡 1 秒
+skynet.sleep(100)                    -- 睡 1 秒（ti 单位 = 1/100 秒）
 skynet.timeout(50, function() end)   -- 50cs 后执行
-skynet.time()                        -- 节点启动至今的 cs 数
-skynet.starttime()                   -- 节点启动时刻
+skynet.now()                         -- 节点启动至今的 cs 数
+skynet.time()                        -- 当前的 UTC 时间，单位是秒（= now/100 + starttime）
+skynet.starttime()                   -- 节点启动时刻（秒）
 ```
 
-精度不保证：`sleep` 只保证"不早于"，密集定时器下会晚。需要绝对时间就记 `skynet.time()` 并自己算差值。
+**`sleep`/`timeout`/`now` 是 centisecond，`time` 是秒。** 三者混用是"定时器快了 100 倍"的典型来源，需要绝对时间就用 `skynet.time()`，算间隔用 `skynet.now()`。
 
 ## 挂起即让出
 
@@ -59,6 +60,7 @@ end
 
 - `skynet.timeout(ti, f)` 由框架的定时器线程触发，`f` 在新的协程里跑，不串行于当前消息。
 - 定时器回调里再次 `timeout` 就得到周期循环；服务退出后仍在排队的定时器不会再触发。
+- 精度不保证：`sleep` 只保证"不早于"，定时器密集时会晚。
 - 超时调用没有内置 API，用下面的形状（`skynet.fork` + `sleep` + `wakeup`）：
 
 ```lua

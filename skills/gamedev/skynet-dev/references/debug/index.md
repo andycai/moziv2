@@ -9,22 +9,26 @@ skynet 的主要观测口是 **debug console**（`service/debug_console.lua`）�
 | 命令 | 作用 |
 | --- | --- |
 | `list` | 列出所有服务（地址 + 名字），第一个怀疑点先看它 |
-| `stat <addr>` / `stat` | 服务消息队列长度、CPU、消息条数（`skynet.stat`） |
+| `stat` | 汇总所有服务：消息队列长度、CPU、消息条数（接受一个超时秒数参数） |
 | `info <addr>` | 调用该服务通过 `skynet.info_func` 注册的取数函数 |
-| `mem <addr>` / `jmem` / `cmem` | Lua 内存 / LuaJIT 内存 / C 内存 |
-| `gc <addr>` | 强制 GC，排查内存是否可回收 |
-| `service` / `task <addr>` | 查看服务里未完成的协程堆栈（定位"卡在哪"） |
+| `mem` / `cmem` / `jmem` | Lua 内存 / C 内存 / jemalloc 统计（全节点汇总，不接受地址） |
+| `gc` | 让所有 Lua 服务做一次 GC |
+| `service` / `task <addr>` | 唯一服务名单 / 该服务未完成的协程堆栈（定位"卡在哪"） |
+| `uniqtask <addr>` | 同上，但只展开唯一任务 |
 | `inject <addr> <file>` | 在服务里执行脚本（热更/临时调试） |
 | `signal <addr> <sig>` | 向服务发信号（如 `KILL`） |
-| `logon` / `logoff <addr>` | 打开/关闭该服务的消息日志 |
-| `trace <addr> <proto> <flag>` | 打开消息跟踪 |
+| `logon <addr>` / `logoff <addr>` | 打开/关闭该服务的消息日志 |
+| `trace <addr> [proto] [on\|off]` | 打开消息跟踪 |
 | `netstat` | 连接统计 |
 | `ping <addr>` | 探测服务活着 |
-| `exit` / `kill <addr>` | 退出服务 |
+| `exit <addr>` / `kill <addr>` | 让服务退出 |
+| `clearcache` | 清 `require` 缓存 |
+| `profactive [on\|off]` / `dumpheap` | jemalloc 堆分析，**不是** 服务 CPU 的 profile |
+| `getenv <name>` / `setenv <name> <value>` | 读写节点内配置值 |
 
 `stat` 与 `task` 是排障主力：
 
-- `mqlen` 持续增长 = 该服务消费不过来（或卡在某个挂起点上）。
+- `stat` 输出里某个服务的 `mqlen` 持续增长 = 它消费不过来（或卡在某个挂起点上）。它是全节点汇总，不按地址查；要单服务的数字就 `skynet.stat` 或者用 `info`。
 - `task <addr>` 能看到每个未完成协程卡在哪一行——"调用方永远不返回"基本都靠它定位。
 
 ## 服务内部
@@ -62,11 +66,12 @@ end
 ## 排查顺序（按命中率）
 
 1. **是不是卡在 `call`**：`task <addr>` 看协程堆栈。
-2. **是不是过载**：`stat <addr>` 的 `mqlen` 与 CPU。
+2. **是不是过载**：`stat` 里该服务的 `mqlen` 与 CPU 列。
 3. **是不是服务已经不在了**：`list` 里有没有它，调用方是不是拿到了 `call to invalid address`。
-4. **是不是整个节点崩了**：日志最后一条 error（未捕获的 error 会带走节点）。
-5. **是不是内存**：`mem`/`cmem` 反复 `gc` 后是否回落；不回落多半是 C 指针没释放（见 [../socket/index.md](../socket/index.md)）。
-6. **是不是某条消息特别慢**：`trace` + `profile`。
+4. **是不是整体异常**：日志里的 `lua call [.. to .. : N msgsz = M] error :` 行——出现它说明某条 dispatch 报错，节点不会因此退出。
+5. **是不是忘了回应**：`grep 'Maybe forgot response'` ——这是 `call` 永久挂起的头号原因。
+6. **是不是内存**：`mem`/`cmem` 反复 `gc` 后是否回落；不回落多半是 C 指针没释放（见 [../socket/index.md](../socket/index.md)）。
+7. **是不是某条消息特别慢**：`trace` + `profile`。
 
 ## 线上纪律
 

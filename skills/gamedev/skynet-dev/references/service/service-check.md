@@ -7,7 +7,8 @@
 - [ ] dispatch 的每条分支都恰好回应一次：`ret`/`retpack` 与 `response(...)` 不混用，`response` 只调用一次。
 - [ ] 提前返回或异常路径都有回应，或显式 `skynet.ignoreret()`。
 - [ ] `send` 路径（`session == 0`）没有依赖回应的逻辑。
-- [ ] 业务异常被 `pcall`/`response(false)` 接住——裸 error 会带走整个节点。
+- [ ] 业务异常被 `pcall`/`response(false)` 接住——裸 error 不杀节点也不会挂住调用方（它拿到 `call failed`），但 `send` 进来时错误只剩一条日志，必须自己接住才能做补偿。
+- [ ] 没有"正常返回而不回应"的分支（它只会留下一条 `Maybe forgot response` 日志，对端永久挂起）。
 - [ ] `skynet.fork` 出的协程自己处理 error，否则错误无人接。
 
 ## 状态与并发

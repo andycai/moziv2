@@ -14,7 +14,7 @@ skynet.stat("message")   -- 处理过的消息条数
 
 `mqlen` 是唯一能直接反映"服务跟不上"的指标：它在稳定负载下应当有界。持续单调增长就是过载，且瓶颈就在这个服务（它的上游会一起堆积）。
 
-单条消息耗时用 `profile.start/stop`（剔除挂起时间），按命令维度聚合（见 [../debug/index.md](debug/index.md)）。
+单条消息耗时用 `profile.start/stop`（剔除挂起时间），按命令维度聚合（见 [index.md](debug/index.md)）。
 
 ## 优化顺序
 
@@ -44,5 +44,5 @@ skynet.stat("message")   -- 处理过的消息条数
 
 ## 下一步
 
-- 观测工具细节 → [../debug/index.md](debug/index.md)
-- 并发陷阱 → [../service/concurrency.md](service/concurrency.md)
+- 观测工具细节 → [index.md](debug/index.md)
+- 并发陷阱 → [concurrency.md](service/concurrency.md)

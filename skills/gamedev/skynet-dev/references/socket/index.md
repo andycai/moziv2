@@ -29,8 +29,8 @@ socket.close(client_fd)
 socket.pause(client_fd)                    -- 暂停接收
 ```
 
-- `socket.read` 是挂起式的阻塞读，包在 `pcall` 里，断线会抛错。
-- `socket.limit(fd, n)` / `socket.warning(fd, cb)` 处理"发送缓冲堆积"：对端不收，你的内存会涨。
+- `socket.read(fd, sz)` 是挂起式阻塞读：**断线时返回 `false, 残余数据`，不抛错**。没检查 `false` 就会把半个包当成完整包处理。需要“断线即异常”的语义用 `http.sockethelper`（它把读失败包装成 throw）。
+- `socket.limit(fd, n)` 限制接收缓冲上限；`socket.warning(fd, cb)` 在发送缓冲堆积时回调。对端不收时，你这边内存会涨，两者至少用一个。
 - 一个 fd 同时只该有一个服务在读写。转交时用 `skynet.redirect`，别两个服务各读一半。
 
 ## 网关（gate / gateserver）

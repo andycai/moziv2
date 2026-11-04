@@ -46,11 +46,11 @@ end)
 
 ## 五条硬规则
 
-1. **时间单位是 1/100 秒**：`skynet.sleep(ti)`、`skynet.timeout(ti, f)`、`skynet.time()` 全按 centisecond 计。把毫秒直接填进去会得到 1/10 的时长。
-2. **`call` 必须被回应恰好一次**。忘了 `ret` 会让调用方永久挂起，多了会报 `Can't response more than once`。
+1. **时间单位**：`skynet.sleep(ti)` / `skynet.timeout(ti, f)` / `skynet.now()` 是 **1/100 秒（centisecond）**；`skynet.time()` 例外，它返回**秒**级的 UTC 时间。把毫秒直接填进去会得到 1/10 的时长。
+2. **`call` 必须被回应恰好一次**。抛 error 会被告知（调用方拿到 `call failed`），但**正常返回而忘了 `ret`** 只会让框架打一条 `Maybe forgot response session N from :ADDR` 日志，调用方永久挂起。多了会报 `Can't response more than once`。
 3. **服务之间不共享可变 table**；跨服务传的是消息序列化后的副本。要共享只读大表用 [sharedata](../state/index.md)。
 4. **单服务是单点**。同一条消息处理链上卡住的服务会让上游 `mqlen` 单调增长，这就是线上"卡顿"的常见形态。
-5. **未捕获的 error 会带走整个节点**。`skynet.dispatch_message` 以 `assert(succ, err)` 收尾，服务不隔离错误——dispatch 里的异常必须自己接住。
+5. **dispatch 里的 error 不杀节点，也不挂调用方**。C 侧 `lua_pcall` 接住它、打一条 `lua call [.. to .. : N msgsz = M] error : ...` 日志，那条协程销毁，节点继续跑；若是 `call` 进来的，调用方拿到 `call failed`；若是 `send` 进来的，发方毫无感知。真正会挂住的是"正常返回却没 `ret`"。
 
 ## 下一步
 

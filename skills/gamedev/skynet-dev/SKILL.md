@@ -12,7 +12,7 @@ skynet 的领域知识：服务模型、消息契约、接入、集群、存储�
 ## 五条不可让步的规则
 
 1. **时间单位是 1/100 秒**。`sleep(100)` 才是 1 秒。
-2. **`call` 必须被回应恰好一次**。漏回应 = 调用方永久挂起；未捕获的 error 会带走整个节点。
+2. **`call` 必须被回应恰好一次**。抛 error 会被告知（调用方拿到 `call failed`），但正常返回而忘了 `ret` 只会留下一条 `Maybe forgot response` 日志、对端永久挂起；多了会报 `Can't response more than once`。
 3. **挂起点之后状态可能已被改**。每个 `call`/`sleep` 后重读状态，或整段放进 `skynet.queue` 临界区。
 4. **只读表用 sharedata/sharetable，可变状态归单一服务**。往只读表里写不报错也不生效。
 5. **接入层分包是应用层责任**。默认 2 字节大端长度头，单包 65535 上限。
@@ -61,7 +61,7 @@ skynet 的领域知识：服务模型、消息契约、接入、集群、存储�
 
 ```bash
 ./skynet examples/config      # 起节点
-# 另一个终端：telnet 127.0.0.1 8000 → list / stat <addr> / task <addr>
+# 另一个终端：telnet 127.0.0.1 8000 → list / stat / task <addr>
 ```
 
 跑不起来就说结论是 `推断`，附日志或 `task` 堆栈。没有 `stat`/`task` 证据的性能结论一律不算交付。
