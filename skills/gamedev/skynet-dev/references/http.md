@@ -32,7 +32,7 @@ local code, url, method, header, body = httpd.read_request(sockethelper.readfunc
 ```lua
 local httpc = require "http.httpc"
 
-httpc.timeout = 300                          -- 连接/请求超时，单位 cs（默认值很小）
+httpc.timeout = 300                          -- 连接超时，单位 cs；**默认 nil，即不设超时**
 
 local recvheader = {}                        -- 响应头写进这张表（第 4 个参数）
 local status, body = httpc.get("example.com", "/api/x?y=1", recvheader)
@@ -40,7 +40,7 @@ local status2, body2 = httpc.post("example.com", "/api/x", { y = 1 })
 local s3, b3 = httpc.request("PUT", host, url, recvheader, requestheader, content)
 ```
 
-**返回值只有两个：`status, body`。** 响应头不是返回值，而是你传进去的 `recvheader` 表被就地填充。失败**不返回 nil，而是直接 `error(...)`**，所以必须 `pcall` 包住——不要按"检查 status 是不是 nil"的写法用它。
+**返回值只有两个：`status, body`。** 响应头不是返回值，而是你传进去的 `recvheader` 表被就地填充。失败**不返回 nil，而是直接 `error(...)`**。实测：连一个没人监听的端口，`pcall` 拿到 `false, "[Socket Error] : connect failed host = 127.0.0.1 port = 80 timeout = nil err = ..."`——注意 `timeout = nil`，它默认根本没设超时，必须自己赋 `httpc.timeout`。
 - 默认没有连接复用（每次 request 新建连接、关闭），高频调用会累积 TIME_WAIT；批量场景自己维持 channel 或换成长期连接协议。
 - 需要限制响应大小时用 `httpc.request_stream` 自己读 body。
 - HTTPS 走 `lualib/http/tlshelper.lua`，依赖编译时带 TLS 支持。
