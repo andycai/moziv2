@@ -33,7 +33,7 @@
 - **profile 内容必须互不相同：** `status` 靠目标上的链接集合反推 profile，`profile_problems` 因此拒绝内容相同的两个 profile（`all` 除外）。给某个 profile 加技能时，若它会与另一个 profile 重合，就得让被包含的一方退休——`engineering` 就是这样退休的。
 - **技能分类布局：** 技能一律放在一层分类目录下（`skills/<分类>/<技能>/SKILL.md`）；`link` 在目标 `skills/` 下建立平铺链接（`skills/<技能>` → 具体技能目录，不镜像分类层级，harness 的技能发现只扫目标 skills/ 顶层）；跨技能引用 `../<技能>/playbooks/…` 按**技能名**解析到该技能自己的分类目录（`skill_dependencies` 查 `sources[name].parent`，重名已被拒绝所以名字是唯一键），引用方与被引用方可以分居两类；这种写法只在发布后的平铺树下可点，源树里点不开，由 `status` 的依赖检查兜住（不是错，别去「修」它）。
 - **模式技能发布前提：** 模式技能必须与 mozi-mode 一起 link——目标上 `../mozi-mode/…` 经 sibling 平铺链接解析，单独 link 模式技能时其触发表全是死链。
-- **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本，不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这两个分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。`.pi-lens.json` 把这两个目录排除在诊断之外，规则级 `ignorePaths` 保证显式点探也不报警。
+- **vendored 技能分类：** `skills/unity/`、`skills/office/` 与 `skills/gamedev/fantasy-net/` 是上游技能仓库的原样副本，不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这些分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。`fantasy-net/templates/` 下的 `bin/`、`obj/`、`Fantasy.xsd` 是 C# 语言服务器就地 build 的产物，已进 `.gitignore`——不要清理成「改动」，也不要提交。`.pi-lens.json` 把这三个目录排除在诊断之外，规则级 `ignorePaths` 保证显式点探也不报警。
 - **行数预算：** `SKILL.md` ≤110 行、每个 playbook ≤40 行、技能根目录按需规程 ≤200 行 / 11000 字符、`description` ≤200 字，数值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`。**当前没有脚本执行这些预算**，超限靠复审发现。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`，五层生命周期与六个分类见 `agent-notes/README.md`。
 - **无脚本、无测试目录：** 本仓库没有 `docs/mozi/scripts/`、没有 `tests/`、没有交付证据门禁。可复跑的回归只有三条：死引用 grep、`py_compile`、临时目录跑通 `link`/`copy`/`status`。

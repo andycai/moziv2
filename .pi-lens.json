@@ -2,12 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/apmantza/pi-lens/master/docs/schema/pi-lens-config-v1.json",
   "ignore": [
     "skills/unity/**",
-    "skills/office/**"
+    "skills/office/**",
+    "skills/gamedev/fantasy-net/**"
   ],
   "rules": {
-    "reportMissingImports": { "ignorePaths": ["skills/unity/**", "skills/office/**"] },
-    "reportAttributeAccessIssue": { "ignorePaths": ["skills/unity/**", "skills/office/**"] },
-    "unchecked-throwing-call-python": { "ignorePaths": ["skills/unity/**", "skills/office/**"] },
-    "no-xxe-vulnerable-xml-parser": { "ignorePaths": ["skills/unity/**", "skills/office/**"] }
+    "reportMissingImports": { "ignorePaths": ["skills/unity/**", "skills/office/**", "skills/gamedev/fantasy-net/**"] },
+    "reportAttributeAccessIssue": { "ignorePaths": ["skills/unity/**", "skills/office/**", "skills/gamedev/fantasy-net/**"] },
+    "unchecked-throwing-call-python": { "ignorePaths": ["skills/unity/**", "skills/office/**", "skills/gamedev/fantasy-net/**"] },
+    "no-xxe-vulnerable-xml-parser": { "ignorePaths": ["skills/unity/**", "skills/office/**", "skills/gamedev/fantasy-net/**"] }
   }
 }
