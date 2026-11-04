@@ -11,7 +11,7 @@ skynet 的主要观测口是 **debug console**（`service/debug_console.lua`）�
 | `list` | 列出所有服务（地址 + 名字），第一个怀疑点先看它 |
 | `stat` | 汇总所有服务：消息队列长度、CPU、消息条数（可选一个超时参数，单位 1/100 秒；默认 300 = 3 秒） |
 | `info <addr>` | 调用该服务通过 `skynet.info_func` 注册的取数函数 |
-| `mem` / `cmem` / `jmem` | Lua 内存 / C 内存 / jemalloc 统计（全节点汇总，不接受地址；同样收一个 cs 超时参数） |
+| `mem` / `cmem` / `jmem` | `mem`（收一个 cs 超时参数）汇总 Lua 内存；`cmem` / `jmem` 为零参函数，分别输出 C 内存与 jemalloc 统计 |
 | `gc` | 让所有 Lua 服务做一次 GC |
 | `service` / `task <addr>` | 唯一服务名单 / 该服务未完成的协程堆栈（定位"卡在哪"） |
 | `uniqtask <addr>` | 同上，但只展开唯一任务 |
