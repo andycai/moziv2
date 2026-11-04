@@ -129,7 +129,7 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 
 ### 2.2 profile
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前五个：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`skynet`、`photocraft`、`all`。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前六个：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`skynet`、`photocraft`、`gamedev-fullstack`（客户端 + 服务端全域）、`all`。
 
 `link --profile` 校验三条：引用的技能存在；有共享 playbook 依赖的技能其依赖同组；`all` 覆盖全部技能。不指定 profile 时链接全部技能，并保留目标上已有的其它链接。
 
@@ -258,6 +258,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 | `unity-cli` / `unity-pipeline` / `ui-ugui` | Unity 编辑器与 uGUI 操作（vendored） |
 | `docx` / `pdf` / `pptx` / `xlsx` | 办公文档读写（vendored） |
 | `photocraft` | 驱动 PhotoCraft：无头转换、引擎命令、控制通道、MCP |
+| `fantasy-net` | Fantasy.Net / Fantasy.Unity 框架参考（vendored）：ECS/Scene、FTask、协议、Roaming/Address、服务发现、K8s、Unity 接入 |
 
 `skills/unity/`、`skills/office/` 是上游技能仓库的原样副本，不改写上游内容；`.pi-lens.json` 把它们排除在诊断之外。
 
