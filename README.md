@@ -34,7 +34,9 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## profile 与升级策略
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`skynet`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`skynet`、`photocraft`、`gamedev-fullstack`（客户端 + 服务端全域：`all` 的子集）、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
+
+`gamedev-fullstack` 当前与 `all` 逐项相同。这是允许的（`profile_problems` 对 `all` 不做内容重复判定），但代价是 `infer_profile` 按字典序先命中 `all`：目标上没有版本戳时，这一组链接会被反推成 `all`。已发布过的目标不受影响，戳里记着真实 profile 名；手工新建链接的目标要判准，得跑一次 `publish --profile gamedev-fullstack`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
 
@@ -68,12 +70,13 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/mozi/mozi-prd/` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `skills/gamedev/` | 游戏开发领域技能：`unity-mode`、`skynet-mode` 两个薄模式技能（触发表走 mozi-mode 的 playbook） |
 | `skills/gamedev/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
+| `skills/gamedev/fantasy-net/` | Fantasy.Net / Fantasy.Unity 框架参考（vendored：ECS、FTask、协议、Roaming/Address、服务发现、K8s 部署、Unity 接入） |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
 | `mozi.py` | 发布器：`publish` / `status` / `link` / `copy` / `unlink` |
-| `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
+| `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office`、`skills/gamedev/fantasy-net` 排除在诊断之外 |
 
 ## 设计取向
 
