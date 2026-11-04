@@ -138,8 +138,7 @@ COMMANDS = """常用命令（publish 是前门；link/copy/unlink 保留给只�
 易错开关：
 
   --dry-run    只打印将要做的动作，不落盘
-  --profile    技能 bundle，定义在 manifest.json 的 profiles：core / unity / skynet / photocraft /
-               gamedev-fullstack / all；
+  --profile    技能 bundle，定义在 manifest.json 的 profiles（见下）；
                profile 自动校验共享依赖在其组内，all 必须覆盖全部技能
   --managed    fail | preserve-local | overwrite；默认 overwrite。managed 归上游所有，
                覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
@@ -158,6 +157,18 @@ COMMANDS = """常用命令（publish 是前门；link/copy/unlink 保留给只�
 def fail(message: str) -> int:
     print("error: " + message, file=sys.stderr)
     return 2
+
+
+def profile_label() -> str:
+    """`--profile` 的候选名单：从 manifest.json 读，手写名单必然在加 profile 时漂移。
+
+    读不到时退回一句话而不是硬编码名单——与实际清单不符的枚举比没有枚举更误导。
+    """
+    try:
+        names = sorted(load_manifest().profiles)
+    except (OSError, ValueError):
+        return "见 manifest.json"
+    return " / ".join(names) if names else "见 manifest.json"
 
 
 @dataclass(frozen=True)
@@ -1953,7 +1964,7 @@ def main() -> int:
     publish = add("publish", "一次发布：技能链到 <技能根>/skills、知识拷到 <项目根>，并写版本戳")
     publish.add_argument("--project", help="知识根（默认与 -t 相同）：docs/mozi/ 与根文档落在这一层")
     publish.add_argument("--harness", help="技能根的相对路径（如 .agents）；默认按版本戳或 .agents 推定")
-    publish.add_argument("--profile", help="技能 bundle：core / unity / skynet / photocraft / all")
+    publish.add_argument("--profile", help=f"技能 bundle：{profile_label()}")
     publish.add_argument("--only", choices=("link", "copy"), help="只做其中一段（版本戳只更新这一段）")
     publish.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
     publish.add_argument("--seeded", choices=STRATEGIES, help="seeded 冲突策略（默认 preserve-local）")
@@ -1962,7 +1973,7 @@ def main() -> int:
     publish.add_argument("--no-stamp", action="store_true", help="不写版本戳（默认写）")
     add("link", "先把技能符号链接进去；带 --profile 时只链接该 bundle")
     link = sub.choices["link"]
-    link.add_argument("--profile", help="技能 bundle：core / unity / skynet / photocraft / all（默认全部）")
+    link.add_argument("--profile", help=f"技能 bundle：{profile_label()}（默认全部）")
     link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
     copy = add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径")
     copy.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
