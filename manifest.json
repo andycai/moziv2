@@ -1,6 +1,6 @@
 {
   "schema": 6,
-  "version": "7.0.0",
+  "version": "7.1.0",
   "profiles": {
     "core": [
       "mozi-mode",
@@ -48,7 +48,24 @@
       "docx",
       "xlsx",
       "pptx",
-      "photocraft"
+      "photocraft",
+      "fantasy-net"
+    ],
+    "gamedev-fullstack": [
+      "mozi-mode",
+      "mozi-overhaul",
+      "mozi-prd",
+      "unity-mode",
+      "skynet-mode",
+      "unity-cli",
+      "unity-pipeline",
+      "ui-ugui",
+      "pdf",
+      "docx",
+      "xlsx",
+      "pptx",
+      "photocraft",
+      "fantasy-net"
     ]
   },
   "managed": [
