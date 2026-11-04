@@ -49,7 +49,8 @@
       "xlsx",
       "pptx",
       "photocraft",
-      "fantasy-net"
+      "fantasy-net",
+      "skynet-dev"
     ],
     "gamedev-fullstack": [
       "mozi-mode",
@@ -65,7 +66,8 @@
       "xlsx",
       "pptx",
       "photocraft",
-      "fantasy-net"
+      "fantasy-net",
+      "skynet-dev"
     ]
   },
   "managed": [
