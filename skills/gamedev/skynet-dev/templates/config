@@ -1,0 +1,64 @@
+-- 最小可用 skynet 启动配置
+-- 用法：./skynet <本文件路径>；路径项相对 root 解析。
+-- 复杂项目用 include "config.path" 拆出路径段，再 include "config.xxx" 拆分节点差异。
+
+root = "./"
+
+-- 并行度：worker 线程数，一般取 CPU 核数。它不限制服务数量。
+thread = 8
+
+-- 单个 worker 的消息队列容量；过小会在高负载下丢消息（框架会打印 warn）。
+-- mqueue = 1024
+
+-- 服务脚本搜索路径：start 脚本、newservice 的名字都在这里找。
+-- 少一段路径的典型症状是 "Can't load .../xxx.lua"。
+luaservice = root .. "service/?.lua;" .. root .. "lualib/?.lua;" .. root .. "examples/?.lua"
+
+-- Lua 模块 require 的搜索路径（loader 会追加服务自身目录）。
+-- lua_path = root .. "lualib/?.lua;" .. root .. "lualib/?/init.lua"
+
+-- C 服务 .so 的搜索路径。
+cpath = root .. "cservice/?.so"
+
+-- 引导服务，几乎不需要改。
+bootstrap = "snlua bootstrap"
+
+-- 启动脚本名（相对 luaservice）。它只在启动时跑一次，通常拉起常驻服务后 skynet.exit()。
+start = "main"
+
+-- ---- 单节点模式（最简单）----
+-- harbor = 0 时没有跨节点能力，standalone 必须留空。
+-- harbor = 0
+
+-- ---- 多节点模式 ----
+-- harbor 是本节点 id，必须各节点唯一；0 表示单节点。
+-- address 是本节点内部监听地址，端口不能与同机其它进程冲突。
+harbor = 1
+address = "127.0.0.1:2526"
+
+-- 集群中心地址（由提供 standalone 的那台节点提供）。
+master = "127.0.0.1:2013"
+
+-- 本节点是否提供集群中心：通常只有一台节点配置这一项。
+standalone = "0.0.0.0:2013"
+
+-- 集群节点名 → 地址的映射文件；也可运行时用 cluster.reload{...} 覆盖。
+-- cluster = root .. "examples/clustername.lua"
+
+-- ---- 日志 ----
+-- logger = nil 时日志打到控制台；指定服务名（如 "logger"）则走日志服务。
+logger = nil
+logpath = "."
+
+-- daemon 模式：写 pid 文件并转入后台。必须同时配置 logger，否则日志丢失。
+-- daemon = "./skynet.pid"
+
+-- ---- 其它 ----
+-- 统计每个服务的 CPU 时间；关闭会影响 stat("cpu") 与 profile 的意义。
+profile = true
+
+-- snax 服务搜索路径；不为遗留 snax 服务写代码时不需要。
+-- snax = root .. "examples/?.lua"
+
+-- 每个 Lua 服务加载前执行的脚本。慎用：会污染所有服务的全局环境。
+-- preload = root .. "examples/preload.lua"
