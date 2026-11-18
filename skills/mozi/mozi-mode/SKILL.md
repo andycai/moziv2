@@ -64,6 +64,7 @@ disable-model-invocation: true
 2. **报告证据**：交付类按 [GATES.md](./GATES.md) 走完四段；回复里带候选 SHA、各段结果、finding 处置与缺口。
 3. **清理 worktree**：建过 worktree 才适用；命令与顺序见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期。`git worktree remove` 会静默删掉切片里的被忽略文件，先 `status --ignored` 归档；未验收、未合入、脏目录或要保留的现场不删。
 4. **结论带标签**：按原则 3 的三种等级标注，别把推断写成实测。
+5. **写 Agent Note**：先按 `docs/mozi/agent-notes/README.md` 的「何时需要写一份」判一遍——命中闭集（改变对外契约 / 放弃了一个真实备选 / 移除或取代既有决策 / 形成长期归属约束）就在同一变更里新增或更新一份记录；一个变更最多一条，先 `ls docs/mozi/agent-notes/implemented/*/*.md` 看有没有同类记录该改写而不是新增。不命中就写 `skip: 不在闭集`。漏写这一项没有任何信号：没有检查会变红，也不会有人问起——所以它只能待在这里，不能靠“想起来”。
 
 ## 证据输出
 
