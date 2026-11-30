@@ -92,6 +92,7 @@
     "docs/mozi/local/SKYNET-GUIDE.md"
   ],
   "directories": [
-    ".mozi/handoff"
+    ".mozi/handoff",
+    ".mozi/reports"
   ]
 }
