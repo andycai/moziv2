@@ -1,6 +1,6 @@
 ---
 name: mozi-mode
-description: mozi 的 agent 风格：回复简洁但信息完整、把独立切片交给子 agent 并行实现、交付前派发独立验收与独立审查并由脚本核对证据、无 slop 的文字、简单的代码、经过验证的工作。用于 mozi、/mozi-mode，或要求按这种风格工作。
+description: mozi 的轻量级 agent 工作流：按触发表把任务路由到对应 playbook，把独立切片交给子 agent 并行实现，交付前派发独立验收与独立审查并把 A/B/C 四段证据写进回复，结论带实测/推断/猜测标签。用于 mozi、/mozi-mode，或要求按这种风格工作。
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ disable-model-invocation: true
 | --- | --- | --- |
 | 缺陷：东西坏了、输出不对、报错、回归 | [bug-fix](./playbooks/bug-fix.md) | 带"慢"但没数字 → hillclimb；只要分析不要修 → investigate |
 | 新行为：加个 X、支持 Y、实现 Z | [feature](./playbooks/feature.md) | 纯结构调整且零行为变化 → refactor |
-| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；只要解释、不要候选清单、"别改代码" → investigate；要可批准的候选清单 → `mozi-overhaul` 的体检模式（技能根里没有它时先走 clarify 补确认门） |
+| "为什么"、"怎么实现的"、"在哪"、方案权衡，且没要求改代码 | [investigate](./playbooks/investigate.md) | 有明确缺陷的 bug → bug-fix（investigate 是它的前 1-3 步）；要可批准的候选清单 → 见下方 mozi-overhaul 段 |
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
@@ -40,7 +40,7 @@ disable-model-invocation: true
 ## 上下文预算
 
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
-- 参考文件只跳一层：`SKILL.md → REFERENCE.md`、`SKILL.md → PARALLEL.md`、`SKILL.md → GATES.md`，不再往下一层追。
+- 参考文件只跳一层（本技能是 `PARALLEL.md`、`GATES.md`），不再往下一层追。
 - 读代码按「入口 → 执行路径 → 相关测试」的顺序，不做全仓通读；搜索先窄后宽。
 - 知识文件按项目入口文档给的顺序加载；`docs/mozi/local/LESSONS.md` 超容量时先合并相近条目再加。
 
@@ -54,13 +54,13 @@ disable-model-invocation: true
 
 ## 验证装置
 
-同一个验证需要跑第二次时，把它固化成可复跑命令：项目已有测试入口就用它，否则在 `scripts/` 写一个最小脚本，把命令写进回复。这样「我验证过了」变成「跑这条命令，输出是这些」——后者可以被下一个会话复核。
+同一个验证需要跑第二次时，把它固化成可复跑命令：项目已有测试入口就用它，否则在项目根的 `scripts/`（没有就建）写一个最小脚本，把命令写进回复。这样「我验证过了」变成「跑这条命令，输出是这些」——后者可以被下一个会话复核。
 
 只做一次、不会重复的验证不必造装置；但要在回复里给出当时的命令与输出。
 
 ## 收尾
 
-1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后不 push，收尾汇总给出提交号与「未纳入」的改动。
+1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后 `git show --stat` 核一次边界，再报提交号。不 push，收尾汇总给出提交号与「未纳入」的改动。
 2. **报告证据**：交付类按 [GATES.md](./GATES.md) 走完四段；回复里带候选 SHA、各段结果、finding 处置与缺口。
 3. **清理 worktree**：建过 worktree 才适用；命令与顺序见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期。`git worktree remove` 会静默删掉切片里的被忽略文件，先 `status --ignored` 归档；未验收、未合入、脏目录或要保留的现场不删。
 4. **结论带标签**：按原则 3 的三种等级标注，别把推断写成实测。
@@ -68,7 +68,7 @@ disable-model-invocation: true
 
 ## 证据输出
 
-investigate、review、handoff、session-pickup 的结论，以及 `python3 mozi.py status` 的输出，统一成四行，缺一行就是没交差：
+investigate、review、handoff、session-pickup 的结论，统一成四行，缺一行就是没交差：
 
 ```text
 结论：……
@@ -85,7 +85,7 @@ investigate、review、handoff、session-pickup 的结论，以及 `python3 mozi
 - 不可逆操作先停下确认：push 到共享分支、force-push、删数据、部署、对外发消息、改写已推送历史。
 - 用户明确「跑到完成」「我去睡了」时持续执行；每个自作主张的决定写进 `handoff`。
 - 与原则 2 的边界：**完成判据缺失**仍要问；**判据已有而方法未定**不问。
-- feature、bug-fix、refactor、hillclimb 默认走 TDD 或等价证据，并按 [GATES.md](./GATES.md) 的默认档派发独立角色：只改文档 → `minimal`（不派），动代码 → `acceptance`（派一个非作者），高风险或用户点名才 `full`（派两个）。不适用时在待办写 `skip: <理由>`，用替代检查并标 `推断`，由用户决定是否接受。没有独立角色时（含没有槽位、不能派生）如实记缺口并标 `推断`，不用父级自测冒充独立通过。
+- feature、bug-fix、refactor、hillclimb 默认走 TDD 或等价证据，并按 [GATES.md](./GATES.md) 的默认档派发独立角色；档位与默认档以它为准，这里不复述。不适用时在待办写 `skip: <理由>`，用替代检查并标 `推断`，由用户决定是否接受。没有独立角色时（含没有槽位、不能派生）如实记缺口并标 `推断`，不用父级自测冒充独立通过。
 
 ## 原则（每个任务都要过一遍；故意写得很短）
 
@@ -94,9 +94,8 @@ investigate、review、handoff、session-pickup 的结论，以及 `python3 mozi
 3. **证据优先于断言。** 每个关键论断带标签：`实测`（你跑过）、`推断`（从代码或历史追溯得出）、`猜测`（明确说出来）。绝不让猜测穿上事实的语气。
 4. **先复现，再修复。** 无法复现的 bug，也无法验证修没修好。先复现、留证，再动手。
 5. **测量期间一次只改一个东西。** 两次测量之间绝不捆两个改动，否则你不知道是哪个起了作用。
-6. **小步切片，每步可验证。** 每个切片结束时处于可证明的状态（测试过、跑过、diff 过、有输出）。按切片逐片提交，未推送的历史随时可整理（`rebase`/`amend`）。
-7. **跳过要可见。** 待办里写 `skip: <理由>`。静默跳过，纪律就蒸发了。
-8. **同一错误犯两次，就把它固化。** 按 `docs/mozi/local/LESSONS.md` 的条目格式追加一行，并给它一个执行者：写成检查或测试比再写一遍提醒更强，只写成文字就标 `doc`。提示词会忘，结构不会。
+6. **小步切片，每步可验证。** 每个切片结束时处于可证明的状态（测试过、跑过、diff 过、有输出）。
+7. **同一错误犯两次，就把它固化。** 按 `docs/mozi/local/LESSONS.md` 的条目格式追加一行，并给它一个执行者：写成检查或测试比再写一遍提醒更强，只写成文字就标 `doc`。提示词会忘，结构不会。
 
 ## 好的输入长什么样（对用户只讲一次，不要每句都讲）
 
