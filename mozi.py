@@ -1228,23 +1228,37 @@ def collect_status(harnesses: list[Roots], manifest: Manifest, sources: dict[str
         actions.append(
             f"python3 mozi.py publish -t {project}{flag} --profile {label}{detail}"
         )
-    knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES] + directory_drift
-    if knowledge_drift:
-        detail = f"（{listing(knowledge_drift)}）"
-        # 建议按状态分：missing/upstream-newer 的文件根本没有本地改动可保，publish 直接
-        # 覆盖就好；把它们归进「要保留本地改动先合并」会让人白翻一遍 diff 去找那个改动。
-        fresh = [
-            row["path"] for row in knowledge if row["state"] in ("upstream-newer", "missing")
-        ]
-        local = [path for path in knowledge_drift if path not in fresh]
-        if fresh and not local:
-            actions.append(f"python3 mozi.py publish -t {project}{detail}：目标上没有本地改动，直接覆盖")
+    knowledge_drift = [row["path"] for row in knowledge if row["state"] in DRIFT_STATES]
+    if knowledge_drift or directory_drift:
+        detail = f"（{listing(knowledge_drift + directory_drift)}）"
+        # 目录条目不是 managed 内容：它没有「上游版本会覆盖你的改动」这回事，占位异常
+        # 只意味着 publish 会把文件或链接清掉建目录。归进文件那条建议会让人白翻 diff。
+        if directory_drift and not knowledge_drift:
+            missing_dirs = [row["path"] for row in directories if row["state"] == "missing"]
+            if len(missing_dirs) == len(directory_drift):
+                actions.append(
+                    f"python3 mozi.py publish -t {project}{detail}：目录缺失，publish 用 mkdir -p 建出"
+                )
+            else:
+                actions.append(
+                    f"python3 mozi.py publish -t {project}{detail}：目录被文件或链接占着，"
+                    f"publish 会按 --managed=overwrite 清掉重建"
+                )
         else:
-            suffix = "；其中 missing 与 upstream-newer 的无需合并" if fresh else ""
-            actions.append(
-                f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
-                f"要保留本地改动先手工合并或加 --managed=preserve-local{suffix}"
-            )
+            # 建议按状态分：missing/upstream-newer 的文件根本没有本地改动可保，publish 直接
+            # 覆盖就好；把它们归进「要保留本地改动先合并」会让人白翻一遍 diff 去找那个改动。
+            fresh = [
+                row["path"] for row in knowledge if row["state"] in ("upstream-newer", "missing")
+            ]
+            local = [path for path in knowledge_drift if path not in fresh]
+            if fresh and not local:
+                actions.append(f"python3 mozi.py publish -t {project}{detail}：目标上没有本地改动，直接覆盖")
+            else:
+                suffix = "；其中 missing 与 upstream-newer 的无需合并" if fresh else ""
+                actions.append(
+                    f"python3 mozi.py publish -t {project}{detail}：managed 会被上游版本覆盖，"
+                    f"要保留本地改动先手工合并或加 --managed=preserve-local{suffix}"
+                )
     if stale:
         actions.append(
             f"seeded 模板已变：{listing(stale)}；目标副本归你所有，需要时用 --seeded=overwrite 重装"
@@ -1376,6 +1390,9 @@ def cmd_status(args: argparse.Namespace) -> int:
     # 「status: same 39」加退出 1 这种自相矛盾的输出
     if payload["undeclared_target"]:
         summary += f"、目标侧多余 {len(payload['undeclared_target'])}"
+    drifted_dirs = [row["path"] for row in payload["directories"] if row["state"] != "present"]
+    if drifted_dirs:
+        summary += f"、目录漂移 {len(drifted_dirs)}"
     print(f"status: {summary}")
     seeded = sum(1 for row in payload["knowledge"] if row["ownership"] == "seeded")
     if seeded:
