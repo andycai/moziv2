@@ -16,10 +16,5 @@ node_modules/
 __pycache__/
 *.pyc
 
-# vendored 技能 templates/ 里的 csproj 会被 C# 语言服务器就地 build（Fantasy.xsd 由同一构建落下）
-skills/gamedev/fantasy-net/templates/bin/
-skills/gamedev/fantasy-net/templates/obj/
-skills/gamedev/fantasy-net/templates/Fantasy.xsd
-
 # scripts/mutation_check.sh 的中途产物（正常由 trap 删；被打断会留在仓库根）
 .mozi-mutant.py

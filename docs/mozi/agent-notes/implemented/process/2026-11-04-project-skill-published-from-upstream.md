@@ -16,7 +16,7 @@ Status: implemented
 
 **放 nextmvp 的 `skills/next-dev/`，仿 `next` 的 `mozi-nextgame`。** 落选：nextmvp 没有 `skills/` 目录，也没有「`.agents` 下相对链接指回源码」的约定；`mozi.py` 只发现上游 `skills/`，项目自持技能不会进入发布与 `status` 的判定，得手工维护第二套镜像。且它要与 `fantasy-net`、`skynet-dev` 交叉引用（`../../fantasy-net/SKILL.md`），项目自持时这类引用在目标树里点不开。
 
-**把内容并进 `docs/mozi/local/UNITY-GUIDE.md` 与 `ARCHITECTURE.md`。** 落选：这两份按「一行一条事实/操作边界」写，装不下按问题类型分流的 12 个参考页；且 local 是目标项目拥有的文件，与上游发版的节奏不同。
+**把内容并进 `docs/mozi/local/` 的本地知识文件（如 `ARCHITECTURE.md`）。** 落选：这两份按「一行一条事实/操作边界」写，装不下按问题类型分流的 12 个参考页；且 local 是目标项目拥有的文件，与上游发版的节奏不同。
 
 **作为 `fantasy-net` 的超集写。** 落选：框架语义与工程装配的读者不同。只想查 Fantasy API 的人会被迫读 300 行工程约定，而工程侧读者拿不到框架深度。
 

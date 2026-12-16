@@ -798,8 +798,8 @@ def skill_dependencies(rel: Path, sources: dict[str, Path]) -> list[tuple[str | 
     """技能树里 `../<技能>/playbooks/…` 形式的跨技能引用：发布后必须同行到达的依赖。
 
     分类取**被引用技能自己的**落点（`sources[name].parent`），不是引用方的分类：`../<技能>/`
-    由发布后的平铺链接解析，引用方与被引用方可以分居两个分类目录（`skills/gamedev/unity-mode`
-    引用 `../mozi-mode/playbooks/…`，而 mozi-mode 在 `skills/mozi/`）。名字解析不到时分类为
+    由发布后的平铺链接解析，引用方与被引用方可以分居两个分类目录（例如 `skills/gamedev/<技能>`
+    引用位于 `skills/mozi/` 的 `../mozi-mode/playbooks/…`）。名字解析不到时分类为
     `None`——那是一条真实错误（拼错或该技能已删），由调用方报出来。
     """
     directory = SKILLS_DIR / rel

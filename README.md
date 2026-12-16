@@ -1,6 +1,6 @@
 # 墨子 v2
 
-给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个代码改进技能、一个 PRD 技能、两个模式技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；十三个 playbook、四份知识文件、两层决策记录。
+给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个代码改进技能、一个 PRD 技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；十三个 playbook、四份知识文件、两层决策记录。
 
 发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
 
@@ -40,7 +40,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
 
-`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的六份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
+`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的四份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
 
 `directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/reports`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 
@@ -68,17 +68,15 @@ python3 -m py_compile mozi.py                                        # 发布器
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `skills/mozi/mozi-overhaul/` | 全面代码改造：默认直接删减多余概念/层次/重复并实际改造；用户要方案时进体检模式，枚举候选后停下等确认 |
 | `skills/mozi/mozi-prd/` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
-| `skills/gamedev/` | 游戏开发领域技能：`unity-mode`、`skynet-mode` 两个薄模式技能（触发表走 mozi-mode 的 playbook） |
+| `skills/gamedev/` | 游戏开发领域技能：`skynet-dev`、`photocraft` |
 | `skills/gamedev/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
-| `skills/gamedev/fantasy-net/` | Fantasy.Net / Fantasy.Unity 框架参考（vendored：ECS、FTask、协议、Roaming/Address、服务发现、K8s 部署、Unity 接入） |
 | `skills/gamedev/skynet-dev/` | skynet Lua 服务端开发与复审：服务模型、消息契约、cluster、socket 分包、sproto、sharedata、存储、debug_console |
-| `skills/gamedev/next-dev/` | nextmvp 全栈开发入口：放置判定、协议/配置表流水线、双端 Handler、构建与冒烟判据 |
 | `AGENTS.md` / `CLAUDE.md` | 代理入口（seeded：目标项目拿到后归自己） |
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
 | `mozi.py` | 发布器：`publish` / `status` / `link` / `copy` / `unlink` |
-| `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office`、`skills/gamedev/fantasy-net` 排除在诊断之外 |
+| `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
 
 ## 设计取向
 

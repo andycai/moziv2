@@ -58,7 +58,7 @@ profile: core（version 6.2.0，schema 6）
 roots:   project=<目标> harness=<目标>/.agents（版本戳记录）
 publish: 6.2.0 @ <commit>（<时间>，profile core）
 status: same 18
-        seeded 本地所有：8 项只比存在性，改内容不算漂移
+        seeded 本地所有：6 项只比存在性，改内容不算漂移
 ```
 
 接入后的目标树（知识落项目根，技能落技能根）：
@@ -73,7 +73,7 @@ status: same 18
 ├── docs/mozi/
 │   ├── AGENTS.md                 # managed：代理入口
 │   ├── agent-notes/README.md     # managed：决策记录规范
-│   └── local/                    # seeded：USER / MEMORY / ARCHITECTURE / LESSONS / UNITY-GUIDE / SKYNET-GUIDE
+│   └── local/                    # seeded：USER / MEMORY / ARCHITECTURE / LESSONS
 └── .mozi/
     ├── handoff/                  # 交接文件落盘处（内容归目标项目）
     ├── reports/                  # mozi-overhaul 的方案/报告（内容归目标项目）
@@ -256,13 +256,10 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 | `mozi-mode` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `mozi-overhaul` | 全面代码改造：默认直接执行；要方案/清单时进体检模式（9 组质量基线 + 对标），枚举后停下等确认 |
 | `mozi-prd` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
-| `unity-mode` / `skynet-mode` | 薄模式技能：复用 mozi-mode 的 playbook，只叠加领域增量 |
 | `unity-cli` / `unity-pipeline` / `ui-ugui` | Unity 编辑器与 uGUI 操作（vendored） |
 | `docx` / `pdf` / `pptx` / `xlsx` | 办公文档读写（vendored） |
 | `photocraft` | 驱动 PhotoCraft：无头转换、引擎命令、控制通道、MCP |
-| `fantasy-net` | Fantasy.Net / Fantasy.Unity 框架参考（vendored）：ECS/Scene、FTask、协议、Roaming/Address、服务发现、K8s、Unity 接入 |
 | `skynet-dev` | skynet Lua 服务端开发与复审：服务生命周期、消息契约、cluster、socket、sproto、sharedata、存储、观测 |
-| `next-dev` | nextmvp 全栈开发入口：代码放置、协议/配置表流水线、双端 Handler、构建与冒烟 |
 
 `skills/unity/`、`skills/office/` 是上游技能仓库的原样副本，不改写上游内容；`.pi-lens.json` 把它们排除在诊断之外。
 

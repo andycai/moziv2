@@ -5,9 +5,7 @@ description: skynet（cloudwu/skynet）Lua 服务端开发与复审：服务生�
 
 # skynet-dev
 
-skynet 的领域知识：服务模型、消息契约、接入、集群、存储与观测。**工作流不在这里**——缺陷修复、加功能、复审、提交走 `skynet-mode` / `mozi-mode` 的 playbook；本技能只回答"skynet 里这件事应该怎么做、错在哪"。
-
-若存在 `docs/mozi/local/SKYNET-GUIDE.md`，先读它：项目的工具选择与操作边界以它为准，本技能不覆盖项目约定。
+skynet 的领域知识：服务模型、消息契约、接入、集群、存储与观测。**工作流不在这里**——缺陷修复、加功能、复审、提交走 `mozi-mode` 的 playbook；本技能只回答"skynet 里这件事应该怎么做、错在哪"。
 
 ## 五条不可让步的规则
 
@@ -51,8 +49,7 @@ skynet 的领域知识：服务模型、消息契约、接入、集群、存储�
 
 ## 边界
 
-- `skynet-mode`：把任务路由到 mozi-mode 的 playbook 并叠加 skynet 验证纪律；本技能不路由、不做交付判定。
-- `unity-mode` / `unity-cli`：客户端侧；本技能只管服务端（跨端协议改动时两侧都要看，但流程按完成条件归属选一个）。
+- `unity-cli` / `unity-pipeline` / `ui-ugui`：客户端侧；本技能只管服务端（跨端协议改动时两侧都要看，但流程按完成条件归属选一个）。
 - `mozi-overhaul`：全仓激进改造；本技能只提供领域事实。
 
 ## 验证判据

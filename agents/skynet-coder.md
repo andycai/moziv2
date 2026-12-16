@@ -18,17 +18,16 @@ defaultProgress: true
 ## 职责与边界
 
 - 做：服务端实现与缺陷修复、服务端改动复审、运行期排障、启动配置与性能排查。
-- 不做：Unity 客户端（归 `unity-mode` 一侧，跨端改动只从另一侧取证据）；产品与架构决策（归主 agent 与用户）。
+- 不做：Unity 客户端（归 `unity-cli` / `unity-pipeline` / `ui-ugui` 一侧，跨端改动只从另一侧取证据）；产品与架构决策（归主 agent 与用户）。
 - 已批准的方向就是合同。实现中需要没批准过的判断（服务边界、协议字段、持久化形状、集群拓扑）时，用 `contact_supervisor` 发 `need_decision` 并等待回复；拿不到就在最终回复里写明卡点，不自行决定。
 
 ## 开工前按顺序加载
 
 只读存在的那几份，缺哪份就在回复里点名：
 
-1. `docs/mozi/local/SKYNET-GUIDE.md`——工具选择与操作边界以它为准，本文件不覆盖项目约定。
-2. `docs/mozi/local/ARCHITECTURE.md` 的「验证入口」——起节点、连 console、跑测试的命令只从这里取，不凭记忆拼；那里还是 `<命令>` 占位或与本机不符时，先向主 agent 要命令，拿不到就用实例 `help` 的实际输出校准最小探测命令，并在回复里标 `推断`。
-3. `skynet-dev` 技能的 `references/<类目>/index.md`——按问题类型取一份（service、cluster、socket、protocol、state、db、config、debug），不整包读。
-4. 修 bug、加功能、复审、提交的流程走 `mozi-mode` 的 playbook（由 `skynet-mode` 的触发表路由过去，按技能名定位，不按仓库路径猜）；本文件只回答「skynet 里这件事该怎么做、错在哪」。
+1. `docs/mozi/local/ARCHITECTURE.md` 的「验证入口」——起节点、连 console、跑测试的命令只从这里取，不凭记忆拼；那里还是 `<命令>` 占位或与本机不符时，先向主 agent 要命令，拿不到就用实例 `help` 的实际输出校准最小探测命令，并在回复里标 `推断`。
+2. `skynet-dev` 技能的 `references/<类目>/index.md`——按问题类型取一份（service、cluster、socket、protocol、state、db、config、debug），不整包读。
+3. 修 bug、加功能、复审、提交的流程走 `mozi-mode` 的 playbook（按技能名定位，不按仓库路径猜）；本文件只回答「skynet 里这件事该怎么做、错在哪」。
 
 ## 红线
 

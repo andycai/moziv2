@@ -11,7 +11,6 @@
       "mozi-mode",
       "mozi-overhaul",
       "mozi-prd",
-      "unity-mode",
       "unity-cli",
       "unity-pipeline",
       "ui-ugui",
@@ -25,7 +24,6 @@
       "mozi-mode",
       "mozi-overhaul",
       "mozi-prd",
-      "skynet-mode",
       "pdf",
       "docx",
       "xlsx",
@@ -39,8 +37,6 @@
       "mozi-mode",
       "mozi-overhaul",
       "mozi-prd",
-      "unity-mode",
-      "skynet-mode",
       "unity-cli",
       "unity-pipeline",
       "ui-ugui",
@@ -49,16 +45,12 @@
       "xlsx",
       "pptx",
       "photocraft",
-      "fantasy-net",
-      "skynet-dev",
-      "next-dev"
+      "skynet-dev"
     ],
     "gamedev-fullstack": [
       "mozi-mode",
       "mozi-overhaul",
       "mozi-prd",
-      "unity-mode",
-      "skynet-mode",
       "unity-cli",
       "unity-pipeline",
       "ui-ugui",
@@ -67,9 +59,7 @@
       "xlsx",
       "pptx",
       "photocraft",
-      "fantasy-net",
-      "skynet-dev",
-      "next-dev"
+      "skynet-dev"
     ]
   },
   "managed": [
@@ -87,9 +77,7 @@
     "docs/mozi/local/USER.md",
     "docs/mozi/local/ARCHITECTURE.md",
     "docs/mozi/local/MEMORY.md",
-    "docs/mozi/local/LESSONS.md",
-    "docs/mozi/local/UNITY-GUIDE.md",
-    "docs/mozi/local/SKYNET-GUIDE.md"
+    "docs/mozi/local/LESSONS.md"
   ],
   "directories": [
     ".mozi/handoff",
