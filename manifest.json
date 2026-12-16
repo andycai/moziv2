@@ -81,6 +81,7 @@
   ],
   "directories": [
     ".mozi/handoff",
-    ".mozi/reports"
+    ".mozi/reports",
+    ".mozi/plans"
   ]
 }
