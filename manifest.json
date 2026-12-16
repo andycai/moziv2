@@ -33,6 +33,15 @@
       "mozi-mode",
       "photocraft"
     ],
+    "product-engineer": [
+      "mozi-mode",
+      "mozi-overhaul",
+      "mozi-prd",
+      "pdf",
+      "docx",
+      "xlsx",
+      "pptx"
+    ],
     "all": [
       "mozi-mode",
       "mozi-overhaul",
