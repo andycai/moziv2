@@ -75,6 +75,7 @@ status: same 18
 │   └── local/                    # seeded：USER / MEMORY / ARCHITECTURE / LESSONS
 └── .mozi/
     ├── handoff/                  # 交接文件落盘处（内容归目标项目）
+    ├── run/                      # 自主长跑运行账本（内容归目标项目）
     └── publish.json              # 版本戳：这一版发了什么（发布器写，跟着仓库入库）
 ```
 
@@ -197,7 +198,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
   "profiles": { "core": ["mozi-mode", "mozi-overhaul", "mozi-prd"] },
   "managed": ["docs/mozi/AGENTS.md", "docs/mozi/agent-notes/README.md"],
   "seeded": ["AGENTS.md", "docs/mozi/local/USER.md"],
-  "directories": [".mozi/handoff"]
+  "directories": [".mozi/handoff", ".mozi/run"]
 }
 ```
 

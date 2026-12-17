@@ -10,7 +10,7 @@ Status: implemented
 
 - `mozi-overhaul` 不再写方案或计划文件：直接执行模式的候选与顺序在回复与会话内说明后继续；体检/对标模式的候选清单在回复里给出后停下等确认。
 - 默认直接执行交给 `mozi-mode`：`mozi-overhaul` 负责边界、真实路径、候选排序与反面核对，选定后按 `mozi-mode` 路由到 refactor / feature / bug-fix / hillclimb 等 playbook 执行，沿用其 worktree 询问与隔离、独立验收与收尾。
-- `docs/mozi/AGENTS.md` 的 `.mozi/` 落盘白名单只剩 `.mozi/handoff/<名>.md`；`manifest.json` 的 `directories` 只保留 `.mozi/handoff`，移除报告与计划目录。
+- `docs/mozi/AGENTS.md` 的 `.mozi/` 落盘白名单收窄到 `.mozi/handoff/<名>.md`（后加 `.mozi/run/`，见[自主长跑运行账本](./2026-12-17-autonomous-run-ledger.md)）；`manifest.json` 的 `directories` 移除报告与计划目录，只留 `.mozi/handoff` 与后加的 `.mozi/run`。
 
 ## 曾考虑的替代方案
 
@@ -32,6 +32,6 @@ Status: implemented
 grep -rnE '\.mozi/(reports|plans)' --exclude-dir=.git --exclude-dir=.worktrees . \
   | grep -v 'agent-notes/archived'                                # 无命中
 tmp=$(mktemp -d) && python3 mozi.py publish -t "$tmp" --profile core --dry-run
-python3 mozi.py publish -t "$tmp" --profile core                  # would create / create: …/.mozi/handoff（1 项）
-ls "$tmp/.mozi"                                                   # handoff publish.json
+python3 mozi.py publish -t "$tmp" --profile core                  # would create / create: …/.mozi/handoff、…/.mozi/run（2 项）
+ls "$tmp/.mozi"                                                   # handoff publish.json run
 ```

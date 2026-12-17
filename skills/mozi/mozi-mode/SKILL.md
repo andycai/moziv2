@@ -22,6 +22,7 @@ disable-model-invocation: true
 | 复审："看看我这堆改动"、"审一下"、"能不能合" | [review](./playbooks/review.md) | 要的是解释不是判决 → investigate；要的是修掉 → bug-fix |
 | 某个数字必须变好：帧率、耗时、内存、构建时间、吞吐 | [hillclimb](./playbooks/hillclimb.md) | 只是把 bug 表现成"慢" → 先走 bug-fix |
 | 零行为变化的结构调整：拆分、改名、移动、抽接口 | [refactor](./playbooks/refactor.md) | 需要改变行为才能完成 → 停下，改走 feature |
+| 澄清后的需求要 AI 自己切片、并行、跑到完成、可恢复，只在真正需要人类拍板时挂起 | [run](./playbooks/run.md) | 单一切片 → feature/bug-fix；只要方案 → clarify/investigate |
 | 把半路工作交给下一个会话或另一个人 | [handoff](./playbooks/handoff.md) | 反过来接手别人的半路工作 → session-pickup；换 harness/换机器/换人 → 同一份 playbook 的「接收方不是同一个执行者时」 |
 | 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先看交接文件头的基线与交接 SHA |
 | 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
@@ -64,7 +65,7 @@ disable-model-invocation: true
 
 ## 收尾
 
-1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后 `git show --stat` 核一次边界，再报提交号。不 push，收尾汇总给出提交号与「未纳入」的改动。
+1. **按切片提交**：本地提交是廉价草稿，逐片 `git add <精确路径>` + `git commit`，一个 commit 只含一个逻辑改动；信息格式见 [commit](./playbooks/commit.md)。提交后 `git show --stat` 核一次边界，再报提交号。不 push，收尾汇总给出提交号与「未纳入」的改动；跑 run playbook 时把 `.mozi/run/` 与代码一起提交，已答票不重问。
 2. **报告证据**：交付类按 [GATES.md](./GATES.md) 走完四段；回复里带候选 SHA、各段结果、finding 处置与缺口。
 3. **清理 worktree**：建过 worktree 才适用；命令与顺序见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期。`git worktree remove` 会静默删掉切片里的被忽略文件，先 `status --ignored` 归档；未验收、未合入、脏目录或要保留的现场不删。
 4. **结论带标签**：按原则 3 的三种等级标注，别把推断写成实测。
