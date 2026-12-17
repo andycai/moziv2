@@ -38,6 +38,6 @@
 - **无测试目录：** 本仓库没有 `tests/`、没有交付证据门禁。可复跑的回归是四条：死引用 grep、`py_compile`、`scripts/verify_run_ledger.py`（运行账本 DAG 回归）、临时目录跑通 `publish`/`status`。
 - **交付证据合同在技能里：** `skills/mozi/mozi-mode/GATES.md` 32 行写四段与分级；D 段是回复里的文字，没有 receipt、没有判定脚本，独立性是声明级。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`publish`、`status` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用；「边界」一节的互相说明不算依赖。
-- **升级默认值：** `publish` 的策略按归属分两个开关（`--managed`、`--seeded`），默认值就是归属本身：managed 归上游，默认 `overwrite`；seeded 归目标，默认 `preserve-local`（存在即跳过）。覆盖不静默：managed 覆盖逐条打印 `overwrite:`，seeded 模板已变时打印 `stale:`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的别名。
+- **升级默认值：** `publish` 的策略按归属分两个开关（`--managed`、`--seeded`），默认值就是归属本身：managed 归上游，默认 `overwrite`；seeded 归目标，默认 `preserve-local`（存在即跳过）。覆盖不静默：managed 覆盖逐条打印 `overwrite:`，seeded 模板已变时打印 `stale:`。`--force` 一次覆盖链接与知识层（等价于 `--managed=overwrite` 与 `--seeded=overwrite`），与分组开关取值不同时报用法错误。
 - **版本元数据：** 清单的 `schema` 与 `version` 是目标项目判断当前接入版本的唯一来源，不另建台账。跨版本门槛不再可表达（`min_compatible` 已删）。
 <!-- /seed:cut -->

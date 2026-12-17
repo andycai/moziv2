@@ -43,8 +43,9 @@ profile 定义由 `status` 与 `publish --profile` 共同校验：引用的技�
 保留目标内容并报告上游已变；`overwrite` 覆盖。默认值按归属分开：managed 归上游所有，默认
 `overwrite`，覆盖时逐条打印 `overwrite:` 行，不静默替换；seeded 归目标项目所有，存在即跳过，
 默认 `preserve-local`，模板已变时打印 `stale:` 行提示（这是唯一的上游模板变更信号）。
-`--strategy` 是同时设定两组的简写；分组开关与 `--strategy` 同时给出且取值不同时报用法错误，
-不让其中一个静默胜出。`--force` 保留为 `--strategy=overwrite` 的兼容别名。
+`--force` 一次覆盖链接与知识层：链接冲突直接替换，知识层等价于 `--managed=overwrite` 与
+`--seeded=overwrite`（会连 seeded 一起覆盖）；与分组开关取值不同时报用法错误，不让其中一个
+静默胜出。
 
 `status --format json` 输出机器可读状态；`status` 同时判源技能树与清单结构，是唯一的只读
 门禁：清单、源技能树、目标链接、知识层在同一个命令里判完，有漂移或漏声明时退出 1。
@@ -136,8 +137,8 @@ COMMANDS = """常用命令（publish 是前门；status 是只读门禁；unlink
                覆盖时逐条打印 overwrite: 行；要拦下覆盖用 --managed=fail
   --seeded     fail | preserve-local | overwrite；默认 preserve-local。seeded 归目标项目
                所有，存在即跳过；上游模板已变时打印 stale: 行，重装用 --seeded=overwrite
-  --strategy   同时设定 --managed 与 --seeded 的简写；与分组开关取值不同时报用法错误
-  --force      --strategy=overwrite 的兼容别名（会连 seeded 一起覆盖）
+  --force      覆盖目标里与源不一致的条目：链接冲突替换，知识层等价于 --managed=overwrite
+               与 --seeded=overwrite（会连 seeded 一起覆盖）
   --format     status 的输出格式：text（默认）或 json
   --project    知识根（默认与 -t 相同）：docs/mozi/ 与根文档落这一层
   --harness    技能根的相对路径（如 .agents / .claude）；默认按版本戳或 .agents 推定
@@ -1653,23 +1654,18 @@ def copy_entry(
 
 
 def resolve_policies(args: argparse.Namespace) -> tuple[str, str]:
-    """把分组开关、`--strategy` 与兼容别名 `--force` 归一成 (managed, seeded) 两个策略。
+    """把分组开关与 `--force` 归一成 (managed, seeded) 两个策略。
 
-    分组开关优先；`--strategy` 同时设定两组；`--force` 等价 `--strategy=overwrite`。
-    同时给出且取值不同时报用法错误：让其中一个静默胜出，就是拿全局开关掩盖分组语义。
+    分组开关优先；`--force` 同时把两组设成 overwrite。同时给出且取值不同时报用法错误：
+    让其中一个静默胜出，就是拿全局开关掩盖分组语义。
     """
-    strategy = getattr(args, "strategy", None)
     force = getattr(args, "force", False)
-    if strategy and force and strategy != "overwrite":
-        raise ValueError("--force 与 --strategy 不能同时使用：--force 等价于 --strategy=overwrite")
-    shared = strategy or ("overwrite" if force else None)
+    shared = "overwrite" if force else None
     policies: list[str] = []
     for name, default in (("managed", "overwrite"), ("seeded", "preserve-local")):
         explicit = getattr(args, name, None)
         if explicit and shared and explicit != shared:
-            raise ValueError(
-                f"--{name}={explicit} 与 --strategy={shared} 冲突：二选一，别让全局开关掩盖分组语义"
-            )
+            raise ValueError(f"--{name}={explicit} 与 --force 冲突：--force 等价于两组 overwrite")
         policies.append(explicit or shared or default)
     return policies[0], policies[1]
 
@@ -1868,8 +1864,7 @@ def main() -> int:
     publish.add_argument("--only", choices=("link", "copy"), help="只做其中一段（版本戳只更新这一段）")
     publish.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
     publish.add_argument("--seeded", choices=STRATEGIES, help="seeded 冲突策略（默认 preserve-local）")
-    publish.add_argument("--strategy", choices=STRATEGIES, help="同时设定 --managed 与 --seeded 的简写")
-    publish.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
+    publish.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目：链接冲突替换，知识层等价于两组 overwrite")
     publish.add_argument("--no-stamp", action="store_true", help="不写版本戳（默认写）")
     add("unlink", "只删除指向本 checkout 的技能符号链接")
 

@@ -120,7 +120,7 @@ status: same 18
 | `preserve-local` | 保留目标内容并打印 `keep:` | 保留目标内容；上游模板变了打印 `stale:` |
 | `overwrite` | 用上游版本覆盖，逐条打印 `overwrite:` | 用上游模板覆盖 |
 
-`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误（`2`），不让其中一个静默胜出。`--force` 是 `--strategy=overwrite` 的别名。
+`--force` 一次覆盖链接与知识层：链接冲突直接替换，知识层等价于 `--managed=overwrite` 与 `--seeded=overwrite`；与分组开关取值不同时报用法错误（`2`），不让其中一个静默胜出。
 
 `stale:` 是「上游模板已演进」的信号：`publish` 在跳过一个已存在的 seeded 条目时打印它。有版本戳之后 `status` 也能算出同一件事（对比戳里记录的模板指纹与当前模板），不必等下一次 `publish`。目标副本的内容永远不判漂移——它归目标项目。要重装模板用 `--seeded=overwrite`。
 
