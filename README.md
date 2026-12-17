@@ -48,15 +48,16 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## 怎么验证
 
-本仓库**没有测试目录**，也没有冒烟脚本。可复跑的检查只剩两条（CI 跑同一份）：
+本仓库**没有测试目录**。可复跑的检查是这三条（CI 跑同一份）：
 
 ```bash
 grep -rnE 'chec[k]\.py|gat[e]\.py|test[s]/' skills docs/mozi --include=*.md \
   | grep -vE 'agent-notes|docs/mozi/local/'                    # 活文档不许指向已删机制
 python3 -m py_compile mozi.py                                        # 发布器语法
+python3 scripts/verify_run_ledger.py                                 # 运行账本回归
 ```
 
-改动必须在回复里附上这两条的真实输出。`status` 顺带判清单与文件的双向一致：`docs/mozi/` 下漏声明或清单里多声明都会退出 1。
+改动必须在回复里附上这三条的真实输出。`status` 顺带判清单与文件的双向一致：`docs/mozi/` 下漏声明或清单里多声明都会退出 1。
 
 **发布器没有自动化回归。** 改 `mozi.py` 时自己搭临时目录，把受影响的路径逐条跑一遍再把输出贴进回复：两个根（知识落 `-t`、技能落 harness）、版本戳的三个状态（`local-modified`/`upstream-newer`/`checkout-mismatch`）、`--dry-run`/`--no-stamp`/`--harness`/`--only`、写入失败不写戳、版本戳坏掉时降级但不被静默覆盖、用户自己的 `skills/` 不被当成技能根。
 

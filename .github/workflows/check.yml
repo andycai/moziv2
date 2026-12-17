@@ -21,7 +21,10 @@ jobs:
       - name: 语法
         run: python3 -m py_compile mozi.py
 
-      # 发布链没有冒烟脚本：删掉后只剩语法与死引用两层，行为靠人工在临时目录里核
+      # 发布链没有冒烟脚本：只剩语法与死引用两层，行为靠人工在临时目录里核
+      # 运行账本由 scripts/verify_run_ledger.py 覆盖（临时 git 仓库里跑完整 DAG）
+      - name: 运行账本回归
+        run: python3 scripts/verify_run_ledger.py
 
       # 死引用只判活文档：agent-notes 是历史记录，必须能点名已删机制；
       # docs/mozi/local/ 归目标项目所有，不归上游判

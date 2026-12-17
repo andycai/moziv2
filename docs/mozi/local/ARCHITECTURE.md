@@ -35,7 +35,7 @@
 - **vendored 技能分类：** `skills/unity/` 与 `skills/office/` 是上游技能仓库的原样副本，不改写上游内容；仓库侧行数与 description 预算、发布泄漏检查对这些分类豁免，frontmatter 名一致与相对链接完整性仍全树检查。`.pi-lens.json` 把这两个目录排除在诊断之外，规则级 `ignorePaths` 保证显式点探也不报警。
 - **行数预算：** `SKILL.md` ≤110 行、每个 playbook ≤40 行、技能根目录按需规程 ≤200 行 / 11000 字符、`description` ≤200 字，数值写在 `skills/mozi/mozi-mode/playbooks/authoring-a-skill.md`。**当前没有脚本执行这些预算**，超限靠复审发现。
 - **Agent Note 归属：** Agent Note 记录归目标项目所有，不进 `manifest.json`、不随发布；发布出去的文档不得链接到记录。路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`，五层生命周期与六个分类见 `agent-notes/README.md`。
-- **无脚本、无测试目录：** 本仓库没有 `docs/mozi/scripts/`、没有 `tests/`、没有交付证据门禁。可复跑的回归只有三条：死引用 grep、`py_compile`、临时目录跑通 `link`/`copy`/`status`。
+- **无测试目录：** 本仓库没有 `tests/`、没有交付证据门禁。可复跑的回归是四条：死引用 grep、`py_compile`、`scripts/verify_run_ledger.py`（运行账本 DAG 回归）、临时目录跑通 `link`/`copy`/`status`。
 - **交付证据合同在技能里：** `skills/mozi/mozi-mode/GATES.md` 32 行写四段与分级；D 段是回复里的文字，没有 receipt、没有判定脚本，独立性是声明级。
 - **profile 是清单数据：** `profiles` 定义在 `manifest.json`，不是脚本常量；`link`、`status` 读同一份定义。发布依赖只算技能树里对 `../<skill>/playbooks/` 的引用；「边界」一节的互相说明不算依赖。
 - **升级默认值：** `copy` 的策略按归属分两个开关（`--managed`、`--seeded`），默认值就是归属本身：managed 归上游，默认 `overwrite`；seeded 归目标，默认 `preserve-local`（存在即跳过）。覆盖不静默：managed 覆盖逐条打印 `overwrite:`，seeded 模板已变时打印 `stale:`。`--strategy` 是同时设定两组的简写，与分组开关取值不同时报用法错误；`--force` 是 `--strategy=overwrite` 的别名。
