@@ -268,7 +268,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 ### 6.3 13 个 playbook
 
-`bug-fix`、`feature`、`investigate`、`review`、`hillclimb`、`refactor`、`handoff`、`session-pickup`、`commit`、`correct`、`eval`、`authoring-a-skill`、`clarify`。
+`bug-fix`、`feature`、`investigate`、`review`、`hillclimb`、`refactor`、`handoff`、`session-pickup`、`commit`、`correct`、`authoring-a-skill`、`clarify`。
 
 两份按需规程在技能根目录：`GATES.md`（交付证据）与 `PARALLEL.md`（并行切片）。
 

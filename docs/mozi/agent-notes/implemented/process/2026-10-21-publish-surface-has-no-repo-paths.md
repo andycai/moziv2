@@ -8,7 +8,7 @@ Status: implemented
 
 ## 决策
 
-- **发布面只写目标项目能执行的东西。** 技能里的自检改成四件可逐项核的事（frontmatter 齐全、行数在预算内、触发表与 `playbooks/` 双向一致、相对链接打得开），不再点名任何测试路径；`eval.md` 的回归集改成「放在你下次改触发表时真会再看到的位置」。
+- **发布面只写目标项目能执行的东西。** 技能里的自检改成四件可逐项核的事（frontmatter 齐全、行数在预算内、触发表与 `playbooks/` 双向一致、相对链接打得开），不再点名任何测试路径；`eval.md` 的回归集改成「放在你下次改触发表时真会再看到的位置」（该 playbook 后来在[删除 eval playbook](../simplification/2026-12-18-remove-eval-playbook.md) 中删除）。
 - **上游命令搬进根 `AGENTS.md`。** 它随 `copy` 以 seeded 形式进目标项目，但进目标前会被剪掉，所以上游读者看得到、目标读者看不到。
 - **seeded 条目引入剪裁标记。** `<!-- seed:cut -->` 与 `<!-- /seed:cut -->` 之间的内容在 `copy` 时整块删除（`mozi.py` 的 `seed_text`）；标记不配对直接报错退出 2，不写半份。剪掉的是上游的具体条目：`LESSONS.md` 的教训行、`MEMORY.md` 的偏好条目、`ARCHITECTURE.md` 的稳定事实。目标项目因此拿到的是只剩「写什么/怎么写/不写什么/格式」的模板。
 - **给这条规则装上执行者，而不是再写一遍提醒。** `tests/test_release_surface.py` 的 `publish_leak_problems` 扫 `skills/**`，出现 `tests/`、`mozi.py`、`manifest.json` 即失败；`check.py` 的 `knowledge` 检查扫 `docs/mozi/**` 里 `seed:cut` 块之外的正文，出现 `tests/`、`mozi.py` 即失败。两处都只看「发布出去之后读者真能看到的文本」，所以标记块内的上游路径合法。

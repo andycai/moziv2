@@ -27,7 +27,6 @@ disable-model-invocation: true
 | 接手别人（或过去的你）留在半路的分支/会话 | [session-pickup](./playbooks/session-pickup.md) | 全新任务 → 其他 playbook；跨 harness/跨机器 → 先看交接文件头的基线与交接 SHA |
 | 整理提交："帮我提交"、"拆一下 commit"、"理一下这些改动" | [commit](./playbooks/commit.md) | 提交里含本次没审过的改动 → 先 review |
 | 同一类错误犯了第二次，要把教训变成结构 | [correct](./playbooks/correct.md) | 只是记一条新教训、没有第二次 → 直接改 `docs/mozi/local/LESSONS.md` |
-| 改完触发表，想知道请求会不会落到对的 playbook | [eval](./playbooks/eval.md) | 只是用现有技能做事 → 其他 playbook |
 | 给本项目加技能、改技能结构、修已发布技能的过时内容 | [authoring-a-skill](./playbooks/authoring-a-skill.md) | 只是用现有技能做事 → 其他 playbook |
 | 只有模糊想法、想先聊聊把迷雾变清晰（头脑风暴） | [clarify](./playbooks/clarify.md)（探索模式） | 已有方向只是细节没定 → clarify 正常模式 |
 | 任务很大、很模糊、或都不匹配 | [clarify](./playbooks/clarify.md) | 已有可判定的完成判据 → 直接走对应 playbook |
