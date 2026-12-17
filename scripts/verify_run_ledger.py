@@ -4,6 +4,7 @@
 在临时 git 仓库里跑 6 片 DAG：S1 → {S2, S3} → {S4, S5} → S6，
 其中 S2/S3 与 S4/S5 可并行；S3 触发一张人类决策票；中途模拟中断、重复 resume、
 第二驱动者、已答票与一次 git 漂移（删除分支与 worktree 后由 status/resume 报出）。
+另回归 `run_ledger.py append` 的 JSON/seq/租约校验，以及 done 后遗留 worktree 的收尾检查。
 
 用法：python3 scripts/verify_run_ledger.py
 """
@@ -59,6 +60,29 @@ def add_event(run_dir: Path, event_type: str, **fields) -> dict:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(event, ensure_ascii=False) + "\n")
     return event
+
+
+def append_cli(
+    run_dir: Path,
+    event_type: str,
+    fields: dict | None = None,
+    *,
+    actor: str = ACTOR,
+    data: str | None = None,
+    check: bool = True,
+) -> subprocess.CompletedProcess:
+    payload_text = data if data is not None else json.dumps(fields or {}, ensure_ascii=False)
+    return ledger(
+        run_dir,
+        "append",
+        "--actor",
+        actor,
+        "--type",
+        event_type,
+        "--data",
+        payload_text,
+        check=check,
+    )
 
 
 def load_json(path: Path):
@@ -284,6 +308,11 @@ def main() -> int:
         add_event(run_dir, "slice.dispatched", id="S6", base_sha=base, branch="slice-s6", worktree=str(wt6))
         add_event(run_dir, "slice.handed_back", id="S6", handed_back_sha=sha6, evidence_refs=[f"git:{sha6}"])
         add_event(run_dir, "slice.accepted", id="S6", evidence_refs=[f"git:{sha6}"])
+        # 收尾清理已合入/已验收切片的工作树，再 resume 验 done。
+        for wt_path in (wt1, wt2, wt3, repo / ".worktrees" / "s4", repo / ".worktrees" / "s5", wt6):
+            if wt_path.exists():
+                sh(["git", "-C", str(repo), "worktree", "remove", "--force", str(wt_path)], cwd=repo)
+        sh(["git", "-C", str(repo), "worktree", "prune"], cwd=repo)
         proc = ledger(run_dir, "resume", "--actor", ACTOR)
         assert_contains(proc.stdout, "RUN done", "完成")
         assert_contains(proc.stdout, "OPEN_TICKET -", "完成时无未答票")
@@ -395,7 +424,160 @@ def main() -> int:
             )
         assert_contains(done_status.stderr, "run.done", "run.done 不变量错误")
         print("PASS run.done 拒绝未完成切片")
-        print("RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移 + 两项回归验证通过")
+
+        # 回归：受校验的 append 入口拒绝损坏 JSON、保留键、错误语义与越权写者，且不写坏账本。
+        append_run = repo / ".mozi" / "run" / "append-check"
+        append_run.mkdir(parents=True)
+        (append_run / "events.jsonl").write_text("", encoding="utf-8")
+        proc = append_cli(
+            append_run,
+            "run.created",
+            {
+                "goal": "append 安全回归",
+                "acceptance": ["坏 JSON 不落盘", "嵌套票内容原样保存"],
+                "exclude": [],
+                "policy": {"parallel_limit": 1},
+            },
+        )
+        assert_contains(proc.stdout, "EVENT 1 run.created", "append 首条事件")
+        before_bad = (append_run / "events.jsonl").read_text(encoding="utf-8")
+        bad_json = append_cli(append_run, "decision.recorded", data='{"summary": ', check=False)
+        if bad_json.returncode != 2:
+            raise AssertionError(
+                f"损坏 JSON 应被 append 拒绝（2），实际 {bad_json.returncode}\n"
+                f"stdout:\n{bad_json.stdout}\nstderr:\n{bad_json.stderr}"
+            )
+        if (append_run / "events.jsonl").read_text(encoding="utf-8") != before_bad:
+            raise AssertionError("损坏 JSON 被 append 写入了 events.jsonl")
+        reserved = append_cli(
+            append_run,
+            "decision.recorded",
+            {"seq": 99, "summary": "篡改保留键"},
+            check=False,
+        )
+        if reserved.returncode != 2:
+            raise AssertionError(f"保留键应被 append 拒绝（2），实际 {reserved.returncode}")
+        if (append_run / "events.jsonl").read_text(encoding="utf-8") != before_bad:
+            raise AssertionError("保留键事件被 append 写入了 events.jsonl")
+        intruder_append = append_cli(
+            append_run,
+            "decision.recorded",
+            {"summary": "越权追加"},
+            actor="intruder",
+            check=False,
+        )
+        if intruder_append.returncode != 3:
+            raise AssertionError(
+                f"第二写者应被 append 拒绝（3），实际 {intruder_append.returncode}"
+            )
+        if (append_run / "events.jsonl").read_text(encoding="utf-8") != before_bad:
+            raise AssertionError("越权事件被 append 写入了 events.jsonl")
+        append_cli(
+            append_run,
+            "slice.added",
+            {
+                "id": "S1",
+                "goal": "S1",
+                "deps": [],
+                "write_scope": ["s1.txt"],
+                "acceptance": ["pass"],
+                "verify": "test -f s1.txt",
+            },
+        )
+        invalid_done = append_cli(append_run, "run.done", {}, check=False)
+        if invalid_done.returncode != 2:
+            raise AssertionError(
+                f"未完成切片的 run.done 应被 append 拒绝（2），实际 {invalid_done.returncode}"
+            )
+        if count_events(append_run, "run.done") != 0:
+            raise AssertionError("非法 run.done 被 append 写入了 events.jsonl")
+        ticket_payload = {
+            "ticket": {
+                "id": "T1",
+                "question": "含引号 \"与换行\n的票是否原样落盘？",
+                "options": ["A: 是", "B: 否"],
+                "recommendation": "A",
+                "why": "嵌套 JSON 不能靠手拼",
+                "on_recommend": "继续",
+                "blocked_slices": ["S1"],
+                "resume_point": "S1",
+                "default_on_timeout": "off",
+            }
+        }
+        payload_file = repo / "ticket-payload.json"
+        payload_file.write_text(json.dumps(ticket_payload, ensure_ascii=False), encoding="utf-8")
+        proc = append_cli(
+            append_run,
+            "ticket.opened",
+            data="@" + str(payload_file),
+        )
+        assert_contains(proc.stdout, "EVENT 3 ticket.opened", "append 嵌套票事件")
+        appended_events = events(append_run)
+        if appended_events[-1]["ticket"] != ticket_payload["ticket"]:
+            raise AssertionError("append 后嵌套票内容未能原样读回")
+        print("PASS append 入口校验 JSON/保留键/租约/语义，嵌套票原样落盘")
+
+        # 回归：done 后已验收切片仍遗留 worktree，status 应报收尾漂移；清理后转绿。
+        cleanup_run = repo / ".mozi" / "run" / "cleanup-check"
+        cleanup_run.mkdir(parents=True)
+        (cleanup_run / "events.jsonl").write_text("", encoding="utf-8")
+        append_cli(
+            cleanup_run,
+            "run.created",
+            {
+                "goal": "worktree 收尾检查",
+                "acceptance": ["done 后遗留 worktree 被报出"],
+                "exclude": [],
+                "policy": {"parallel_limit": 1},
+            },
+        )
+        append_cli(
+            cleanup_run,
+            "slice.added",
+            {
+                "id": "S1",
+                "goal": "S1",
+                "deps": [],
+                "write_scope": ["cleanup.txt"],
+                "acceptance": ["pass"],
+                "verify": "test -f cleanup.txt",
+            },
+        )
+        cleanup_wt, cleanup_sha = commit_slice(repo, base, "slice-cleanup", "cleanup")
+        append_cli(
+            cleanup_run,
+            "slice.dispatched",
+            {
+                "id": "S1",
+                "base_sha": base,
+                "branch": "slice-cleanup",
+                "worktree": str(cleanup_wt),
+            },
+        )
+        append_cli(
+            cleanup_run,
+            "slice.handed_back",
+            {"id": "S1", "handed_back_sha": cleanup_sha, "evidence_refs": [f"git:{cleanup_sha}"]},
+        )
+        append_cli(
+            cleanup_run,
+            "slice.accepted",
+            {"id": "S1", "evidence_refs": [f"git:{cleanup_sha}"]},
+        )
+        leftover = ledger(cleanup_run, "status", check=False)
+        if leftover.returncode != 1:
+            raise AssertionError(
+                f"done 后遗留 worktree 时 status 应退出 1，实际 {leftover.returncode}\n"
+                f"stdout:\n{leftover.stdout}\nstderr:\n{leftover.stderr}"
+            )
+        assert_contains(leftover.stdout, "DRIFT slice S1: 已验收且运行已 done，worktree", "收尾漂移报告")
+        assert_contains(leftover.stdout, "收尾清理缺失", "收尾漂移原因")
+        sh(["git", "-C", str(repo), "worktree", "remove", "--force", str(cleanup_wt)], cwd=repo)
+        sh(["git", "-C", str(repo), "branch", "-D", "slice-cleanup"], cwd=repo)
+        cleaned = ledger(cleanup_run, "status")
+        assert_contains(cleaned.stdout, "DRIFT -", "清理后不再报收尾漂移")
+        print("PASS done 后遗留 worktree 被 status 报出，清理后转绿")
+        print("RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移 + append/收尾回归验证通过")
     return 0
 
 

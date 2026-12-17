@@ -6,7 +6,7 @@
 
 运行目录 `.mozi/run/<run-id>/` 只有三样机器对象：
 
-- `events.jsonl`：追加式事件日志。每行一个 JSON，字段含 `seq`（从 1 连续递增）、`type`、`at`、`lease`（写者租约持有者）与事件自身字段。只由 conductor（父 agent）追加；worker 只交代码与结构化 report，不碰账本。
+- `events.jsonl`：追加式事件日志。每行一个 JSON，字段含 `seq`（从 1 连续递增）、`type`、`at`、`lease`（写者租约持有者）与事件自身字段。只由 conductor（父 agent）通过 `run_ledger.py append` 追加；不得手写或改写已有行。worker 只交代码与结构化 report，不碰账本。
 - `state.json`：由事件与 git 对账派生的视图，不手写、不当真相；每次 `resume` 重算覆盖。
 - `tickets/<id>.md`：唯一给人看的对象；人类改 `回答：` 行或由 conductor 用 `--answer` 记事件。
 
@@ -95,7 +95,7 @@
 
 ## 事件类型
 
-`lease.acquired`、`run.created`、`slice.added`、`slice.dispatched`、`slice.handed_back`、`slice.accepted`、`slice.failed`、`slice.retried`、`slice.abandoned`、`decision.recorded`、`ticket.opened`、`ticket.answered`、`run.done`、`run.aborted`。事件里的 `seq` 必须连续；`ticket.answered` 同时记 `ticket_id` 与 `choice`。
+`lease.acquired`、`run.created`、`slice.added`、`slice.dispatched`、`slice.handed_back`、`slice.accepted`、`slice.failed`、`slice.retried`、`slice.abandoned`、`decision.recorded`、`ticket.opened`、`ticket.answered`、`run.done`、`run.aborted`。事件里的 `seq` 必须连续；`ticket.answered` 同时记 `ticket_id` 与 `choice`。所有事件用 `append` 追加：脚本自动填 `seq/at/lease/run`，写前校验 JSON、保留键、写者租约与派生状态；非法事件不会落盘，已有事件行不可修改。
 
 `ticket.opened` 的 `ticket` 对象含：`id`、`question`、`options`、`recommendation`、`why`、`on_recommend`、`blocked_slices[]`、`resume_point`、`default_on_timeout`。
 
@@ -115,14 +115,18 @@
 ```bash
 python3 <技能目录>/scripts/run_ledger.py status --run-dir .mozi/run/<id>
 python3 <技能目录>/scripts/run_ledger.py next   --run-dir .mozi/run/<id>
+python3 <技能目录>/scripts/run_ledger.py append --run-dir .mozi/run/<id> --actor <lease> --type <event-type> --data @payload.json
 python3 <技能目录>/scripts/run_ledger.py resume --run-dir .mozi/run/<id> --actor <lease> [--answer <id>=<choice>]
 ```
 
-`status` / `next` 只读；`resume` 追加必要事件、写 `state.json`、建/更新票文件。有 `DRIFT` 时 `status` 与 `resume` 退出 1 并打印 `DRIFT ...`；第二驱动者退出 3。
+`--data` 接受 JSON 对象字符串、`@文件` 或 `-`（stdin）；嵌套对象（如 `ticket`）优先用 `@文件` 或 `-`，不要手拼 JSON 行。
+
+`status` / `next` 只读；`append` 追加一条受校验事件；`resume` 追加必要事件、写 `state.json`、建/更新票文件。有 `DRIFT` 时 `status` 与 `resume` 退出 1 并打印 `DRIFT ...`；第二驱动者退出 3。运行到 `done` 后，已验收切片的 `worktree` 仍未删除会被 `status` 报为收尾清理漂移，清理后才能干净收尾。
 
 ## 准入与验收边界
 
 - 出 `ready`：看 [PARALLEL.md](./PARALLEL.md) 两道准入与切片六项；不另写一套规则。
 - `verifying → accepted`：看 [GATES.md](./GATES.md) 四段与默认档；证据引用记进 `evidence_refs[]`。
+- 收尾清理：运行到 `done` 后，`accepted` 切片仍残留 worktree 会被 `status` 报 `DRIFT`（`收尾清理缺失`）；按 [PARALLEL.md](./PARALLEL.md) 清理后再交付。
 - 断点由事件 + git 对账派生，不写手抄快照：最小信息就是运行状态、就绪集、在飞切片的 `base_sha/branch/worktree/last_phase`、未答票与已做决策摘要。
 - `.mozi/run/` 随仓库入库（见 `docs/mozi/AGENTS.md`），不放进检索；它是过程账本，不是验收证据本身。

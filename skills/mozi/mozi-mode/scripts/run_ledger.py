@@ -4,6 +4,8 @@
 子命令：
   status --run-dir DIR [--json]        只读：运行状态、就绪集、未答票与 git 漂移报告
   next   --run-dir DIR [--json]        只读：就绪集与并行窗口
+  append --run-dir DIR --actor NAME --type TYPE [--data JSON|@FILE|-]
+        校验租约、字段与派生状态后追加一条事件；禁止手写或改写已有事件行
   resume --run-dir DIR --actor NAME [--answer ID=CHOICE]
         校验租约与 git 对账；记录已答票；重算 state.json；渲染票文件
 
@@ -20,6 +22,24 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+
+EVENT_TYPES = {
+    "lease.acquired",
+    "run.created",
+    "slice.added",
+    "slice.dispatched",
+    "slice.handed_back",
+    "slice.accepted",
+    "slice.failed",
+    "slice.retried",
+    "slice.abandoned",
+    "decision.recorded",
+    "ticket.opened",
+    "ticket.answered",
+    "run.done",
+    "run.aborted",
+}
+RESERVED_EVENT_KEYS = {"seq", "type", "at", "lease", "run"}
 
 
 def now() -> str:
@@ -51,6 +71,11 @@ def load_events(run_dir: Path) -> list[dict]:
 
 
 def append_event(run_dir: Path, run_id: str, actor: str, event_type: str, **fields) -> dict:
+    if event_type not in EVENT_TYPES:
+        raise ValueError(f"未知事件类型：{event_type}")
+    reserved = sorted(RESERVED_EVENT_KEYS.intersection(fields))
+    if reserved:
+        raise ValueError(f"事件字段不能包含保留键：{', '.join(reserved)}")
     events = load_events(run_dir)
     event = {
         "seq": len(events) + 1,
@@ -60,9 +85,14 @@ def append_event(run_dir: Path, run_id: str, actor: str, event_type: str, **fiel
         "run": run_id,
     }
     event.update(fields)
+    # 先按完整候选事件派生一次状态，保证非法事件不会落进只追加的账本。
+    derive_state(run_dir, events + [event])
     path = run_dir / "events.jsonl"
+    line = json.dumps(event, ensure_ascii=False) + "\n"
     with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+        fh.write(line)
+        fh.flush()
+        os.fsync(fh.fileno())
     return event
 
 
@@ -296,20 +326,25 @@ def reconcile_git(state: dict, run_dir: Path) -> list[str]:
                         f"slice {sid}: 账本未记 handed_back_sha，但 branch {branch} 已有提交 {tip}"
                     )
         worktree = row.get("worktree")
-        if worktree and active:
+        if worktree:
             wt = Path(worktree)
             if not wt.is_absolute():
                 wt = (run_dir / wt).resolve()
-            if not wt.is_dir():
-                drift.append(f"slice {sid}: worktree {worktree} 不存在")
-            else:
-                wt_head = git(wt, "rev-parse", "--abbrev-ref", "HEAD")
-                if wt_head.returncode != 0:
-                    drift.append(f"slice {sid}: worktree {worktree} 不是有效 git 工作树")
-                elif branch and wt_head.stdout.strip() != branch:
-                    drift.append(
-                        f"slice {sid}: worktree {worktree} 当前分支 {wt_head.stdout.strip()} 与账本 branch {branch} 不一致"
-                    )
+            if active:
+                if not wt.is_dir():
+                    drift.append(f"slice {sid}: worktree {worktree} 不存在")
+                else:
+                    wt_head = git(wt, "rev-parse", "--abbrev-ref", "HEAD")
+                    if wt_head.returncode != 0:
+                        drift.append(f"slice {sid}: worktree {worktree} 不是有效 git 工作树")
+                    elif branch and wt_head.stdout.strip() != branch:
+                        drift.append(
+                            f"slice {sid}: worktree {worktree} 当前分支 {wt_head.stdout.strip()} 与账本 branch {branch} 不一致"
+                        )
+            elif state["status"] == "done" and status == "accepted" and wt.exists():
+                drift.append(
+                    f"slice {sid}: 已验收且运行已 done，worktree {worktree} 仍存在（收尾清理缺失）"
+                )
     return drift
 
 
@@ -438,6 +473,34 @@ def cmd_next(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_append(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir).resolve()
+    events = load_events(run_dir)
+    lease = current_lease(events)
+    if lease and args.actor != lease:
+        print(
+            f"拒绝接管：写者租约属于 {lease}（actor={args.actor}），第二个驱动者默认不接管",
+            file=sys.stderr,
+        )
+        return 3
+    raw = args.data
+    try:
+        if raw == "-":
+            raw = sys.stdin.read()
+        elif raw.startswith("@"):
+            raw = Path(raw[1:]).read_text(encoding="utf-8")
+        fields = json.loads(raw)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"error: --data 不是合法 JSON 或文件不可读：{exc}", file=sys.stderr)
+        return 2
+    if not isinstance(fields, dict):
+        print("error: --data 必须是 JSON 对象", file=sys.stderr)
+        return 2
+    event = append_event(run_dir, run_dir.name, args.actor, args.event_type, **fields)
+    print(f"EVENT {event['seq']} {event['type']}")
+    return 0
+
+
 def cmd_resume(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir).resolve()
     events = load_events(run_dir)
@@ -517,6 +580,17 @@ def main(argv: list[str] | None = None) -> int:
     nxt.add_argument("--run-dir", required=True)
     nxt.add_argument("--json", action="store_true")
     nxt.set_defaults(func=cmd_next)
+
+    append = sub.add_parser("append")
+    append.add_argument("--run-dir", required=True)
+    append.add_argument("--actor", required=True)
+    append.add_argument("--type", dest="event_type", required=True)
+    append.add_argument(
+        "--data",
+        default="{}",
+        help="事件字段 JSON 对象；'-' 从 stdin 读，'@PATH' 从文件读",
+    )
+    append.set_defaults(func=cmd_append)
 
     resume = sub.add_parser("resume")
     resume.add_argument("--run-dir", required=True)

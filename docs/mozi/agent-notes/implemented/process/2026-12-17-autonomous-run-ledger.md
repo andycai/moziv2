@@ -15,7 +15,7 @@ Status: implemented
 - 开工前只问一次授权包（目标、≤7 条判据、exclude、并行上限 2、重试预算 2、证据档位、挂起触发项）；其余可逆决定按默认值继续并记 `decision.recorded`。
 - 决策票含问题、选项、推荐加一句理由、按推荐后的动作、被阻塞切片、恢复点与可选 `default_on_timeout`（默认关闭）；票答后记一次 `ticket.answered`，已答票不重问。
 - `.mozi/run/` 成为 `docs/mozi/AGENTS.md` 的 `.mozi/` 落盘白名单第三项，并在 `manifest.json` 的 `directories` 声明；发布器会在目标项目建出该目录，内容归目标项目。
-- 最小可重入入口放在 `skills/mozi/mozi-mode/scripts/run_ledger.py`（`status / next / resume`），仓库根 `scripts/run_ledger.py` 指向同一实现；第二个驱动者用不同 `--actor` 默认拒绝接管。第一版只做同一会话内父 agent 循环 + 可重入 resume，写者租约与运行 ID 已留钩子，跨会话自动拉起（外部调度器）不在第一版。
+- 最小可重入入口放在 `skills/mozi/mozi-mode/scripts/run_ledger.py`（`status / next / append / resume`），仓库根 `scripts/run_ledger.py` 指向同一实现；`append` 强制校验 JSON、保留键、写者租约与派生状态，禁止手写或改写 `events.jsonl` 行；第二个驱动者用不同 `--actor` 默认拒绝接管。第一版只做同一会话内父 agent 循环 + 可重入 resume，写者租约与运行 ID 已留钩子，跨会话自动拉起（外部调度器）不在第一版。
 
 ## 曾考虑的替代方案
 
@@ -31,7 +31,8 @@ Status: implemented
 
 - `.mozi/` 入库白名单从交接包与版本戳扩到三项；`directories` 新增 `.mozi/run`，目标项目发布后拿到空的运行账本目录。
 - 相关旧记录 [mozi-overhaul 不再落方案并交 mozi-mode 执行](./2026-12-17-overhaul-delegates-to-mozi-mode.md) 的「白名单只剩 handoff」已按当前事实同步。
-- 恢复时任何分支/worktree/handed_back_sha 与 git 不一致都会以 `DRIFT` 报出并阻止 resume 推进；不会静默假装无事。
+- 恢复时任何分支/worktree/handed_back_sha 与 git 不一致都会以 `DRIFT` 报出并阻止 resume 推进；不会静默假装无事。`done` 后已验收切片仍残留 worktree 也会报 `DRIFT`（收尾清理缺失），清理后才干净。
+- 真实会话 dogfood 暴露了 conductor 手拼 `ticket.opened` JSON 后原位改写事件的问题；`append` 入口把写前校验固化进脚本，坏 JSON/保留键/越权写者/非法状态均拒绝落盘。
 - 脚本只负责账本派生、对账与票文件，不代父 agent spawn worker；跨会话自动拉起仍缺。
 - 目标是机器对象，`.mozi/run/` 不进检索；验收证据仍只认独立角色实跑的命令输出，账本不是验收证据本身。
 
@@ -50,7 +51,11 @@ python3 scripts/verify_run_ledger.py
 # PASS 修复漂移后继续，S4/S5 两片就绪
 # PASS S4/S5 完成后 S6 就绪
 # PASS 答票后到 done，不重问，事件带连续 seq 与 lease
-# RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移验证通过
+# PASS needs_human 切片损坏 branch/worktree 时 status 报 DRIFT
+# PASS run.done 拒绝未完成切片
+# PASS append 入口校验 JSON/保留键/租约/语义，嵌套票原样落盘
+# PASS done 后遗留 worktree 被 status 报出，清理后转绿
+# RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移 + append/收尾回归验证通过
 
 python3 -m py_compile skills/mozi/mozi-mode/scripts/run_ledger.py scripts/verify_run_ledger.py
 # 无输出（语法通过）
