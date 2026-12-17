@@ -46,11 +46,10 @@ link: <目标>/.agents/skills/mozi-overhaul -> <墨子>/skills/mozi/mozi-overhau
 link: <目标>/.agents/skills/mozi-prd -> <墨子>/skills/mozi/mozi-prd
 链接: 3 项，跳过 0 项，清理失效链接 0 项，清理 profile 外链接 0 项
 create: <目标>/.mozi/handoff
-create: <目标>/.mozi/reports
 copy: <墨子>/docs/mozi/AGENTS.md -> <目标>/docs/mozi/AGENTS.md
 copy: <墨子>/AGENTS.md -> <目标>/AGENTS.md
 copy: <墨子>/docs/mozi/local/USER.md -> <目标>/docs/mozi/local/USER.md
-拷贝: 15 项，跳过 0 项，创建目录 2 项
+拷贝: 15 项，跳过 0 项，创建目录 1 项
 stamp: <目标>/.mozi/publish.json（6.2.0 @ <commit>，profile core）
 
 $ python3 ~/tools/mozi/mozi.py status -t .
@@ -76,7 +75,6 @@ status: same 18
 │   └── local/                    # seeded：USER / MEMORY / ARCHITECTURE / LESSONS
 └── .mozi/
     ├── handoff/                  # 交接文件落盘处（内容归目标项目）
-    ├── reports/                  # mozi-overhaul 的方案/报告（内容归目标项目）
     └── publish.json              # 版本戳：这一版发了什么（发布器写，跟着仓库入库）
 ```
 
@@ -199,7 +197,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
   "profiles": { "core": ["mozi-mode", "mozi-overhaul", "mozi-prd"] },
   "managed": ["docs/mozi/AGENTS.md", "docs/mozi/agent-notes/README.md"],
   "seeded": ["AGENTS.md", "docs/mozi/local/USER.md"],
-  "directories": [".mozi/handoff", ".mozi/reports"]
+  "directories": [".mozi/handoff"]
 }
 ```
 

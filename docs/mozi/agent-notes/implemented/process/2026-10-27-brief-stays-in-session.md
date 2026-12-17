@@ -2,8 +2,6 @@
 
 Status: implemented
 
-> 部分取代：[mozi-overhaul 两种模式都先落方案](2026-12-01-overhaul-report-first.md) — 白名单不再是只有交接包与 receipt 两类：`.mozi/reports/` 收 mozi-overhaul 的方案（方案不是判据，不改变本记录「brief 不落盘」的结论）。
-
 ## 问题
 
 任务简报原先是判据的唯一载体：`clarify` 按三条件把它写到 `.mozi/artifacts/<主题>/brief.md`，`gate.py` 的 `judgement` 指向它并逐字比对 `criteria`。同时存在三条代价：

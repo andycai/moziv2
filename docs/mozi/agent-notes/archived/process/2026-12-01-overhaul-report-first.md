@@ -1,6 +1,7 @@
 # Agent Note: mozi-overhaul 两种模式都先落方案
 
 Status: implemented
+Archived: 2026-12-17
 
 > 部分取代：[任务简报不再落盘](2026-10-27-brief-stays-in-session.md) — 「判据不靠会话外的文件承载」仍成立，但 `.mozi/` 白名单从只收交接包放宽到也收 mozi-overhaul 的方案：方案不是判据，也不是验收证据。
 

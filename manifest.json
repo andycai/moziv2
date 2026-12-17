@@ -89,8 +89,6 @@
     "docs/mozi/local/LESSONS.md"
   ],
   "directories": [
-    ".mozi/handoff",
-    ".mozi/reports",
-    ".mozi/plans"
+    ".mozi/handoff"
   ]
 }

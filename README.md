@@ -42,7 +42,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 `manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的四份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
 
-`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/reports`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
+`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 
 技能根按 harness 选：pi、Codex 等用默认的 `.agents`，Claude Code 用 `--harness .claude`。只是升级已有 v1 目标时，仍可像从前那样把 `-t` 直接指向那个目录（`status` 的 `roots:` 行会说明这次用的是哪种布局）。
 
@@ -66,7 +66,7 @@ python3 -m py_compile mozi.py                                        # 发布器
 | --- | --- |
 | `skills/<分类>/<技能>/` | 技能树：一层分类目录（mozi、gamedev、unity、office），发布为目标 `skills/<技能>` 的平铺链接 |
 | `skills/mozi/mozi-mode/` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
-| `skills/mozi/mozi-overhaul/` | 全面代码改造：默认直接删减多余概念/层次/重复并实际改造；用户要方案时进体检模式，枚举候选后停下等确认 |
+| `skills/mozi/mozi-overhaul/` | 全面代码改造：默认评估候选后交 mozi-mode 执行并实际改造；用户要方案时进体检模式，在回复里枚举候选后停下等确认 |
 | `skills/mozi/mozi-prd/` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `skills/gamedev/` | 游戏开发领域技能：`skynet-dev`、`photocraft` |
 | `skills/gamedev/photocraft/` | 驱动 PhotoCraft：无头转换与批处理、引擎命令、控制通道与截图、MCP |
