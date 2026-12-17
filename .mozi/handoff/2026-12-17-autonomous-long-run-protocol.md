@@ -1,4 +1,4 @@
-状态截至 e11a79e
+状态截至 findings 修复候选 eb222b7（独立验收 B 已通过；本交接文档随后提交）
 下一段要做什么 无强制切片：自主长跑协议已交付并通过独立验收 B；基线 profile 重复（skynet）已由 e11a79e 修复；方向 C 未做。
 
 # 自主长跑协议交接包
@@ -62,10 +62,11 @@
 - longrun#2、longrun#3、longrun#4：提交 fad36de；新增 `skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`、Agent Note，接入 SKILL.md、docs/mozi/AGENTS.md、manifest.json、USAGE.md、ARCHITECTURE.md。
 - longrun#5、longrun#6：提交 8529b86；新增 `skills/mozi/mozi-mode/scripts/run_ledger.py`、`scripts/verify_run_ledger.py` 与根 `scripts/run_ledger.py` 同实现入口；`python3 scripts/verify_run_ledger.py` 9 条 PASS + RESULT PASS；独立验收 B（声明级）c1–c5 全 PASS，c5 反向注入非法 seq 退出 2、反向搜索无旧说法。
 - 2026-12-17：提交 e11a79e 删除 `skynet` profile（保留 `product-engineer`），修复重复 profile 导致的 status 退出 1；临时目标 publish core 后 status 退出 0（实测）。
+- 2026-12-17：处理复审 findings：638cf24 在 `README.md:45` 补 `.mozi/run`；eb222b7 修复 `run_ledger.py` 的 needs_human 漂移对账与 `run.done` 不变量，`scripts/verify_run_ledger.py` 新增 2 项回归（11 条 PASS + RESULT PASS）；候选 eb222b7 的 detached worktree 由独立验收 B 复核 c1–c4 全 PASS（反向检查 run.aborted 退出 0），worktree `verify-eb222b7` 已清理。
 
 ## 5. 进行中
 
-无。交接文件之外工作区无改动；worktree `verify-8529b86` 已清理。
+无。交接文件之外工作区无改动；worktree `verify-8529b86`、`verify-eb222b7` 均已清理。
 
 ## 6. 下一步与第一个可验证的切片
 
@@ -93,7 +94,7 @@
 - 基线 profile 重复已由 e11a79e 修复：删除 `skynet` profile，保留 `product-engineer`；活文档与 Agent Note 已同步。
 - 若继续长跑方向 C：先读 `skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`、`skills/mozi/mozi-mode/GATES.md`、`skills/mozi/mozi-mode/PARALLEL.md`。
 
-结论：自主长跑协议已按受控运行账本（方向 B）落地：run playbook / RUN.md 契约、`.mozi/run/` 白名单与发布目录、Agent Note、最小 resume 脚本与 6 片 DAG 恢复实验全部完成并通过独立验收 B。
+结论：自主长跑协议已按受控运行账本（方向 B）落地：run playbook / RUN.md 契约、`.mozi/run/` 白名单与发布目录、Agent Note、最小 resume 脚本与 6 片 DAG 恢复实验全部完成并通过独立验收 B；复审 findings 已修复（638cf24、eb222b7）。
 证据等级：实测
-证据：提交 fad36de、8529b86；`python3 scripts/verify_run_ledger.py` 输出 9 条 PASS 与 RESULT PASS；提交 `8529b86` 的 detached worktree 由 B 复核 c1–c5（含漂移与非连续 seq 反向注入）。
-剩余不确定性：方向 C 未做；基线重复 profile 已由 e11a79e 修复（临时目标 status 实测退出 0）。
+证据：提交 fad36de、8529b86、e11a79e、638cf24、eb222b7；`python3 scripts/verify_run_ledger.py` 输出 11 条 PASS 与 RESULT PASS；提交 8529b86 的 detached worktree 由 B 复核 c1–c5（含漂移与非连续 seq 反向注入）；候选 eb222b7 的 detached worktree `verify-eb222b7`（已清理）由 B 复核 c1–c4 全 PASS（反向检查 run.aborted 退出 0）。
+剩余不确定性：方向 C 未做；基线重复 profile 已由 e11a79e 修复（临时目标 status 实测退出 0）；独立验收 B 为声明级（无宿主 trace）。
