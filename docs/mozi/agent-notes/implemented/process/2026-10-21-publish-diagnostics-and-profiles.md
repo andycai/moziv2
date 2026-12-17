@@ -3,6 +3,7 @@
 Status: implemented
 
 > 被取代：[按归属拆开 copy 的升级策略](../bug-fix/2026-10-22-copy-strategy-by-ownership.md) — 部分：`--strategy` 的分组语义与默认值已改由那条记录持有，本文的其余决策（`doctor`、`profiles`、`status --format json`、`migrate`）仍然有效。
+> 被取代：[删除 skynet profile](../simplification/2026-12-17-remove-skynet-profile.md) — 部分取代：初始 `profiles` 中 `skynet` 成员作废；其余决策仍有效。
 
 ## 问题
 

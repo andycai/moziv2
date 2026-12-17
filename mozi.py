@@ -4,7 +4,7 @@
 五条命令（示例见 `--help` 末尾）。日常用 `publish` 一条；`link`、`copy`、`unlink` 保留给
 只需要动一半的场合：
 
-  python3 mozi.py publish -t <项目根> [--profile core|unity|skynet|photocraft|all]
+  python3 mozi.py publish -t <项目根> [--profile core|unity|product-engineer|photocraft|all]
   python3 mozi.py status  -t <项目根> [--format json]
   python3 mozi.py link    -t <技能根> [--profile ...]
   python3 mozi.py copy    -t <知识根> [--managed|--seeded fail|preserve-local|overwrite]

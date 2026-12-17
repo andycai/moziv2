@@ -3,8 +3,8 @@
 Status: implemented
 
 > 取代：[Unity profile 纳入 mozi-improve](2026-10-25-unity-profile-carries-improve.md) — 部分取代：`core` 的成员、`engineering` 的存废与 `skynet` 是否扩散；`unity` 纳入改进技能、按 profile 反推当前技能集的决策仍有效。
-
 > 被取代：[合并 mozi-improve 为 mozi-overhaul 的体检模式](../architecture/2026-11-02-merge-improve-into-overhaul.md) — 部分取代：`core`/`skynet` 携带改进技能、`engineering` 退休、按 profile 反推技能集仍有效；c1 的「不得删掉 `mozi-improve`」作废，技能已并入 `mozi-overhaul`。
+> 被取代：[删除 skynet profile](../simplification/2026-12-17-remove-skynet-profile.md) — 部分取代：`skynet` profile 的存在与成员作废；其余决策仍有效。
 
 ## 问题
 
