@@ -223,7 +223,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 完整规范见 [`agent-notes/README.md`](docs/mozi/agent-notes/README.md)。要点：
 
-- 路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`：生命周期分 `proposed` / `implemented` / `rejected` / `archived`，分类分 `feature` / `bug-fix` / `simplification` / `architecture` / `process` / `testing`。
+- 路径是 `{lifecycle}/{class}/yyyy-mm-dd-<slug>.md`：当前启用的生命周期是 `implemented` / `archived`（`proposed` / `rejected` 需要时新建，见 README），分类分 `feature` / `bug-fix` / `simplification` / `architecture` / `process` / `testing`。
 - 必需四节：`## 问题`、`## 决策`、`## 曾考虑的替代方案`、`## 后果`。
 - 写入门槛：同一变更最多新增一条记录，已有同类记录时改写它；普通实现、测试增补与无取舍的跨文件修改不建记录。
 - 归档的处置权归人；候选条件与执行者见 README 的「归档与删除」。
