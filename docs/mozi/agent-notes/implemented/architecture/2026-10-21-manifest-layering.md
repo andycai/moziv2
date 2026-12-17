@@ -12,7 +12,7 @@ Status: implemented
 
 - `managed`：上游所有。`status` 比内容，漂移即退出 1；`copy` 无条件升级到最新（目标位置被目录或符号链接占着时仍报冲突，加 `--force` 才清）。
 - `seeded`：目标项目所有，只写一次。`status` 只比存在性，内容差异不算漂移；`copy` 只在缺失时写入，`--force` 才覆盖。
-- 旧形态 `files`（以及 v1 的 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理：旧清单没有归属信息，少给升级比多给升级更危险。
+- 旧形态 `files`（以及 v1 的 `knowledge.copied`）仍可读，其中条目一律按 `managed` 处理：旧清单没有归属信息，少给升级比多给升级更危险。旧形态读取（后来删除，见[删除 v1 单根兼容与重复 CLI 入口](../simplification/2026-12-18-remove-v1-compat-and-cli-duplicates.md)）。
 
 `undeclared_knowledge_files` 合并两组判漏声明；`status` 摘要行标注 `seeded 本地所有`，让「不判内容」这件事在输出里可见，而不是只在文档里。
 

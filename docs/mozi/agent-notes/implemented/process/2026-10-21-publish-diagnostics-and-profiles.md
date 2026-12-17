@@ -15,7 +15,7 @@ Status: implemented
 
 - **`doctor`**：唯一的只读诊断入口，聚合五组检查——清单结构与声明路径、源技能树、目标链接（含 broken 与 sibling 死链）、知识层（缺失 / 漂移 / foreign / 退役残留）、目标上随知识层发布的 `check.py`。每条失败项给路径、原因与建议动作；退出码 0 通过 / 1 违规 / 2 用法错误；输出结尾固定「结论 / 证据等级 / 证据 / 剩余不确定性」四行。它复用 `status` 的判定函数，不复制规则，也不新增第二套检查逻辑。
 - **`profiles`** 写在 `manifest.json`：`core`、`unity`、`skynet`、`all`。`link --profile` 只链接该组技能并清掉本 checkout 在组外的链接；`status` 从目标的链接集合反推当前 profile。发布依赖不另设字段，由技能树里对 `../<skill>/playbooks/` 的实际引用推导；profile 缺依赖、`all` 漏技能、两组内容相同都由 `doctor`、`status`、`link --profile` 共同报错。
-- **`--strategy=fail|preserve-local|overwrite`**：当时定为不对称默认值（managed 用 `fail`、seeded 用 `preserve-local`），`--force` 为 `overwrite` 的别名。默认值与开关形态已于 2026-10-22 改为按归属分组的 `--managed` / `--seeded`，理由与新的默认值见[按归属拆开 copy 的升级策略](../bug-fix/2026-10-22-copy-strategy-by-ownership.md)；`--strategy` 现在只是同时设定两组的简写。
+- **`--strategy=fail|preserve-local|overwrite`**：当时定为不对称默认值（managed 用 `fail`、seeded 用 `preserve-local`），`--force` 为 `overwrite` 的别名。默认值与开关形态已于 2026-10-22 改为按归属分组的 `--managed` / `--seeded`，理由与新的默认值见[按归属拆开 copy 的升级策略](../bug-fix/2026-10-22-copy-strategy-by-ownership.md)；`--strategy` 简写（后来删除，见[删除 v1 单根兼容与重复 CLI 入口](../simplification/2026-12-18-remove-v1-compat-and-cli-duplicates.md)）。
 - **`status --format json`** 与 **`migrate --from/--to --dry-run`**：前者输出技能与知识层的逐项状态、归属、失效链接、当前 profile、建议动作与退出状态；后者只列出会创建、会保留、会删除的文件与需人工处理的冲突，必须带 `--dry-run`，本版本不自动改写。
 
 ## 曾考虑的替代方案

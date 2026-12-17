@@ -18,7 +18,7 @@ Status: implemented
 
 - **`--managed`**，默认 `overwrite`。managed 归上游所有，目标上的旧版本或本地改写都用上游版本替换。覆盖不静默：`copy_entry` 收到 `replacing=True` 时打印 `overwrite:` 而不是 `copy:`，摘要里单列 `覆盖 N 项`。
 - **`--seeded`**，默认 `preserve-local`。seeded 归目标项目所有，存在即跳过，一律不重写。上游模板已变时打印 `stale:` 行并在摘要里给出 `（其中上游模板已变 N 项）`——发布器不重写目标副本，这行是目标唯一能看见模板演进的信号；重装用 `--seeded=overwrite`。
-- **`--strategy`** 保留为同时设定两组的简写；与任一显式分组开关取值不同时报用法错误（退出 2），不让其中一个静默胜出。`--force` 仍是 `--strategy=overwrite` 的兼容别名，`--force` 与 `--strategy` 冲突时同样报用法错误。
+- **`--force`** 是唯一的全局覆盖开关：链接冲突替换，知识层等价于同时设定两组 `overwrite`；与任一显式分组开关取值不同时报用法错误（退出 2），不让其中一个静默胜出。`--strategy` 简写（后来删除，见[删除 v1 单根兼容与重复 CLI 入口](../simplification/2026-12-18-remove-v1-compat-and-cli-duplicates.md)）。
 - **`directories`** 跟随 `--managed`：占位不是目录时按 managed 策略处理，`overwrite` 下清掉重建并打印 `overwrite:` 行。
 - **`migrate` 预览同一套语义：** 目标上内容不同的 managed 文件打印 `overwrite:` 行并计入变更，不再计进「需人工处理」；退出码不再因为「目标有本地改动」而变成 1。
 
@@ -42,4 +42,4 @@ Status: implemented
 
 兼容性：退出码语义变了——此前「managed 有差异」退出 1，现在退出 0。把 `copy` 当门禁的脚本要改用 `status`，或者显式 `--managed=fail`。
 
-`stale:` 行与摘要里的模板变更计数成为 seeded 层的唯一演进信号，`tests/test_mozi.py` 的 `StrategyTest` 把三件事钉在一起：默认覆盖 managed、默认不动 seeded、混用分组开关与 `--strategy` 报用法错误。
+`stale:` 行与摘要里的模板变更计数成为 seeded 层的唯一演进信号，`tests/test_mozi.py` 的 `StrategyTest` 把三件事钉在一起：默认覆盖 managed、默认不动 seeded、混用分组开关与全局覆盖开关报用法错误。

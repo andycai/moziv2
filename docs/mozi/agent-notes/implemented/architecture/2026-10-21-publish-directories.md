@@ -18,7 +18,7 @@ Status: implemented
 - `copy` 用 `mkdir -p` 建出来并计入摘要（`创建目录 N 项`），已存在则跳过；`--dry-run` 只打印 `would create`。目录在文件之前创建，后面的条目才能落在里面。
 - `status` 只比存在性，新增 `directories` 数组（`present` / `missing` / `foreign`），漂移计入 `ok` 与退出码；文本输出把 `missing`/`foreign` 与其它漂移并列。
 - `doctor` 单独一组「目标目录」，缺失给 `copy` 的建议；`migrate --dry-run` 打印 `mkdir:` 行并计入变更数。
-- 位置被文件或符号链接占着算冲突，沿用 managed 的策略：默认 `fail`，`--strategy=overwrite` 才清掉重建，`preserve-local` 保留并报告。
+- 位置被文件或符号链接占着算冲突，沿用 managed 的策略：默认 `overwrite`，`--force` 或 `--managed=overwrite` 清掉重建，`preserve-local` 保留并报告。
 - 校验拒绝三种清单：与 `managed`/`seeded` 重叠（同一路径既按文件发布又按目录创建）、重复条目、指向仓库里已有的文件。
 - `check.py` 把 `.mozi/` 从「不存在的机制」黑名单里移出；作为替代，`tests/test_release_surface.py` 的 `undeclared_runtime_directories` 要求发布出去的文档提到的每个 `.mozi/<目录>` 都在清单 `directories` 里声明。
 
