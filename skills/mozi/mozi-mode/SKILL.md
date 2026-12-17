@@ -37,6 +37,10 @@ disable-model-invocation: true
 
 两个 playbook 似乎都匹配时，按**完成条件的归属**选：用户到底要"一个能用的修复"还是"一个能核验的解释"。选定后用一行话说明路由理由。
 
+## 工作树隔离
+
+路由到会改文件的 playbook（feature、bug-fix、hillclimb、refactor 等；只读的 investigate、review 不适用）后、动手修改前，检查当前仓库是否支持 worktree：在 Git 工作树内、有可用 HEAD（`git rev-parse --is-inside-work-tree` 与 `git rev-parse --verify HEAD` 均成功）、`git worktree list` 可用。支持时问用户是否在新的 worktree 中执行，worktree 一律建在 `.worktrees/` 下，创建与清理命令见 [PARALLEL.md](./PARALLEL.md) 的 worktree 生命周期；按「选项 + 推荐 + 一句理由」给出推荐（默认推荐新建：主工作树保持干净、改动隔离在独立分支），得到确认前不创建 worktree。不支持时说明具体原因（非 Git 仓库、无可用 HEAD、不能创建 worktree 等），留在当前工作树执行。确认后，后续切片、提交与收尾清理都在该 worktree 及其分支上进行。
+
 ## 上下文预算
 
 - 路由确定后**只**读对应的 playbook；不预读、不"顺手看看"其他 playbook。
