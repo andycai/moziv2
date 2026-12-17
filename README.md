@@ -2,14 +2,14 @@
 
 给编码 agent 的轻量工作流加一层可执行的知识体系：一个工作流库、两个代码改进技能、一个 PRD 技能，加上 vendored 的 Unity/Office 技能与驱动 PhotoCraft 的 gamedev 技能；一组按需加载的 playbook、四份知识文件、两层决策记录。
 
-发布器五条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`link`（技能符号链接）、`copy`（知识层真实副本）、`unlink`（回收链接）。
+发布器三条命令：`publish`（前门：一次发出技能与知识，并写版本戳）、`status`（唯一只读门禁）、`unlink`（回收链接）；只做一半时用 `publish --only link|copy`。
 
 ```bash
 python3 mozi.py publish -t <项目根> --profile core            # 技能 → <项目根>/.agents/skills/，知识 → <项目根>，写 .mozi/publish.json
+python3 mozi.py publish -t <项目根> --only link --profile core # 只重建技能链接
+python3 mozi.py publish -t <项目根> --only copy               # 只升知识层
 python3 mozi.py status  -t <项目根>                           # 只读门禁：清单、源技能树、两个根、版本戳
 python3 mozi.py status  -t <项目根> --format json              # 机器可读，可当 CI 门禁
-python3 mozi.py link    -t <技能根> --profile core             # 只重建技能链接
-python3 mozi.py copy    -t <知识根>                            # 只升知识层
 python3 mozi.py unlink  -t <技能根>                            # 只解除指向本 checkout 的链接
 ```
 
@@ -34,13 +34,13 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## profile 与升级策略
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
+`manifest.json` 的 `profiles` 决定 `publish` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `publish --profile` 一起报错。
 
-`copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
+`publish` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `publish`。
 
-`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的四份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
+`manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的四份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `publish` 报错，不写入半份。
 
-`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/run`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
+`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/run`。`publish` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 
 技能根按 harness 选：pi、Codex 等用默认的 `.agents`，Claude Code 用 `--harness .claude`。
 
@@ -74,7 +74,7 @@ python3 scripts/verify_run_ledger.py                                 # 运行账
 | `docs/mozi/` | 知识层：AGENTS（代理入口）与 `agent-notes/`，归上游所有 |
 | `docs/mozi/local/` | 目标项目自己的知识库：USER、MEMORY、ARCHITECTURE、LESSONS，只写一遍，之后归目标项目改 |
 | `docs/mozi/agent-notes/` | 决策记录：`{lifecycle}/{class}/yyyy-mm-dd-<slug>.md` |
-| `mozi.py` | 发布器：`publish` / `status` / `link` / `copy` / `unlink` |
+| `mozi.py` | 发布器：`publish` / `status` / `unlink` |
 | `.pi-lens.json` | 把 vendored 的 `skills/unity`、`skills/office` 排除在诊断之外 |
 
 ## 设计取向

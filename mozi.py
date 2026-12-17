@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """mozi 发布入口：把 skills/ 下的技能链接到目标的 skills 目录，或把 manifest.json 列出的条目拷贝到目标目录。
 
-五条命令（示例见 `--help` 末尾）。日常用 `publish` 一条；`link`、`copy`、`unlink` 保留给
-只需要动一半的场合：
+三条命令（示例见 `--help` 末尾）。日常用 `publish` 一条；`status` 是只读门禁；`unlink`
+回收链接；只做一半时用 `publish --only link|copy`：
 
   python3 mozi.py publish -t <项目根> [--profile core|unity|product-engineer|photocraft|all]
   python3 mozi.py status  -t <项目根> [--format json]
-  python3 mozi.py link    -t <技能根> [--profile ...]
-  python3 mozi.py copy    -t <知识根> [--managed|--seeded fail|preserve-local|overwrite]
   python3 mozi.py unlink  -t <技能根>
 
 两个根：知识（`docs/mozi/`、`AGENTS.md` 等）落**项目根**，技能落**技能根下的 `skills/`**
@@ -28,20 +26,20 @@ HEAD、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹�
 真实副本（目标项目拥有并改写自己的副本），按仓库相对路径落在目标目录。脚本住在 mozi
 checkout 根，源固定为入口所在目录，因此在任意 cwd 下都能执行。
 manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数组。条目可以是文件，也可以是
-目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`copy` 直接
-升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，
+目录（目录按整棵树展开，跳过隐藏文件）。`managed` 归上游所有：`status` 比内容，`publish` 直接
+升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`publish` 只在缺失时写入，
 重装必须显式 `--seeded=overwrite`。两类条目拷贝时都会剪掉上游专有片段（`<!-- seed:cut -->` 与
 `<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目——标记说的是「这段不发给
 目标」，与条目归谁所有无关；剪裁后的文本也是 `status` 的比对基准。`directories` 是发布后目标上必须
-存在的目录（如 `.mozi/handoff`）：`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失报成
+存在的目录（如 `.mozi/handoff`）：`publish` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失报成
 漂移。目录内容归目标项目所有，发布器只保证存在，不比内容、不清理。
 
 清单元数据：`schema`（清单结构版本）、`version`（发布版本）、`profiles`（技能 bundle）。
-profile 只决定 link 哪些技能；知识层各 profile 相同。
-profile 定义由 `status` 与 `link --profile` 共同校验：引用的技能必须存在，有
+profile 只决定链接哪些技能；知识层各 profile 相同。
+profile 定义由 `status` 与 `publish --profile` 共同校验：引用的技能必须存在，有
 `../<技能>/playbooks/` 引用的技能其依赖必须同组发布，`all` 必须覆盖全部技能。
 
-升级策略（`copy --managed` 与 `copy --seeded`）：`fail` 发现冲突即失败；`preserve-local`
+升级策略（`publish --managed` 与 `publish --seeded`）：`fail` 发现冲突即失败；`preserve-local`
 保留目标内容并报告上游已变；`overwrite` 覆盖。默认值按归属分开：managed 归上游所有，默认
 `overwrite`，覆盖时逐条打印 `overwrite:` 行，不静默替换；seeded 归目标项目所有，存在即跳过，
 默认 `preserve-local`，模板已变时打印 `stale:` 行提示（这是唯一的上游模板变更信号）。
@@ -51,12 +49,12 @@ profile 定义由 `status` 与 `link --profile` 共同校验：引用的技能�
 `status --format json` 输出机器可读状态；`status` 同时判源技能树与清单结构，是唯一的只读
 门禁：清单、源技能树、目标链接、知识层在同一个命令里判完，有漂移或漏声明时退出 1。
 
-四条发布命令都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；managed
+`publish` 与 `unlink` 都幂等，并接受 `--dry-run` 只报告将要做的动作。目标已与源一致时跳过；managed
 不一致时用上游版本覆盖并逐条打印，seeded 已存在时一律跳过。想拦下覆盖用 `--managed=fail`，
 想重装 seeded 模板用 `--seeded=overwrite`。`status` 只读，从不改写，存在漂移时同样以 1
 结束，可直接当门禁用。
 
-`link` 建立新链接之前先清掉 `<目标目录>/skills` 里失效的符号链接（指向已不存在的路径，
+`publish` 建立新链接之前先清掉 `<技能根>/skills` 里失效的符号链接（指向已不存在的路径，
 例如旧 checkout 已搬家或被删的技能），这样陈旧链接不会挡路；仍然有效的链接不论指向哪里
 都原样保留，`--dry-run` 只报告不删。带 `--profile` 时还会清理指向本 checkout、但不属于
 该 profile 的链接，让目标上的技能集合与 profile 一致。
@@ -110,26 +108,23 @@ STAMP_SCHEMA = 2
 # 与上游前进（upstream-newer）都算，后者正是「技能已更新、知识还停在旧版」的信号。
 DRIFT_STATES = ("missing", "differs", "foreign", "broken", "local-modified", "upstream-newer", "checkout-mismatch")
 
-COMMANDS = """常用命令（publish 是前门；link/copy/unlink 保留给只动一半的场合）：
+COMMANDS = """常用命令（publish 是前门；status 是只读门禁；unlink 回收链接）：
 
   python3 mozi.py publish -t ../目标项目 --profile core
+  python3 mozi.py publish -t ../目标项目 --only link --profile core
+  python3 mozi.py publish -t ../目标项目 --only copy
   python3 mozi.py status  -t ../目标项目
   python3 mozi.py status  -t ../目标项目 --format json
-  python3 mozi.py link    -t ../目标项目/.agents --profile core
-  python3 mozi.py copy    -t ../目标项目
+  python3 mozi.py unlink  -t ../目标项目/.agents
 
   publish 一次发布：技能链到 <技能根>/skills、知识拷到 <项目根>，末尾写 .mozi/publish.json
           版本戳（版本号、源 HEAD、逐文件指纹、逐技能链接落点）；冲突时不写戳。--only 只做
-          link 或 copy 一段，版本戳只更新这一段
+          link 或 copy 一段，版本戳只更新这一段；链接前先清掉 <技能根>/skills 里失效的
+          符号链接，--profile 只链接该 profile 的技能并清掉本 checkout 在 profile 外的链接
   status  只读门禁：清单与知识文件双向一致、源技能树、技能根与 sibling 死链、知识层、
           当前 profile 与版本戳，逐条报 missing / same / differs / local-modified /
           upstream-newer / checkout-mismatch / foreign / broken 并给下一步建议；
           有漂移、漏声明或源树不合规时退出 1
-  link    先清掉 <目标目录>/skills 里失效的链接，再把技能符号链接进去；--profile 只链接
-          该 profile 的技能，并清掉本 checkout 在 profile 外的链接
-  copy    把 manifest.json 的 managed 条目升级到 <目标目录>，seeded 条目只在缺失时写入，
-          并在写入前剪掉 seed:cut 标记块（上游专有内容不随发布出去）；`directories` 里的
-          目录用 mkdir -p 建出来
   unlink  只删除指向本 checkout 的技能符号链接，别的一律不碰
 
 易错开关：
@@ -775,7 +770,7 @@ def skill_dependencies(rel: Path, sources: dict[str, Path]) -> list[tuple[str | 
 def profile_problems(manifest: Manifest, sources: dict[str, Path]) -> list[str]:
     """profile 定义的自洽性：技能存在、共享依赖同组、all 覆盖全部、组不重复。"""
     if not manifest.profiles:
-        return ["manifest.json 缺少 profiles 定义：link --profile 与 status 需要它"]
+        return ["manifest.json 缺少 profiles 定义：publish --profile 与 status 需要它"]
     problems: list[str] = []
     if "all" not in manifest.profiles:
         problems.append("manifest.json 缺少 all profile")
@@ -1376,9 +1371,8 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_publish(args: argparse.Namespace) -> int:
     """一次发布：技能链到 <技能根>/skills，知识拷到 <项目根>，最后写目标侧版本戳。
 
-    以前要分开跑 `link -t .agents` 与 `copy -t .`，两条命令跑在不同根上，于是「技能已更新、
-    知识还是旧的」这种状态既做不出来一条命令，也没人能判定——现在由同一次调用发出，
-    由版本戳记下这一版的上游指纹。
+    技能与知识由同一次调用发出，由版本戳记下这一版的上游指纹——「技能已更新、知识还是
+    旧的」这种状态因此可判定。
     """
     try:
         managed_policy, seeded_policy = resolve_policies(args)
@@ -1490,7 +1484,7 @@ def sync_links(
 ) -> dict:
     """把技能链接同步进 skills_dir：清失效链接、按需裁剪 profile 外的本 checkout 链接、补链接。
 
-    `link` 与 `publish` 共用这一段：发布器里「技能落哪个根」由布局决定，链接动作只有一份。
+    发布器里「技能落哪个根」由布局决定，链接动作只有这一份。
     """
     cleaned = clean_broken_links(skills_dir, dry_run)
     pruned = 0
@@ -1552,40 +1546,6 @@ def sync_links(
         "failed": failed,
     }
 
-
-def cmd_link(args: argparse.Namespace) -> int:
-    """把技能链到 <目标目录>/skills，使目标目录拥有自己的 skills 根。"""
-    profile = getattr(args, "profile", None)
-    try:
-        sources = skill_sources()
-        manifest = load_manifest()
-        if profile is not None:
-            problems = profile_problems(manifest, sources)
-            if problems:
-                raise ValueError("；".join(problems))
-            skills = profile_skills(manifest, profile)
-        else:
-            skills = list(sources)
-    except ValueError as exc:
-        return fail(str(exc))
-    result = sync_links(
-        Path(args.target).expanduser().resolve() / "skills",
-        sources,
-        skills,
-        prune=profile is not None,
-        force=args.force,
-        dry_run=args.dry_run,
-    )
-    return report(
-        "链接",
-        result["conflicts"],
-        result["actioned"],
-        result["skipped"],
-        args.dry_run,
-        result["cleaned"],
-        pruned=result["pruned"],
-        failed=result["failed"],
-    )
 
 
 def cmd_unlink(args: argparse.Namespace) -> int:
@@ -1842,39 +1802,6 @@ def sync_knowledge(
     }
 
 
-def cmd_copy(args: argparse.Namespace) -> int:
-    try:
-        managed_policy, seeded_policy = resolve_policies(args)
-        manifest = load_manifest()
-    except ValueError as exc:
-        return fail(str(exc))
-    result = sync_knowledge(
-        Path(args.target).expanduser().resolve(),
-        manifest,
-        managed_policy,
-        seeded_policy,
-        args.dry_run,
-    )
-    hint = " 或 ".join(
-        f"--{name}=overwrite"
-        for name, policy in (("managed", managed_policy), ("seeded", seeded_policy))
-        if policy == "fail"
-    )
-    return report(
-        "拷贝",
-        result["conflicts"],
-        result["actioned"],
-        result["skipped"],
-        args.dry_run,
-        kept=result["kept"],
-        kept_managed=result["kept_managed"],
-        created=result["created"],
-        replaced=result["replaced"],
-        stale=result["stale"],
-        hint=hint,
-        failed=result["failed"],
-    )
-
 
 def source_skill_problems(sources: dict[str, Path]) -> list[str]:
     """源仓库技能结构：分类层级、入口、frontmatter 名字与跨技能引用必须自洽。"""
@@ -1944,15 +1871,6 @@ def main() -> int:
     publish.add_argument("--strategy", choices=STRATEGIES, help="同时设定 --managed 与 --seeded 的简写")
     publish.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
     publish.add_argument("--no-stamp", action="store_true", help="不写版本戳（默认写）")
-    add("link", "先把技能符号链接进去；带 --profile 时只链接该 bundle")
-    link = sub.choices["link"]
-    link.add_argument("--profile", help=f"技能 bundle：{profile_label()}（默认全部）")
-    link.add_argument("--force", action="store_true", help="覆盖目标里与源不一致的条目")
-    copy = add("copy", "把 manifest.json 列出的条目拷贝到目标目录的对应路径")
-    copy.add_argument("--managed", choices=STRATEGIES, help="managed 冲突策略（默认 overwrite）")
-    copy.add_argument("--seeded", choices=STRATEGIES, help="seeded 冲突策略（默认 preserve-local）")
-    copy.add_argument("--strategy", choices=STRATEGIES, help="同时设定 --managed 与 --seeded 的简写")
-    copy.add_argument("--force", action="store_true", help="--strategy=overwrite 的兼容别名（会连 seeded 一起覆盖）")
     add("unlink", "只删除指向本 checkout 的技能符号链接")
 
     args = parser.parse_args()
@@ -1968,8 +1886,6 @@ def main() -> int:
 HANDLERS = {
     "status": cmd_status,
     "publish": cmd_publish,
-    "link": cmd_link,
-    "copy": cmd_copy,
     "unlink": cmd_unlink,
 }
 

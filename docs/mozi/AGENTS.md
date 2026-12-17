@@ -7,7 +7,7 @@
 3. [`local/ARCHITECTURE.md`](local/ARCHITECTURE.md)
 4. [`local/LESSONS.md`](local/LESSONS.md)
 
-`local/` 下的文件归本项目所有：模板随 `copy` 只写一遍，之后由你改写，上游不再覆盖。`local/` 之外的 `docs/mozi/` 文件归上游所有，改动会在下次升级时被覆盖。
+`local/` 下的文件归本项目所有：模板随首次发布只写一遍，之后由你改写，上游不再覆盖。`local/` 之外的 `docs/mozi/` 文件归上游所有，改动会在下次升级时被覆盖。
 
 ## 任务纪律
 
