@@ -63,14 +63,16 @@
 - longrun#5、longrun#6：提交 8529b86；新增 `skills/mozi/mozi-mode/scripts/run_ledger.py`、`scripts/verify_run_ledger.py` 与根 `scripts/run_ledger.py` 同实现入口；`python3 scripts/verify_run_ledger.py` 9 条 PASS + RESULT PASS；独立验收 B（声明级）c1–c5 全 PASS，c5 反向注入非法 seq 退出 2、反向搜索无旧说法。
 - 2026-12-17：提交 e11a79e 删除 `skynet` profile（保留 `product-engineer`），修复重复 profile 导致的 status 退出 1；临时目标 publish core 后 status 退出 0（实测）。
 - 2026-12-17：处理复审 findings：638cf24 在 `README.md:45` 补 `.mozi/run`；eb222b7 修复 `run_ledger.py` 的 needs_human 漂移对账与 `run.done` 不变量，`scripts/verify_run_ledger.py` 新增 2 项回归（11 条 PASS + RESULT PASS）；候选 eb222b7 的 detached worktree 由独立验收 B 复核 c1–c4 全 PASS（反向检查 run.aborted 退出 0），worktree `verify-eb222b7` 已清理。
+- 2026-12-17：真实会话 dogfood（`/tmp/mozi-dogfood-real-run`，3 片真实切片 + 决策票）：运行到 `done`、票已答、S1/S2/S3 accepted；`status` 报出 3 条已验收 worktree 未清理的 `DRIFT`，并暴露 `events.jsonl` 可被原地改写。提交 6d85cd8 增加受校验 `append` 子命令与 done 后遗漏 worktree 的 `DRIFT` 对账；3da5e81 让首条 `run.created` 自动初始化账本且校验失败不留空文件。`scripts/verify_run_ledger.py` 扩为 13 条 PASS + RESULT PASS；最终候选 3da5e81 由独立验收 B 复验判据 1–4 全 PASS（无改动文件；仅 `playbooks/run.md:13` 存在非阻断顺序措辞建议）。
+- 2026-12-17：主分支期间另有外部提交 2b1a0e7 `docs: add MIT license`，不在本任务改动范围。
 
 ## 5. 进行中
 
-无。交接文件之外工作区无改动；worktree `verify-8529b86`、`verify-eb222b7` 均已清理。
+无。交接文件之外工作区无改动；worktree `verify-8529b86`、`verify-eb222b7`、`verify-f79da7e`、`verify-3da5e81` 均已清理。
 
 ## 6. 下一步与第一个可验证的切片
 
-无强制切片。基线 profile 重复已由 e11a79e 修复（删除 `skynet`，保留 `product-engineer`；临时目标 `publish --profile core` 后 `status` 退出 0）。若要继续，可做 longrun#7 方向 C（先验证宿主能否程序化拉起新会话）。
+无强制切片。真实 dogfood 已跑通并验证了 `append` 写入与 done 后 worktree 清理漂移；基线 profile 重复已由 e11a79e 修复（删除 `skynet`，保留 `product-engineer`；临时目标 `publish --profile core` 后 `status` 退出 0）。若要继续，可做 longrun#7 方向 C（先验证宿主能否程序化拉起新会话）。
 
 ## 7. 阻塞与开放问题
 
@@ -78,6 +80,7 @@
 - 宿主能否程序化拉起新会话未验证；只影响 longrun#7，不阻塞第一版。
 - 本仓库没有自检脚本与测试目录；改 `mozi.py` 的无自动化回归，必须手动在临时目录实跑受影响路径。
 - `.mozi/run/` 已确认复用 `manifest.json` 的 `directories` 机制由 publish/ copy 创建。
+- 最终候选 3da5e81 的独立验收 B 为声明级独立性（子 agent 实跑，无宿主 trace）；`skills/mozi/mozi-mode/playbooks/run.md:13` 有一处非阻断顺序措辞建议（先列建目录再调用 append），不影响脚本行为。
 
 ## 8. 文件位置
 
@@ -94,7 +97,7 @@
 - 基线 profile 重复已由 e11a79e 修复：删除 `skynet` profile，保留 `product-engineer`；活文档与 Agent Note 已同步。
 - 若继续长跑方向 C：先读 `skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`、`skills/mozi/mozi-mode/GATES.md`、`skills/mozi/mozi-mode/PARALLEL.md`。
 
-结论：自主长跑协议已按受控运行账本（方向 B）落地：run playbook / RUN.md 契约、`.mozi/run/` 白名单与发布目录、Agent Note、最小 resume 脚本与 6 片 DAG 恢复实验全部完成并通过独立验收 B；复审 findings 已修复（638cf24、eb222b7）。
+结论：自主长跑协议已按受控运行账本（方向 B）落地：run playbook / RUN.md 契约、`.mozi/run/` 白名单与发布目录、Agent Note、最小 resume 脚本与 6 片 DAG 恢复实验全部完成并通过独立验收 B；复审 findings（638cf24、eb222b7）、真实 dogfood 暴露的问题（6d85cd8、3da5e81）均已修复并复验。
 证据等级：实测
-证据：提交 fad36de、8529b86、e11a79e、638cf24、eb222b7；`python3 scripts/verify_run_ledger.py` 输出 11 条 PASS 与 RESULT PASS；提交 8529b86 的 detached worktree 由 B 复核 c1–c5（含漂移与非连续 seq 反向注入）；候选 eb222b7 的 detached worktree `verify-eb222b7`（已清理）由 B 复核 c1–c4 全 PASS（反向检查 run.aborted 退出 0）。
-剩余不确定性：方向 C 未做；基线重复 profile 已由 e11a79e 修复（临时目标 status 实测退出 0）；独立验收 B 为声明级（无宿主 trace）。
+证据：提交 fad36de、8529b86、e11a79e、638cf24、eb222b7、6d85cd8、3da5e81；`python3 scripts/verify_run_ledger.py` 输出 13 条 PASS 与 RESULT PASS；真实 dogfood 账本 status 报出 S1/S2/S3 收尾漂移；最终候选 3da5e81 的 detached worktree `verify-3da5e81`（已清理）由独立验收 B 复核判据 1–4 全 PASS。
+剩余不确定性：方向 C 未做；基线重复 profile 已由 e11a79e 修复（临时目标 status 实测退出 0）；独立验收 B 为声明级（无宿主 trace）；`playbooks/run.md:13` 有一处非阻断措辞建议。
