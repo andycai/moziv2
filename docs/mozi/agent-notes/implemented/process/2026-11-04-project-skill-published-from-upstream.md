@@ -8,7 +8,7 @@ Status: implemented
 
 ## 决策
 
-`next-dev` 放 `skills/gamedev/next-dev/`，按 `gamedev-fullstack` 与 `all` profile 发布；目标侧 `.agents/skills/next-dev` 是指向上游 checkout 的符号链接，目标项目是只读消费者。
+`next-dev` 放 `skills/gamedev/next-dev/`，按 `all` profile 发布（`gamedev-fullstack` 后来在[删除 gamedev-fullstack profile](../simplification/2026-12-18-remove-gamedev-fullstack-profile.md) 中删除）；目标侧 `.agents/skills/next-dev` 是指向上游 checkout 的符号链接，目标项目是只读消费者。
 
 技能只承载「顺序与边界」：放置判定、协议/配置表流水线、双端 Handler、构建与冒烟判据、症状表。事实不复制——目录权威仍指向目标仓库的 `docs/CodeAndAssetLayout.md`，稳定事实指向 `docs/mozi/local/ARCHITECTURE.md`。
 

@@ -34,9 +34,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## profile 与升级策略
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`gamedev-fullstack`（客户端 + 服务端全域：`all` 的子集）、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
-
-`gamedev-fullstack` 当前与 `all` 逐项相同。这是允许的（`profile_problems` 对 `all` 不做内容重复判定），但代价是 `infer_profile` 按字典序先命中 `all`：目标上没有版本戳时，这一组链接会被反推成 `all`。已发布过的目标不受影响，戳里记着真实 profile 名；手工新建链接的目标要判准，得跑一次 `publish --profile gamedev-fullstack`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`all`。技能依赖共享的 `mozi-mode`，profile 定义缺了它由 `status` 与 `link --profile` 一起报错。
 
 `copy` 的升级策略按归属分成两个开关：`--managed` 与 `--seeded`，各取 `fail` / `preserve-local` / `overwrite`。默认值就是归属本身：managed 归上游，默认 `overwrite`，覆盖时逐条打印 `overwrite:`；seeded 归目标项目，存在即跳过，默认 `preserve-local`，上游模板已变时打印 `stale:`，重装用 `--seeded=overwrite`。有版本戳时 `status` 也能算出同一件事（比对戳里的模板指纹与当前模板），不必等下一次 `copy`。
 

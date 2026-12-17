@@ -130,7 +130,7 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 
 ### 2.2 profile
 
-`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前六个：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`gamedev-fullstack`（客户端 + 服务端全域）、`all`。
+`manifest.json` 的 `profiles` 决定 `link` 发布哪些技能，定义见 [§4](#4-manifestjson-完整字段)。当前五个：`core`（最小接入：工作流 + 代码库改进 + PRD）、`unity`、`product-engineer`、`photocraft`、`all`。
 
 `link --profile` 校验三条：引用的技能存在；有共享 playbook 依赖的技能其依赖同组；`all` 覆盖全部技能。不指定 profile 时链接全部技能，并保留目标上已有的其它链接。
 

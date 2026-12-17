@@ -46,20 +46,6 @@
       "pptx",
       "photocraft",
       "skynet-dev"
-    ],
-    "gamedev-fullstack": [
-      "mozi-mode",
-      "mozi-overhaul",
-      "mozi-prd",
-      "unity-cli",
-      "unity-pipeline",
-      "ui-ugui",
-      "pdf",
-      "docx",
-      "xlsx",
-      "pptx",
-      "photocraft",
-      "skynet-dev"
     ]
   },
   "managed": [

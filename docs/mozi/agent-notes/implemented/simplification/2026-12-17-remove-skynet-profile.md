@@ -17,7 +17,7 @@ error: profile product-engineer 与 skynet 内容相同，无法从目标推断�
 
 ## 决策
 
-删除 `manifest.json` 中的 `skynet` profile，保留 `product-engineer`；同步清理 `mozi.py` 用法行、`README.md`、`USAGE.md` 与 `docs/mozi/local/ARCHITECTURE.md` 中对 `profile skynet` 的引用。`skynet-dev` 技能以及 `all`/`gamedev-fullstack` 中的 `skynet-dev` 保留。`--profile skynet` 此后是未知 profile（退出 2）。
+删除 `manifest.json` 中的 `skynet` profile，保留 `product-engineer`；同步清理 `mozi.py` 用法行、`README.md`、`USAGE.md` 与 `docs/mozi/local/ARCHITECTURE.md` 中对 `profile skynet` 的引用。`skynet-dev` 技能以及 `all` 中的 `skynet-dev` 保留（`gamedev-fullstack` 后来在[删除 gamedev-fullstack profile](2026-12-18-remove-gamedev-fullstack-profile.md) 中删除）。`--profile skynet` 此后是未知 profile（退出 2）。
 
 ## 曾考虑的替代方案
 
