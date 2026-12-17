@@ -32,7 +32,7 @@ Status: implemented
 - `.mozi/` 入库白名单从交接包与版本戳扩到三项；`directories` 新增 `.mozi/run`，目标项目发布后拿到空的运行账本目录。
 - 相关旧记录 [mozi-overhaul 不再落方案并交 mozi-mode 执行](./2026-12-17-overhaul-delegates-to-mozi-mode.md) 的「白名单只剩 handoff」已按当前事实同步。
 - 恢复时任何分支/worktree/handed_back_sha 与 git 不一致都会以 `DRIFT` 报出并阻止 resume 推进；不会静默假装无事。`done` 后已验收切片仍残留 worktree 也会报 `DRIFT`（收尾清理缺失），清理后才干净。
-- 真实会话 dogfood 暴露了 conductor 手拼 `ticket.opened` JSON 后原位改写事件的问题；`append` 入口把写前校验固化进脚本，坏 JSON/保留键/越权写者/非法状态均拒绝落盘。
+- 真实会话 dogfood 暴露了 conductor 手拼 `ticket.opened` JSON 后原位改写事件的问题；`append` 入口把写前校验固化进脚本，坏 JSON/保留键/越权写者/非法状态均拒绝落盘；首条 `run.created` 会在校验通过后自动初始化 `events.jsonl`，校验失败不留空文件。
 - 脚本只负责账本派生、对账与票文件，不代父 agent spawn worker；跨会话自动拉起仍缺。
 - 目标是机器对象，`.mozi/run/` 不进检索；验收证据仍只认独立角色实跑的命令输出，账本不是验收证据本身。
 

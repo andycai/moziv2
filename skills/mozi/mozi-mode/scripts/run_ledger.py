@@ -475,14 +475,7 @@ def cmd_next(args: argparse.Namespace) -> int:
 
 def cmd_append(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir).resolve()
-    events = load_events(run_dir)
-    lease = current_lease(events)
-    if lease and args.actor != lease:
-        print(
-            f"拒绝接管：写者租约属于 {lease}（actor={args.actor}），第二个驱动者默认不接管",
-            file=sys.stderr,
-        )
-        return 3
+    ledger_path = run_dir / "events.jsonl"
     raw = args.data
     try:
         if raw == "-":
@@ -496,7 +489,31 @@ def cmd_append(args: argparse.Namespace) -> int:
     if not isinstance(fields, dict):
         print("error: --data 必须是 JSON 对象", file=sys.stderr)
         return 2
-    event = append_event(run_dir, run_dir.name, args.actor, args.event_type, **fields)
+    created_ledger = False
+    if not ledger_path.exists():
+        if args.event_type != "run.created":
+            print(
+                f"error: 账本不存在：{ledger_path}（首条事件必须是 run.created）",
+                file=sys.stderr,
+            )
+            return 2
+        run_dir.mkdir(parents=True, exist_ok=True)
+        ledger_path.touch()
+        created_ledger = True
+    events = load_events(run_dir)
+    lease = current_lease(events)
+    if lease and args.actor != lease:
+        print(
+            f"拒绝接管：写者租约属于 {lease}（actor={args.actor}），第二个驱动者默认不接管",
+            file=sys.stderr,
+        )
+        return 3
+    try:
+        event = append_event(run_dir, run_dir.name, args.actor, args.event_type, **fields)
+    except ValueError:
+        if created_ledger and ledger_path.exists() and ledger_path.stat().st_size == 0:
+            ledger_path.unlink()
+        raise
     print(f"EVENT {event['seq']} {event['type']}")
     return 0
 

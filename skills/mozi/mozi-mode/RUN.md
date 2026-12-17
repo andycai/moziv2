@@ -119,7 +119,7 @@ python3 <技能目录>/scripts/run_ledger.py append --run-dir .mozi/run/<id> --a
 python3 <技能目录>/scripts/run_ledger.py resume --run-dir .mozi/run/<id> --actor <lease> [--answer <id>=<choice>]
 ```
 
-`--data` 接受 JSON 对象字符串、`@文件` 或 `-`（stdin）；嵌套对象（如 `ticket`）优先用 `@文件` 或 `-`，不要手拼 JSON 行。
+`--data` 接受 JSON 对象字符串、`@文件` 或 `-`（stdin）；嵌套对象（如 `ticket`）优先用 `@文件` 或 `-`，不要手拼 JSON 行。首条事件必须是 `run.created`：账本文件尚不存在时，`append --type run.created` 会在校验通过后创建账本并写入首条事件（校验失败不留空文件）；其他类型在缺账本时拒绝落盘。
 
 `status` / `next` 只读；`append` 追加一条受校验事件；`resume` 追加必要事件、写 `state.json`、建/更新票文件。有 `DRIFT` 时 `status` 与 `resume` 退出 1 并打印 `DRIFT ...`；第二驱动者退出 3。运行到 `done` 后，已验收切片的 `worktree` 仍未删除会被 `status` 报为收尾清理漂移，清理后才能干净收尾。
 

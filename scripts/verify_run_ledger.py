@@ -428,7 +428,21 @@ def main() -> int:
         # 回归：受校验的 append 入口拒绝损坏 JSON、保留键、错误语义与越权写者，且不写坏账本。
         append_run = repo / ".mozi" / "run" / "append-check"
         append_run.mkdir(parents=True)
-        (append_run / "events.jsonl").write_text("", encoding="utf-8")
+        # 账本文件缺席时，首条 run.created 由 append 初始化；其他类型必须拒绝。
+        missing_run = repo / ".mozi" / "run" / "append-missing"
+        missing_run.mkdir(parents=True)
+        missing = append_cli(missing_run, "decision.recorded", {"summary": "没有账本"}, check=False)
+        if missing.returncode != 2 or (missing_run / "events.jsonl").exists():
+            raise AssertionError(
+                f"缺账本时非 run.created 应退出 2 且不建文件，实际 {missing.returncode}"
+            )
+        bad_init_run = repo / ".mozi" / "run" / "append-bad-init"
+        bad_init_run.mkdir(parents=True)
+        bad_init = append_cli(bad_init_run, "run.created", data='{"goal": ', check=False)
+        if bad_init.returncode != 2 or (bad_init_run / "events.jsonl").exists():
+            raise AssertionError(
+                f"首个 run.created 校验失败不应留下空账本，实际 {bad_init.returncode}"
+            )
         proc = append_cli(
             append_run,
             "run.created",
