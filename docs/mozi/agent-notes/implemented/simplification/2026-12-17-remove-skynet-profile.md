@@ -29,7 +29,7 @@ error: profile product-engineer 与 skynet 内容相同，无法从目标推断�
 
 ## 后果
 
-- `profile_problems` 不再报告这对重复 profile；`status`/`publish`/`link --profile` 恢复校验。
+- `profile_problems` 不再报告这对重复 profile；`status`/`publish --profile` 恢复校验。
 - 既有目标的版本戳若记录 `skynet`：`status` 会按链接集合反推为 `product-engineer`；不带 `--profile` 的 `publish` 会因戳里的旧 profile 已不存在而报错，需显式 `--profile product-engineer`。
 - 活文档不再宣传 `--profile skynet`；`skynet-dev` 技能不受影响。
 
