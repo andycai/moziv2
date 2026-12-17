@@ -252,7 +252,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 | 技能 | 作用 |
 | --- | --- |
-| `mozi-mode` | 工作流库：路由、原则、13 个 playbook、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
+| `mozi-mode` | 工作流库：路由、原则、`playbooks/`（按需加载）、`GATES.md`（交付证据合同）、`PARALLEL.md`（并行切片） |
 | `mozi-overhaul` | 全面代码改造：默认直接执行；要方案/清单时进体检模式（9 组质量基线 + 对标），枚举后停下等确认 |
 | `mozi-prd` | PRD 与实现要求：篇幅随复杂度调整、最多 6 条需求的 PRD 提示词 |
 | `unity-cli` / `unity-pipeline` / `ui-ugui` | Unity 编辑器与 uGUI 操作（vendored） |
@@ -266,7 +266,7 @@ python3 ~/tools/mozi/mozi.py unlink -t .agents
 
 读 `mozi-mode/SKILL.md` 的触发表 → 路由到恰好一个 playbook → 把该 playbook 的步骤**原文**复制进待办清单 → 执行，跳过项标 `skip: <理由>` → 按 `GATES.md` 定档并派发非作者角色 → 报告带候选 SHA 与各段结果。
 
-### 6.3 13 个 playbook
+### 6.3 playbook 清单
 
 `bug-fix`、`feature`、`investigate`、`review`、`hillclimb`、`refactor`、`handoff`、`session-pickup`、`commit`、`correct`、`authoring-a-skill`、`clarify`。
 
