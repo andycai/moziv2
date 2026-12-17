@@ -1,5 +1,5 @@
-状态截至 8529b86
-下一段要做什么 无强制切片：自主长跑协议已交付并通过独立验收 B；可另开任务处理基线 profile 重复或方向 C。
+状态截至 e11a79e
+下一段要做什么 无强制切片：自主长跑协议已交付并通过独立验收 B；基线 profile 重复（skynet）已由 e11a79e 修复；方向 C 未做。
 
 # 自主长跑协议交接包
 
@@ -31,7 +31,7 @@
 
 ## 1. 任务与当前状态
 
-目标与已定设计见第 0 节。longrun#2 至 longrun#6 已实现并提交（fad36de、8529b86）；longrun#7（跨会话自动拉起）按设计不做。
+目标与已定设计见第 0 节。longrun#2 至 longrun#6 已实现并提交（fad36de、8529b86）；longrun#7（跨会话自动拉起）按设计不做。基线 profile 重复另由 e11a79e 修复（见第 6 节）。
 
 ## 2. 切片台账
 
@@ -39,7 +39,7 @@
 | --- | --- | --- | --- | --- |
 | longrun#1 | 四项设计决策确认（Q1 载体 / Q2 驱动范围 / Q3 挂起策略 / Q4 落点） | 已验收 | 用户逐项确认 | 用户回复「都按推荐」；第 0 节记录四项选择 |
 | longrun#2 | 写 Agent Note（process）：`.mozi/` 第三项白名单与自治长跑契约 | 已验收 | 记录四章齐全、相对链接可打开，与实现同一变更 | fad36de；`docs/mozi/agent-notes/implemented/process/2026-12-17-autonomous-run-ledger.md`；相对链接检查 missing=[] |
-| longrun#3 | 新增 run playbook 并接入 `skills/mozi/mozi-mode/SKILL.md` 触发表/收尾、`docs/mozi/AGENTS.md` 白名单、`manifest.json` directories | 已验收 | grep 可查新增引用；status 在临时目录通过 | fad36de；B 验收 c3 PASS；publish 在临时目录创建 `.mozi/run`（B c4 PASS，status 退出 1 仅因基线重复 profile） |
+| longrun#3 | 新增 run playbook 并接入 `skills/mozi/mozi-mode/SKILL.md` 触发表/收尾、`docs/mozi/AGENTS.md` 白名单、`manifest.json` directories | 已验收 | grep 可查新增引用；status 在临时目录通过 | fad36de；B 验收 c3 PASS；publish 在临时目录创建 `.mozi/run`（B c4 PASS，status 退出 1 仅因基线重复 profile；后由 e11a79e 修复） |
 | longrun#4 | 账本数据规格：events.jsonl / state.json / 决策票字段、状态闭集、挂起闭集、resume 对账规则 | 已验收 | 规格写进 run playbook，含状态迁移表与票模板 | fad36de；`skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`；B c3 行数/章节 PASS |
 | longrun#5 | 最小 resume 脚本（status / next / resume），固化在项目根 scripts 目录 | 已验收 | 能在临时仓库跑出就绪集与漂移报告，命令可复跑 | 8529b86；`scripts/run_ledger.py` → `skills/mozi/mozi-mode/scripts/run_ledger.py`；`python3 scripts/verify_run_ledger.py` 退出 0 |
 | longrun#6 | 验证实验：6 片 DAG（2 片可并行 + 1 片触发人类确认），中途中断后恢复；另制造一次 git 漂移 | 已验收 | 恢复后不重问已答问题、只停在票、答完到 done；漂移被报出而非假装无事 | 8529b86；`python3 scripts/verify_run_ledger.py` 9 条 PASS + RESULT PASS；B 独立验收 c1/c5 PASS |
@@ -61,6 +61,7 @@
 - longrun#1：四项决策已拍板，记录在第 0 节。
 - longrun#2、longrun#3、longrun#4：提交 fad36de；新增 `skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`、Agent Note，接入 SKILL.md、docs/mozi/AGENTS.md、manifest.json、USAGE.md、ARCHITECTURE.md。
 - longrun#5、longrun#6：提交 8529b86；新增 `skills/mozi/mozi-mode/scripts/run_ledger.py`、`scripts/verify_run_ledger.py` 与根 `scripts/run_ledger.py` 同实现入口；`python3 scripts/verify_run_ledger.py` 9 条 PASS + RESULT PASS；独立验收 B（声明级）c1–c5 全 PASS，c5 反向注入非法 seq 退出 2、反向搜索无旧说法。
+- 2026-12-17：提交 e11a79e 删除 `skynet` profile（保留 `product-engineer`），修复重复 profile 导致的 status 退出 1；临时目标 publish core 后 status 退出 0（实测）。
 
 ## 5. 进行中
 
@@ -68,14 +69,11 @@
 
 ## 6. 下一步与第一个可验证的切片
 
-无强制切片。若要继续，可选：
-
-- 修基线 `manifest.json` 的 `product-engineer` 与 `skynet` 内容相同导致 `python3 mozi.py status` 在临时目标退出 1（走 bug-fix，需用户确认 profile 取舍）；
-- 或做 longrun#7 方向 C（先验证宿主能否程序化拉起新会话）。
+无强制切片。基线 profile 重复已由 e11a79e 修复（删除 `skynet`，保留 `product-engineer`；临时目标 `publish --profile core` 后 `status` 退出 0）。若要继续，可做 longrun#7 方向 C（先验证宿主能否程序化拉起新会话）。
 
 ## 7. 阻塞与开放问题
 
-- `python3 mozi.py status -t <临时目录>` 因基线已有的重复 profile（`product-engineer` 与 `skynet` 相同）退出 1；已对比 2374f1b 与 8529b86 的 manifest 确认与本次 `.mozi/run` 改动无关。
+- 基线重复 profile（`product-engineer` 与 `skynet` 相同）曾令 `python3 mozi.py status -t <临时目录>` 退出 1；已于 e11a79e 删除 `skynet` 修复，临时目标 status 退出 0。
 - 宿主能否程序化拉起新会话未验证；只影响 longrun#7，不阻塞第一版。
 - 本仓库没有自检脚本与测试目录；改 `mozi.py` 的无自动化回归，必须手动在临时目录实跑受影响路径。
 - `.mozi/run/` 已确认复用 `manifest.json` 的 `directories` 机制由 publish/ copy 创建。
@@ -87,15 +85,15 @@
 ## 9. 缺口
 
 - 独立验收 B 由子 agent 实跑（声明级独立性，无宿主 trace）；本轮只要求 acceptance 档，未派 C。
-- `mozi.py status` 在临时目标仍因基线重复 profile 退出 1，未在本任务修；publish 与 `.mozi/run` 目录创建已实测通过。
+- 提交 8529b86 时 `mozi.py status` 在临时目标曾因基线重复 profile 退出 1，已由 e11a79e 修复；publish 与 `.mozi/run` 目录创建已实测通过。
 - 宿主程序化拉起会话的能力未测（longrun#7 不做）。
 
 ## 10. 下一个会话先加载什么
 
-- 若处理基线 profile 重复：走 `skills/mozi/mozi-mode/playbooks/bug-fix.md`，先读 `docs/mozi/local/LESSONS.md`、`manifest.json` 与 `mozi.py` 的 profile 检查。
+- 基线 profile 重复已由 e11a79e 修复：删除 `skynet` profile，保留 `product-engineer`；活文档与 Agent Note 已同步。
 - 若继续长跑方向 C：先读 `skills/mozi/mozi-mode/RUN.md`、`skills/mozi/mozi-mode/playbooks/run.md`、`skills/mozi/mozi-mode/GATES.md`、`skills/mozi/mozi-mode/PARALLEL.md`。
 
 结论：自主长跑协议已按受控运行账本（方向 B）落地：run playbook / RUN.md 契约、`.mozi/run/` 白名单与发布目录、Agent Note、最小 resume 脚本与 6 片 DAG 恢复实验全部完成并通过独立验收 B。
 证据等级：实测
 证据：提交 fad36de、8529b86；`python3 scripts/verify_run_ledger.py` 输出 9 条 PASS 与 RESULT PASS；提交 `8529b86` 的 detached worktree 由 B 复核 c1–c5（含漂移与非连续 seq 反向注入）。
-剩余不确定性：`mozi.py status` 仍受基线重复 profile 影响；方向 C 未做。
+剩余不确定性：方向 C 未做；基线重复 profile 已由 e11a79e 修复（临时目标 status 实测退出 0）。
