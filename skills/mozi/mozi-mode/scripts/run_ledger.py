@@ -213,6 +213,16 @@ def derive_state(run_dir: Path, events: list[dict]) -> dict:
         else:
             row["status"] = "blocked"
 
+    if explicit_run == "done":
+        unfinished = [
+            sid for sid in order if slices[sid]["status"] not in ("accepted", "abandoned")
+        ]
+        if unfinished:
+            detail = ", ".join(f"{sid}={slices[sid]['status']}" for sid in unfinished)
+            raise ValueError(
+                f"run.done 要求全部切片 accepted/abandoned，仍有未完成切片：{detail}"
+            )
+
     if explicit_run:
         effective = explicit_run
     elif open_tickets:
@@ -270,7 +280,7 @@ def reconcile_git(state: dict, run_dir: Path) -> list[str]:
         handback = row.get("handed_back_sha")
         if handback and not commit_exists(handback):
             drift.append(f"slice {sid}: handed_back_sha {handback} 不存在")
-        active = status in ("dispatched", "verifying")
+        active = status in ("dispatched", "verifying", "needs_human")
         if branch and active:
             ref = git(repo, "rev-parse", "--verify", f"refs/heads/{branch}")
             if ref.returncode != 0:

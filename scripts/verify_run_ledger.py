@@ -300,7 +300,102 @@ def main() -> int:
         if not all(e.get("lease") for e in events(run_dir)):
             raise AssertionError("存在缺 lease 的事件")
         print("PASS 答票后到 done，不重问，事件带连续 seq 与 lease")
-        print("RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移验证通过")
+
+        # 回归：needs_human 切片同样要对账账本里的 branch/worktree
+        nh_run = repo / ".mozi" / "run" / "needs-human-check"
+        nh_run.mkdir(parents=True)
+        (nh_run / "events.jsonl").write_text("", encoding="utf-8")
+        add_event(
+            nh_run,
+            "run.created",
+            run="needs-human-check",
+            goal="needs_human 漂移回归",
+            acceptance=["漂移被报出"],
+            exclude=[],
+            policy={"parallel_limit": 1, "retry_budget": 1},
+        )
+        add_event(
+            nh_run,
+            "slice.added",
+            run="needs-human-check",
+            id="S1",
+            goal="S1",
+            deps=[],
+            write_scope=["nh.txt"],
+            acceptance=["pass"],
+            verify="test -f nh.txt",
+        )
+        nh_wt, _ = commit_slice(repo, base, "slice-nh", "nh")
+        add_event(
+            nh_run,
+            "slice.dispatched",
+            run="needs-human-check",
+            id="S1",
+            base_sha=base,
+            branch="slice-nh",
+            worktree=str(nh_wt),
+        )
+        add_event(
+            nh_run,
+            "ticket.opened",
+            run="needs-human-check",
+            ticket={
+                "id": "T1",
+                "question": "暂停",
+                "options": ["A: 继续"],
+                "recommendation": "A",
+                "why": "回归测试",
+                "on_recommend": "继续",
+                "blocked_slices": ["S1"],
+                "resume_point": "S1",
+                "default_on_timeout": "off",
+            },
+        )
+        sh(["git", "-C", str(repo), "worktree", "remove", "--force", str(nh_wt)], cwd=repo)
+        sh(["git", "-C", str(repo), "branch", "-D", "slice-nh"], cwd=repo)
+        nh_status = ledger(nh_run, "status", check=False)
+        if nh_status.returncode != 1:
+            raise AssertionError(
+                f"needs_human 切片漂移时 status 应退出 1，实际 {nh_status.returncode}\n{nh_status.stdout}"
+            )
+        assert_contains(nh_status.stdout, "DRIFT slice S1: branch slice-nh 不存在", "needs_human 分支漂移")
+        assert_contains(nh_status.stdout, "DRIFT slice S1: worktree", "needs_human 工作树漂移")
+        print("PASS needs_human 切片损坏 branch/worktree 时 status 报 DRIFT")
+
+        # 回归：存在未完成切片时 run.done 应被拒绝，而不是派生为 done
+        done_run = repo / ".mozi" / "run" / "done-invariant"
+        done_run.mkdir(parents=True)
+        (done_run / "events.jsonl").write_text("", encoding="utf-8")
+        add_event(
+            done_run,
+            "run.created",
+            run="done-invariant",
+            goal="done 不变量回归",
+            acceptance=["S1 完成"],
+            exclude=[],
+            policy={"parallel_limit": 1},
+        )
+        add_event(
+            done_run,
+            "slice.added",
+            run="done-invariant",
+            id="S1",
+            goal="S1",
+            deps=[],
+            write_scope=["s1.txt"],
+            acceptance=["pass"],
+            verify="test -f s1.txt",
+        )
+        add_event(done_run, "run.done", run="done-invariant")
+        done_status = ledger(done_run, "status", check=False)
+        if done_status.returncode != 2:
+            raise AssertionError(
+                f"run.done 存在未完成切片时 status 应退出 2，实际 {done_status.returncode}\n"
+                f"stdout:\n{done_status.stdout}\nstderr:\n{done_status.stderr}"
+            )
+        assert_contains(done_status.stderr, "run.done", "run.done 不变量错误")
+        print("PASS run.done 拒绝未完成切片")
+        print("RESULT PASS 6 片 DAG + 决策票 + 中断恢复 + git 漂移 + 两项回归验证通过")
     return 0
 
 
