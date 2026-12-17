@@ -42,7 +42,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 `manifest.json` 分两层：`managed` 归上游所有（`docs/mozi/AGENTS.md`、`agent-notes/README.md`），`status` 比内容；`seeded` 归目标项目所有（`AGENTS.md`、`CLAUDE.md`、`docs/mozi/local/` 下的四份文件），`status` 只比存在性。`managed` 与 `seeded` 条目里的 `<!-- seed:cut -->` 块是上游专有的具体条目与仓库侧命令，`copy`/`publish` 发布时一律剪掉（标记说的是「不发给目标」，与归属无关）；标记不配对时 `copy` 报错，不写入半份。
 
-`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
+`directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/run`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 
 技能根按 harness 选：pi、Codex 等用默认的 `.agents`，Claude Code 用 `--harness .claude`。只是升级已有 v1 目标时，仍可像从前那样把 `-t` 直接指向那个目录（`status` 的 `roots:` 行会说明这次用的是哪种布局）。
 
