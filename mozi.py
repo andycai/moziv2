@@ -11,10 +11,8 @@
   python3 mozi.py unlink  -t <技能根>
 
 两个根：知识（`docs/mozi/`、`AGENTS.md` 等）落**项目根**，技能落**技能根下的 `skills/`**
-（默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`）。v1 把两者叠在同一个目录，
-于是「技能在 .agents/skills、知识在仓库根」的项目没有一条命令能判完，也没有一次调用能发完。
-`-t` 是项目根时按版本戳 → 旧单根布局（`<项目根>/skills` 存在）→ `.agents` 的顺序推定技能根，
-推定结果打印在 `roots:` 行上。
+（默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`）。`-t` 是项目根时按
+版本戳 → `.agents` 的顺序推定技能根，推定结果打印在 `roots:` 行上。
 
 `publish` 在发布末尾写 `.mozi/publish.json`（目标侧版本戳）：这一版的版本号、源 checkout 的
 HEAD、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹、每个技能的链接落点。技能是
@@ -34,8 +32,7 @@ manifest.json 形态：顶层 `managed` 与 `seeded` 两个仓库相对路径数
 升级；`seeded` 归目标项目所有，只写一遍：`status` 只比存在性，`copy` 只在缺失时写入，
 重装必须显式 `--seeded=overwrite`。两类条目拷贝时都会剪掉上游专有片段（`<!-- seed:cut -->` 与
 `<!-- /seed:cut -->` 之间的内容），只把说明性文字发布给目标项目——标记说的是「这段不发给
-目标」，与条目归谁所有无关；剪裁后的文本也是 `status` 的比对基准。旧形态 `files`（或 v1 的
-`knowledge.copied`）仍可读，其中条目一律按 `managed` 处理。`directories` 是发布后目标上必须
+目标」，与条目归谁所有无关；剪裁后的文本也是 `status` 的比对基准。`directories` 是发布后目标上必须
 存在的目录（如 `.mozi/handoff`）：`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失报成
 漂移。目录内容归目标项目所有，发布器只保证存在，不比内容、不清理。
 
@@ -173,7 +170,7 @@ def profile_label() -> str:
 
 @dataclass(frozen=True)
 class Manifest:
-    """清单的完整形态；旧形态没有元数据，相关字段为 None / 空。"""
+    """清单的完整形态。"""
 
     managed: list[Path]
     seeded: list[Path]
@@ -306,8 +303,7 @@ def parse_profiles(entries: object) -> dict[str, list[str]]:
 def load_manifest() -> Manifest:
     """读 manifest.json，返回完整清单形态。
 
-    `managed` 归上游所有（比内容），`seeded` 归目标项目所有（只写一次）。旧形态 `files`
-    没有归属信息，一律按 `managed` 处理。
+    `managed` 归上游所有（比内容），`seeded` 归目标项目所有（只写一次）。
     """
     if not MANIFEST_PATH.is_file():
         raise ValueError(f"找不到 {MANIFEST_PATH}")
@@ -318,15 +314,7 @@ def load_manifest() -> Manifest:
     if not isinstance(data, dict):
         raise ValueError(f"{MANIFEST_PATH.name} 顶层必须是对象")
     if "managed" not in data and "seeded" not in data:
-        legacy = data.get("files")
-        if legacy is None:
-            knowledge = data.get("knowledge")
-            legacy = knowledge.get("copied") if isinstance(knowledge, dict) else None
-        if legacy is None:
-            raise ValueError(
-                'manifest.json 缺少条目：需要顶层 "managed"/"seeded" 数组（或旧形态 "files"/"knowledge.copied"）'
-            )
-        return Manifest(manifest_paths(legacy, "files"), [])
+        raise ValueError('manifest.json 缺少条目：需要顶层 "managed"/"seeded" 数组')
     schema = data.get("schema")
     if schema is not None and not isinstance(schema, int):
         raise ValueError('manifest.json 的 "schema" 必须是整数')
@@ -349,9 +337,8 @@ def load_manifest() -> Manifest:
 class Roots:
     """一次发布涉及的两个根：知识落项目根，技能落技能根下的 skills/。
 
-    v1 把两者叠在同一个目录里（`-t .agents` 同时是知识根和技能根），于是真实项目的
-    「技能在 .agents/skills、知识在仓库根」这种布局既不能用一条 status 判完，也没法
-    一次发布；分开之后 `-t <项目根>` 一条命令就能判完两个根。
+    两者可以分开（技能在 .agents/skills、知识在仓库根），`-t <项目根>` 一条命令就能
+    判完两个根。
     """
 
     project: Path
@@ -601,40 +588,11 @@ def in_linked_worktree() -> str | None:
         return None
 
 
-LEGACY_SKILL = re.compile(r"(?:^|/)skills/[^/]+/[^/]+$")
 HARNESS_DIRS = (".agents", ".claude")
 
 
-def looks_like_legacy_target(directory: Path) -> bool:
-    """`<dir>` 是不是 v1 发布出来的单根目标（知识与技能同层）。
-
-    正方向（必须活着）：v1 的技能链接解析到**某个墨子 checkout** 的 `skills/<分类>/<技能>`。
-    只看「长得像 skills/a/b」不够——用户自己的 `skills/` 里完全可能有 `…/skills/ui/button`
-    这种链接，认错了就会把墨子的链接写进用户的源码目录，还会顺手清掉那里的失效链接。
-
-    反方向（链接全失效）：checkout 被删或搬走后，`-t .agents` 上的链接全是 dangling，
-    解析不出任何东西；这时用「目录名是 .agents/.claude 且下面有内容」认它，否则
-    `publish -t .agents` 会在 `.agents/` 里再套一层 `.agents/skills`。
-    """
-    skills = directory / "skills"
-    if not skills.is_dir():
-        return False
-    for rel in linked_entries(skills):
-        dest = skills / rel
-        if not (dest.is_symlink() and dest.exists()):
-            continue
-        resolved = dest.resolve()
-        if not LEGACY_SKILL.search(str(resolved)):
-            continue
-        # v1 的落点是 <checkout>/skills/<分类>/<技能>：checkout 根必然有 manifest.json
-        if (resolved.parents[2] / "manifest.json").is_file():
-            return True
-    # 反方向（链接全失效）：目录名是 harness 目录且有内容，就按旧单根认
-    return directory.name in HARNESS_DIRS and any(skills.iterdir())
-
-
 def resolve_roots(args: argparse.Namespace) -> Roots:
-    """按显式开关、版本戳、旧布局、默认值的顺序定两个根，并把来源打印出来。"""
+    """按显式开关、版本戳、默认值的顺序定两个根，并把来源打印出来。"""
     target = Path(args.target).expanduser().resolve()
     explicit_project = getattr(args, "project", None)
     project = Path(explicit_project).expanduser().resolve() if explicit_project else target
@@ -667,8 +625,6 @@ def resolve_roots(args: argparse.Namespace) -> Roots:
             if candidate != project and not candidate.is_relative_to(project):
                 raise ValueError(f"版本戳记的 harness 在项目根之外：{slot}（改掉或删掉 {project / STAMP_REL}）")
             return Roots(project, candidate, "版本戳记录")
-    if looks_like_legacy_target(project):
-        return Roots(project, project, "旧单根布局（知识在 -t，技能在 -t/skills）")
     return Roots(project, project / ".agents", "默认 .agents")
 
 
@@ -702,7 +658,7 @@ def resolve_harnesses(
     if getattr(args, "harness", None) or split_roots:
         return [primary]
     if primary.harness == primary.project:
-        return [primary]  # 旧单根布局：技能与知识同层，没有第二槽
+        return [primary]  # --harness 指到项目根：技能与知识同层，没有第二槽
     stamp, _rejected = read_stamp(primary.project)
     recorded = (stamp.get("harnesses") or {}) if stamp else {}
     keys = sorted(recorded)
@@ -970,8 +926,8 @@ def link_state(source: Path, dest: Path) -> str:
 def skill_entry_state(source: Path, dest: Path) -> str:
     """技能条目的状态：把「链接指向另一份 checkout」与「目标上是别的东西」分开。
 
-    v1 与 v2 的 checkout 同时存在时，目标上的链接依然有效（不是 broken），但它指向的那份
-    技能与本次要发布的版本不是同一份——`foreign` 分不出这两种情况，漂移就这样静默存在。
+    目标上的链接指向另一份 checkout 时依然有效（不是 broken），但那份技能与本次要发布的
+    版本不是同一份——`foreign` 分不出这两种情况，漂移就这样静默存在。
     """
     if dest.is_symlink() and not dest.exists():
         return "broken"
@@ -1088,8 +1044,8 @@ def published_state(source: Path, dest: Path, rel: Path | None = None) -> str:
 def managed_state(source: Path, dest: Path, recorded: str | None, rel: Path | None = None) -> str:
     """managed 条目的三方比对：目标当前内容 / 戳里记的上游内容 / 当前源内容。
 
-    没有戳时只能比两方（same/differs），这是 v1 的行为；有戳才能把「目标改过」
-    与「上游前进过」分开——两者在旧状态里都是 `differs`，处置却相反。
+    没有戳时只能比两方（same/differs）；有戳才能把「目标改过」与「上游前进过」分开——
+    两者在旧状态里都是 `differs`，处置却相反。
     """
     if not dest.exists():
         return "missing"

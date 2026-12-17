@@ -23,7 +23,7 @@
 
 1. **日常一条 `publish`。** 它做三件事，但属于同一次发布：重建技能链接、升级知识层、写版本戳。需要只做一半时用 `--only link|copy`，或直接用 `link`/`copy`。
 2. **退出码只有三种。** `0` 通过；`1` 发现违规、漂移或写入失败（可修）；`2` 用法错误（参数、清单结构、版本号）。写入失败也算 1——退出 0 加一份新戳，等于把「没发出去」记成「已发布」。
-3. **两个根。** `-t` 给 `publish`/`status` 时是**项目根**：技能落到 `<项目根>/.agents/skills/`（或 `--harness .claude`），知识落到 `<项目根>/docs/mozi/`。把 `-t` 直接指向 v1 的技能目录（那里已有 `skills/`）仍按旧单根布局处理，`status` 的 `roots:` 行会写明这次用的是哪种。
+3. **两个根。** `-t` 给 `publish`/`status` 时是**项目根**：技能落到 `<项目根>/.agents/skills/`（或 `--harness .claude`），知识落到 `<项目根>/docs/mozi/`。
 
 前置条件：Python ≥ 3.10（`mozi.py` 使用 `X | None` 注解）、能跑 `git`（并行切片隔离需要）。
 
@@ -86,8 +86,6 @@ status: same 18
 | pi、Codex 等其余 harness | `.agents`（默认） | `<项目根>/.agents/skills/` |
 | Claude Code | `.claude` | `<项目根>/.claude/skills/` |
 
-v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/` 时按旧单根布局处理，知识也落在那个目录里（`status` 的 `roots:` 行会写明来源）。
-
 ## 2 命令参考
 
 `python3 mozi.py --help` 打印命令清单与易错开关；`python3 mozi.py <命令> --help` 打印该命令的参数。脚本以自身所在目录为源，因此在任意 cwd 下都能执行。
@@ -108,7 +106,7 @@ v1 的 `-t .agents` 用法仍然成立：`-t` 指向的目录里已有 `skills/`
 | `--dry-run` | 只打印将要做的动作，不落盘 |
 | `--format` | `status` 的输出格式：`text`（默认）或 `json` |
 | `--project` | 知识根，默认与 `-t` 相同。给出且与 `-t` 不同时，**`-t` 就是技能根**（不再做推定），适合 `-t .claude --project .` 这种「技能在 harness 目录、知识在仓库根」的布局 |
-| `--harness` | 技能根的相对路径（`.agents` / `.claude`），相对 `-t`，**必须落在项目根之内**（`../shared` 或指到项目外一律退出 2，因为槽键会写进目标仓库的戳）。`publish` 可省略——推定顺序是 显式开关 → 版本戳记的最近一槽（或唯一槽）→ 旧单根布局 → `.agents`；`status` 不给时**判戳里记的每一槽**，给了才只判那一槽，结果打印在 `roots:` 行 |
+| `--harness` | 技能根的相对路径（`.agents` / `.claude`），相对 `-t`，**必须落在项目根之内**（`../shared` 或指到项目外一律退出 2，因为槽键会写进目标仓库的戳）。`publish` 可省略——推定顺序是 显式开关 → 版本戳记的最近一槽（或唯一槽）→ `.agents`；`status` 不给时**判戳里记的每一槽**，给了才只判那一槽，结果打印在 `roots:` 行 |
 | `--only` | `publish` 只做 `link` 或 `copy` 一段 |
 | `--no-stamp` | `publish` 不写版本戳 |
 
@@ -170,7 +168,7 @@ python3 mozi.py status  -t <项目根>                      # 期望退出码 0
 | `differs` | 没有版本戳时的两方差异；跑 `publish`，或按 §3.3 决定保留 |
 | `local-modified` | 目标改过 managed 文件；按 §3.3 三选一 |
 | `upstream-newer` | 上游前进了；跑 `publish` |
-| `checkout-mismatch` | 技能链接指向另一份 checkout（v1 与 v2 并存就是这样）；`publish --force` 换回本 checkout |
+| `checkout-mismatch` | 技能链接指向另一份 checkout；`publish --force` 换回本 checkout |
 | `foreign` | 目标位置被非普通文件占着；移走占用后重跑 |
 | `broken` | 链接指向已不存在的路径；`link`/`publish` 会自动清理失效链接 |
 | `dead_links` | 技能引用了 `../<技能>/playbooks/`，但那个技能没发布；补进 profile |

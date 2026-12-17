@@ -17,7 +17,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 ## 两个根与版本戳
 
-发布物落在两个根上：**知识**（`docs/mozi/`、`AGENTS.md`、`CLAUDE.md`）落**项目根**，**技能**落**技能根下的 `skills/`**，技能根默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`。v1 把两者叠在同一个目录（`-t .agents` 同时是两者），真实项目却多是「技能在 `.agents/skills`、知识在仓库根」——于是没有一个 `-t` 能让 `status` 判完两个根，门禁长期全红、没人再读它。分开之后 `publish -t <项目根>` 一条命令发完，`status -t <项目根>` 一条命令判完。
+发布物落在两个根上：**知识**（`docs/mozi/`、`AGENTS.md`、`CLAUDE.md`）落**项目根**，**技能**落**技能根下的 `skills/`**，技能根默认 `<项目根>/.agents`，Claude Code 用 `--harness .claude`。`publish -t <项目根>` 一条命令发完，`status -t <项目根>` 一条命令判完两个根。
 
 `publish` 末尾写 `.mozi/publish.json`（目标侧版本戳，跟着目标仓库入库）：版本号、源 checkout 的 HEAD 与是否 dirty、每个 managed 文件的指纹、每个 seeded 模板剪裁后的指纹，以及**每个 harness 一槽**的技能链接落点与 profile。指纹记的是**上游**内容，所以 `status` 能做三方比对（目标当前 / 戳里的上游版本 / 当前源），把四种以前混在一起的状态分开：
 
@@ -25,7 +25,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 | --- | --- | --- |
 | `local-modified` | 目标改过这份 managed 文件 | 手工合并，或 `publish` 覆盖，或 `--managed=preserve-local` 长期保留 |
 | `upstream-newer` | 目标还是我们发的原件，是上游前进了 | 跑 `publish`；不打戳就分不出来，这也是「技能已新版、知识还是旧版」的信号 |
-| `checkout-mismatch` | 技能链接指向**另一份 checkout** | `publish --force`；v1 与 v2 并存时就是这个状态 |
+| `checkout-mismatch` | 技能链接指向**另一份 checkout** | `publish --force` 换回本 checkout |
 | `stale:`（seeded） | 上游模板变了，目标副本没动 | 模板归你所有；需要重装才用 `--seeded=overwrite` |
 
 技能是符号链接、锁不住内容，所以「技能是哪一版」由它指向的 checkout 的 HEAD 代言——版本戳记下这个 HEAD。想真锁死技能版本只能改成 vendored 拷贝，那会丢掉「改源头即生效」，本仓库不做。
@@ -42,7 +42,7 @@ python3 mozi.py unlink  -t <技能根>                            # 只解除指
 
 `directories` 列出发布后目标上必须存在的目录，当前为 `.mozi/handoff` 与 `.mozi/run`。`copy` 用 `mkdir -p` 建出来并计入摘要，`status` 把缺失或被文件占着报成漂移。目录内容归目标项目所有——上游只保证目录存在，不比内容、不清理。
 
-技能根按 harness 选：pi、Codex 等用默认的 `.agents`，Claude Code 用 `--harness .claude`。只是升级已有 v1 目标时，仍可像从前那样把 `-t` 直接指向那个目录（`status` 的 `roots:` 行会说明这次用的是哪种布局）。
+技能根按 harness 选：pi、Codex 等用默认的 `.agents`，Claude Code 用 `--harness .claude`。
 
 ## 怎么验证
 
